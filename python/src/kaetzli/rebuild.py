@@ -78,7 +78,7 @@ def _link(src: Path, dest: Path) -> None:
 def _artifacts(worktree: Path, arch: str, dest: Path) -> None:
     """The worktree's output/ as the CI artifacts collect reads (ci.yml's upload steps)."""
     out = worktree / "output"
-    for f in ("rootfs.erofs", "rootfs.cmdline"):
+    for f in ("rootfs.erofs", "rootfs.cmdline", "kaetzli.efi", "kaetzli.pcr.json"):
         _link(out / f, dest / f"rootfs.erofs-{arch}" / f)
     disk = f"kaetzli-disk-{arch}.qcow2"
     _link(out / disk, dest / f"disk-{arch}" / disk)

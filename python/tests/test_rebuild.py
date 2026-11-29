@@ -27,6 +27,8 @@ def tree(root: Path) -> Path:
     (out / "confexts").mkdir()
     (out / "rootfs.erofs").write_bytes(b"erofs")
     (out / "rootfs.cmdline").write_bytes(b"cmdline")
+    (out / "kaetzli.efi").write_bytes(b"uki")
+    (out / "kaetzli.pcr.json").write_bytes(b"pcr")
     (out / "kaetzli-disk-amd64.qcow2").write_bytes(b"disk")
     (out / "extensions" / "podman.raw").write_bytes(b"podman")
     (out / "extensions" / "podman.dm-verity").write_bytes(b"podman-verity")
@@ -43,6 +45,8 @@ def published(**override: bytes) -> str:
     files = {
         "rootfs-amd64.erofs": b"erofs",
         "rootfs-amd64.cmdline": b"cmdline",
+        "uki-amd64.efi": b"uki",
+        "uki-amd64.pcr.json": b"pcr",
         "kernel-amd64": b"kernel",
         "disk-amd64.qcow2": b"disk",
         "podman-amd64.sysext.raw": b"podman",
@@ -63,6 +67,8 @@ def test_every_rebuilt_asset_is_compared_by_its_release_name(tmp_path):
     assert by_name["rootfs-amd64.erofs"] == "same"
     assert by_name["kernel-amd64"] == "same"
     assert by_name["disk-amd64.qcow2"] == "same"
+    assert by_name["uki-amd64.efi"] == "same"  # ci.yml uploads it beside rootfs.erofs
+    assert by_name["uki-amd64.pcr.json"] == "same"
     assert by_name["podman-amd64.sysext.raw"] == "same"
     assert by_name["sbom-ext-podman-amd64.json"] == "same"
 
