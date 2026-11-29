@@ -55,10 +55,21 @@ jobs:
           cache-dependency-path: python/requirements.txt
 
       # Every package, the builder and the sources image in one job need more than the
-      # runner's free disk; the preinstalled SDKs are nothing the build uses.
+      # runner's free disk; the preinstalled SDKs and docker's images are nothing the build
+      # uses (podman has its own store); the tool cache keeps setup-python's Python. The
+      # build itself keeps one copy of each image (rebuild.py runs FRESH's prep
+      # once) and deletes each package's tree once it is staged (PRUNE_SOURCES).
       - name: Make room
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+          sudo swapoff -a && sudo rm -f /mnt/swapfile /swapfile || true
+          docker system prune -af --volumes >/dev/null 2>&1 || true
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+              /usr/share/swift /usr/local/share/boost /usr/local/lib/node_modules \
+              /usr/local/share/powershell /usr/local/share/chromium /opt/microsoft \
+              /opt/google /opt/az /usr/lib/jvm /usr/lib/google-cloud-sdk /usr/lib/mono \
+              /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /opt/hostedtoolcache/node \
+              /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby /opt/hostedtoolcache/Java_*
           df -h /
 
       - name: Which release
@@ -85,6 +96,15 @@ jobs:
             grep -E '^  [A-Za-z0-9._+-]+ +(same|DIFFERENT|not rebuilt|not in the release)$|^>> ' rebuild.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Where the disk went, for the next "No space left on device".
+      - name: Disk use
+        if: always()
+        run: |
+          df -h /
+          du -xsh "$RUNNER_TEMP/rebuild"/*/{packages,staging,output,downloads} \
+              ~/.local/share/containers 2>/dev/null | sort -h || true
+          podman system df || true
 
       # The assets that came out byte-identical, by the checksum the release publishes.
       - name: List what reproduced

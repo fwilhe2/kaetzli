@@ -170,3 +170,42 @@ def test_a_failed_build_is_a_failure_without_comparing(tmp_path, capsys):
     )
     assert rc == 1
     assert "build failed" in capsys.readouterr().err
+
+
+# --- how the build is run ---------------------------------------------------------------
+
+
+def test_fresh_builds_the_images_once_then_every_package_without_it():
+    """FRESH=1 reaching build.sh rebuilt the sources image for every package, a new
+    ~900 MB each time with the last one left untagged: the disk filled (ci.yml keeps
+    FRESH off its package jobs for the same reason)."""
+    steps = rebuild.build_steps({"FRESH": "1", "PATH": "/bin"}, {"KAETZLI_BUILD": "a"})
+    argv = [s[0] for s in steps]
+    assert argv == [["./tools/prep.sh"], ["./tools/prep.sh", "assembler"],
+                    ["./tools/build-image.sh"]]  # fmt: skip
+    assert all(env["FRESH"] == "1" for _, env in steps[:2])
+    _, env = steps[-1]
+    assert "FRESH" not in env
+    assert env["KAETZLI_BUILD"] == "a" and env["PATH"] == "/bin"
+
+
+def test_every_rebuild_prunes_package_trees():
+    for environ in ({}, {"FRESH": "1"}):
+        _, env = rebuild.build_steps(environ, {})[-1]
+        assert env["PRUNE_SOURCES"] == "1"
+
+
+def test_without_fresh_the_build_is_build_image_alone():
+    steps = rebuild.build_steps({}, {})
+    assert [s[0] for s in steps] == [["./tools/build-image.sh"]]
+
+
+def test_a_failed_step_stops_the_build(tmp_path):
+    ran = []
+
+    def runner(argv, cwd, env):
+        ran.append(argv)
+        return 3
+
+    assert rebuild.run_build(tmp_path, {}, environ={"FRESH": "1"}, runner=runner) == 3
+    assert ran == [["./tools/prep.sh"]]

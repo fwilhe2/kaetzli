@@ -46,6 +46,10 @@
 # Extra *software* built from source belongs in packages/ instead, like any other package:
 # once it has an env.sh + build.sh, this script picks it up automatically.
 #
+# PRUNE_SOURCES=1 deletes each package's extracted tree (packages/<pkg>/<PACKAGE>/, with
+# its objects) once the package is staged: a whole build in tens of GB less, for a
+# throwaway checkout (tools/rebuild-release.py) — a second run extracts and compiles again.
+#
 # A long run: use `run_in_background` or a terminal multiplexer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -104,6 +108,12 @@ if [ "$image_only" = 0 ]; then
         fi
         echo "==> [$n/$total] $pkg  ($(date +%H:%M:%S))"
         ./build.sh "$pkg"
+        if [ -n "${PRUNE_SOURCES:-}" ] && [ -z "$(env_get "$pkg" LOCAL_SOURCE)" ]; then
+            tree="packages/$pkg/$(env_get "$pkg" PACKAGE)"
+            # Written by the container's root, a subuid from out here.
+            rm -rf "$tree" 2>/dev/null || podman unshare rm -rf "$tree"
+            rm -f "packages/$pkg/.$(env_get "$pkg" PACKAGE).patches"
+        fi
     done
 fi
 

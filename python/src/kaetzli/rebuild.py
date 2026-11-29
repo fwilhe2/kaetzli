@@ -131,12 +131,45 @@ def verdict(rows: list[Row]) -> bool:
 # --- the run ----------------------------------------------------------------------------
 
 Build = Callable[[Path, dict], int]
+Runner = Callable[[list[str], Path, dict], int]
+
+
+def build_steps(environ: dict, env: dict) -> list[tuple[list[str], dict]]:
+    """The commands a rebuild runs in the worktree, each with its environment.
+
+    FRESH=1 (build the builder, sources and assembler images from their inputs) is for
+    tools/prep.sh once, up front. Left on for tools/build-image.sh it reaches build.sh's
+    prep for every package, and each one builds the sources image again (--no-cache,
+    both platforms), leaving the last one untagged: a hundred copies fill a runner's disk.
+    With the images local, the build's own prep finds them. This holds for any release's
+    commit, since this file runs from the checkout, not the worktree.
+
+    PRUNE_SOURCES=1 drops each package's extracted tree once it is staged; a release
+    built before build-image.sh read it ignores it.
+    """
+    base = {**environ, **env}
+    build = {k: v for k, v in base.items() if k != "FRESH"} | {"PRUNE_SOURCES": "1"}
+    steps = []
+    if base.get("FRESH"):
+        steps += [(["./tools/prep.sh"], base), (["./tools/prep.sh", "assembler"], base)]
+    return [*steps, (["./tools/build-image.sh"], build)]
+
+
+def _run(argv: list[str], cwd: Path, env: dict) -> int:
+    return subprocess.run(argv, cwd=cwd, env=env).returncode
+
+
+def run_build(
+    worktree: Path, env: dict, *, environ: dict | None = None, runner: Runner = _run
+) -> int:
+    for argv, step_env in build_steps(dict(os.environ) if environ is None else environ, env):
+        if rc := runner(argv, worktree, step_env):
+            return rc
+    return 0
 
 
 def _build(worktree: Path, env: dict) -> int:
-    return subprocess.run(
-        ["./tools/build-image.sh"], cwd=worktree, env={**os.environ, **env}
-    ).returncode
+    return run_build(worktree, env)
 
 
 def _worktree(path: Path, sha: str) -> None:
