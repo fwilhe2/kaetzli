@@ -1,0 +1,91 @@
+From d9e49419e98e92d9c656d07ae2faca372739267b Mon Sep 17 00:00:00 2001
+From: Hongyu Wang <hongyu.wang@intel.com>
+Date: Thu, 26 Nov 2026 15:29:37 +0800
+Subject: [PATCH] i386: Use vpandn[dq] for an EGPR address without AVX512VL
+ [PR129020]
+
+Without AVX512VL, an EGPR address makes *andnot<mode>3 pick the EVEX
+alternative, which prints vpandn that has no EVEX encoding.  Use the
+EVEX suffix for it, as *<code><mode>3 already does.
+
+gcc/ChangeLog:
+
+	PR target/129020
+	* config/i386/sse.md (*andnot<mode>3): Use vpandn[dq] for an
+	EGPR memory operand.
+
+gcc/testsuite/ChangeLog:
+
+	PR target/129020
+	* gcc.target/i386/pr129020.c: New test.
+
+(cherry picked from commit 8c4c17aabe41a5da9a1a05e82a06aa9122530139)
+---
+ gcc/config/i386/sse.md                   | 10 ++++++---
+ gcc/testsuite/gcc.target/i386/pr129020.c | 27 ++++++++++++++++++++++++
+ 2 files changed, 34 insertions(+), 3 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr129020.c
+
+diff --git a/gcc/config/i386/sse.md b/gcc/config/i386/sse.md
+index 6f9000804196..77c00afc8a49 100644
+--- a/gcc/config/i386/sse.md
++++ b/gcc/config/i386/sse.md
+@@ -18893,6 +18893,11 @@
+   const char *ops;
+   const char *tmp;
+   const char *ssesuffix;
++  /* vpandn has no EVEX form, so an EGPR address needs vpandn[dq].  */
++  bool evex_p = (which_alternative == 2
++		 && (TARGET_AVX512VL
++		     || (MEM_P (operands[2])
++			 && x86_extended_rex2reg_mentioned_p (operands[2]))));
+ 
+   switch (get_attr_mode (insn))
+     {
+@@ -18921,11 +18926,10 @@
+ 	case E_V4DImode:
+ 	case E_V4SImode:
+ 	case E_V2DImode:
+-	  ssesuffix = (TARGET_AVX512VL && which_alternative == 2
+-		       ? "<ssemodesuffix>" : "");
++	  ssesuffix = evex_p ? "<ssemodesuffix>" : "";
+ 	  break;
+ 	default:
+-	  ssesuffix = TARGET_AVX512VL && which_alternative == 2 ? "q" : "";
++	  ssesuffix = evex_p ? "q" : "";
+ 	}
+       break;
+ 
+diff --git a/gcc/testsuite/gcc.target/i386/pr129020.c b/gcc/testsuite/gcc.target/i386/pr129020.c
+new file mode 100644
+index 000000000000..f410afcaeeeb
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr129020.c
+@@ -0,0 +1,27 @@
++/* PR target/129020 */
++/* { dg-do assemble { target { apxf && { ! ia32 } } } } */
++/* { dg-options "-O2 -mavx512f -mno-avx512vl -mapxf -ffixed-rax -ffixed-rbx -ffixed-rcx -ffixed-rdx -ffixed-rsi -ffixed-rbp -ffixed-r8 -ffixed-r9 -ffixed-r10 -ffixed-r11 -ffixed-r12 -ffixed-r13 -ffixed-r14 -ffixed-r15" } */
++
++#include <immintrin.h>
++
++typedef char v32qi __attribute__((vector_size (32)));
++
++__m256i
++ani (__m256i a, const __m256i **pp)
++{
++  return _mm256_add_epi64 (_mm256_andnot_si256 (a, *pp[0]),
++			   _mm256_andnot_si256 (a, *pp[1]));
++}
++
++__m128i
++ani2 (__m128i a, const __m128i **pp)
++{
++  return _mm_add_epi64 (_mm_andnot_si128 (a, *pp[0]),
++			_mm_andnot_si128 (a, *pp[1]));
++}
++
++v32qi
++anq (v32qi a, const v32qi **pp)
++{
++  return (~a & *pp[0]) + (~a & *pp[1]);
++}
