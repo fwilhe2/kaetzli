@@ -1,0 +1,43 @@
+From a36f4121a0ff0bab2f45d7c6d8e641212bf48786 Mon Sep 17 00:00:00 2001
+From: suimins <msqoo0212@gmail.com>
+Date: Wed, 25 Nov 2026 17:10:11 +0900
+Subject: [PATCH] test/evp_test.c: fix inverted TEST_ptr() in digest_test_run
+
+The one-shot EVP_Q_digest() check at the end of digest_test_run() never
+runs because its condition uses !TEST_ptr(inbuf = ...). Whenever the
+input buffer is non-NULL the block is skipped, and if it were NULL the
+next clause (inbuf->count_set) would dereference it.
+
+Remove the negation, and skip the one-shot check when digest parameters
+are set (params[0].key != NULL), since EVP_Q_digest() uses default
+parameters and cannot take OutputSize, Padding, or Ctrl overrides.
+
+Fixes: 4d7c39f40f89 "test: add EVP_Q_digest tests to evp_test"
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Bob Beck <beck@openssl.org>
+Merge-date: Tue Dec  1 20:30:36 2026
+Merged-from: https://github.com/openssl/openssl/pull/33981
+(cherry picked from commit 94e500bb994bd5110ce01254bbd35fd023d16f22)
+---
+ test/evp_test.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/test/evp_test.c b/test/evp_test.c
+index f11fbed4f0d5..943d7e173e42 100644
+--- a/test/evp_test.c
++++ b/test/evp_test.c
+@@ -883,11 +883,11 @@ static int digest_test_run(EVP_TEST *t)
+ 
+     t->err = NULL;
+ 
+-    /* Test the EVP_Q_digest interface as well */
++    /* EVP_Q_digest uses default digest parameters. */
+     if (sk_EVP_TEST_BUFFER_num(expected->input) == 1
+-        && !xof
++        && !xof && params[0].key == NULL
+         /* This should never fail but we need the returned pointer now */
+-        && !TEST_ptr(inbuf = sk_EVP_TEST_BUFFER_value(expected->input, 0))
++        && TEST_ptr(inbuf = sk_EVP_TEST_BUFFER_value(expected->input, 0))
+         && !inbuf->count_set) {
+         OPENSSL_cleanse(got, got_len);
+         if (!TEST_true(EVP_Q_digest(libctx,

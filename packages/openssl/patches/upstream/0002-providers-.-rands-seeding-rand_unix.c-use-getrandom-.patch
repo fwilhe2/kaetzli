@@ -1,0 +1,66 @@
+From e9d538a091d4b25318f1d4a7298cf4e58a65f909 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 25 Nov 2026 22:15:43 +0900
+Subject: [PATCH] providers/.../rands/seeding/rand_unix.c: use getrandom() on
+ NetBSD 10 and later
+
+rand_unix.c tests __NetBSD_Version, but the macro is
+__NetBSD_Version__.  The undefined name evaluates to 0, so NetBSD 10
+and later use the sysctl, not getrandom(), and with --strict-warnings
+the build stops:
+
+    rand_unix.c:214:32: error: "__NetBSD_Version" is not defined,
+    evaluates to 0 [-Werror=undef]
+
+Use the right name, and include <sys/random.h>, which declares
+getrandom() there.
+
+Fixes: ef2a44eb31c8 "NetBSD build fix."
+Signed-off-by: Showta Ishizaki <zakinko@snowrabbit.org>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Kurt Roeckx <kurt@roeckx.be>
+Reviewed-by: Bob Beck <beck@openssl.org>
+Reviewed-by: Paul Dale <paul.dale@oracle.com>
+Merge-date: Tue Dec  1 15:53:02 2026
+Merged-from: https://github.com/openssl/openssl/pull/33995
+(cherry picked from commit 56d6c265b65c97f260e831f20df764b12fffd22f)
+---
+ providers/implementations/rands/seeding/rand_unix.c | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/providers/implementations/rands/seeding/rand_unix.c b/providers/implementations/rands/seeding/rand_unix.c
+index 0b8a9ec341d9..5a35b90524c7 100644
+--- a/providers/implementations/rands/seeding/rand_unix.c
++++ b/providers/implementations/rands/seeding/rand_unix.c
+@@ -34,7 +34,8 @@
+ #include <sys/sysctl.h>
+ #include <sys/param.h>
+ #endif
+-#if defined(__FreeBSD__) && __FreeBSD_version >= 1200061
++#if (defined(__FreeBSD__) && __FreeBSD_version >= 1200061) \
++    || (defined(__NetBSD__) && __NetBSD_Version__ >= 1000000000)
+ #include <sys/random.h>
+ #endif
+ #if defined(__OpenBSD__)
+@@ -210,7 +211,9 @@ void ossl_rand_pool_keep_random_devices_open(int keep)
+ #define OPENSSL_RAND_SEED_DEVRANDOM
+ #endif
+ 
+-#if (defined(__FreeBSD__) || defined(__NetBSD__)) && defined(KERN_ARND)
++#if (defined(__FreeBSD__)                                        \
++    || (defined(__NetBSD__) && __NetBSD_Version__ < 1000000000)) \
++    && defined(KERN_ARND)
+ /*
+  * sysctl_random(): Use sysctl() to read a random number from the kernel
+  * Returns the number of bytes returned in buf on success, -1 on failure.
+@@ -388,8 +391,8 @@ static ssize_t syscall_random(void *buf, size_t buflen)
+     /* Linux supports this since version 3.17 */
+ #if defined(__linux) && defined(__NR_getrandom)
+     return syscall(__NR_getrandom, buf, buflen, 0);
+-#elif (defined(__DragonFly__) && __DragonFly_version >= 500700) \
+-    || (defined(__NetBSD__) && __NetBSD_Version >= 1000000000)  \
++#elif (defined(__DragonFly__) && __DragonFly_version >= 500700)  \
++    || (defined(__NetBSD__) && __NetBSD_Version__ >= 1000000000) \
+     || (defined(__FreeBSD__) && __FreeBSD_version >= 1200061)
+     return getrandom(buf, buflen, 0);
+ #elif (defined(__FreeBSD__) || defined(__NetBSD__)) && defined(KERN_ARND)

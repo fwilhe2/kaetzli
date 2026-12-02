@@ -24,12 +24,12 @@
 # Being *behind* sid is safe in a way being ahead of it is not: the version nodes a
 # binary asks for are the ones its library defined at link time, and curl uses nothing
 # newer than OPENSSL_3.0.0. test/check-symbol-versions.py is what would say otherwise.
-VERSION="3.5.9"
+VERSION="3.5.10"
 PACKAGE="openssl-${VERSION}"
 TARBALL="$PACKAGE.tar.gz"
 URL="https://github.com/openssl/openssl/releases/download/${PACKAGE}/${TARBALL}"
 SIG_URL="${URL}.asc"
-SHA256="603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a"
+SHA256="809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
 LICENSE="Apache-2.0"
 CPE="cpe:2.3:a:openssl:openssl:${VERSION}:*:*:*:*:*:*:*"
 UPSTREAM_GITHUB="openssl/openssl"

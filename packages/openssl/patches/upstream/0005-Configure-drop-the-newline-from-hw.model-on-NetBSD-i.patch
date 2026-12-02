@@ -1,0 +1,34 @@
+From 557d71b5adc0035a62f892785b1491323bd5cddb Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Fri, 13 Nov 2026 17:41:42 +0000
+Subject: [PATCH] Configure: drop the newline from hw.model on NetBSD/i386
+
+sysctl prints hw.model with a trailing newline, which the substitution
+does not remove because .* stops at the newline.  The guessed system
+then comes out as "i686\n-whatever-netbsd", which matches no target,
+and Configure stops on NetBSD/i386.
+
+Remove the newline before using the value.
+
+Signed-off-by: Showta Ishizaki <zakinko@snowrabbit.org>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Bob Beck <beck@openssl.org>
+Merge-date: Tue Dec  1 17:12:34 2026
+Merged-from: https://github.com/openssl/openssl/pull/33977
+(cherry picked from commit bff608269d3e7bb95a3ba07ef268066bd92d33e6)
+---
+ util/perl/OpenSSL/config.pm | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/util/perl/OpenSSL/config.pm b/util/perl/OpenSSL/config.pm
+index 04aef069f928..20bfaf9ea173 100755
+--- a/util/perl/OpenSSL/config.pm
++++ b/util/perl/OpenSSL/config.pm
+@@ -130,6 +130,7 @@ my $guess_patterns = [
+       sub {
+           my $hw = `/usr/sbin/sysctl -n hw.model || /sbin/sysctl -n hw.model`;
+           $hw =~  s@.*(.)86-class.*@i${1}86@;
++          chomp $hw;
+           return "${hw}-whatever-netbsd";
+       }
+     ],
