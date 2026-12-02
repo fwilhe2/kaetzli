@@ -1,0 +1,62 @@
+From 7ed191150d7d5b491311c51d7a66201ddd5d72f0 Mon Sep 17 00:00:00 2001
+From: Mohamed Atef Mohamed <mohamedatefsarhan123@gmail.com>
+Date: Tue, 24 Nov 2026 23:04:16 +0200
+Subject: [PATCH] Configurations: drop legacy SVR4 -B flag from m4
+ generated-assembly rules
+
+The generated rule for des_enc-sparc.S passes -B 8192 to m4, an option
+that was inherited from its initial import in commit e0d769caa2e9 "Very
+old submission (from 2000) of UltraSPARC assembler DES implementation.
+It was not accepted because code is not PIC, too UltraSPARC-specific
+when it doesn't have to and 32-bit only. I'm committing the original
+version mostly for reference purposes. 64, PIC, blended CPU tune-up
+follows shortly. Obtained from: http://inet.uni2.dk/~svolaf/des.htm",
+that was specific to SVR4 Unix flavours such as SunOS[1], but supported
+by GNU m4 as well for compatibility purposes, as a no-op.  BSD flavours
+of m4, including the NetBSD one, do not have such compat, so an attempt
+to generate the assembly file there led to an error.
+
+Remove the option from the Makefile and Ninja generators,
+and from the expansion command mentioned in des_enc.m4.
+
+[1] http://www.typewritten.org/Manual/Sun/SunOS/5.6/man1/m4.html
+
+Resolves: https://github.com/openssl/openssl/issues/33910
+Fixes: 28e276f13928 "Complete integration of SPARC assembler DES implementation. Tested on Solaris only. I'll keep my eyes open for Linux and OpenBSD targets."
+Assisted-by: OpenCode:hy4-flash-free
+Reviewed-by: Paul Dale <paul.dale@oracle.com>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Merge-date: Tue Dec  1 16:58:34 2026
+Merged-from: https://github.com/openssl/openssl/pull/33969
+(cherry picked from commit a1e8bb9c428e539e1ffac3ff36b1b99010dc2a89)
+---
+ Configurations/unix-Makefile.tmpl | 2 +-
+ crypto/des/asm/des_enc.m4         | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/Configurations/unix-Makefile.tmpl b/Configurations/unix-Makefile.tmpl
+index 5bf397eba021..2fe62808fea7 100644
+--- a/Configurations/unix-Makefile.tmpl
++++ b/Configurations/unix-Makefile.tmpl
+@@ -1618,7 +1618,7 @@ EOF
+               $generator = 'CC="$(CC)" $(PERL)'.$gen_incs.' '.$gen0.$gen_args
+                   .' "$(PERLASM_SCHEME)"'.$incs.' '.$cppflags.$defs.' $(PROCESSOR)';
+           } elsif ($gen0 =~ /\.m4$/) {
+-              $generator = 'm4 -B 8192'.$gen_incs.' '.$gen0.$gen_args.' >'
++              $generator = 'm4'.$gen_incs.' '.$gen0.$gen_args.' >'
+           } elsif ($gen0 =~ /\.S$/) {
+               $generator = undef;
+           } else {
+diff --git a/crypto/des/asm/des_enc.m4 b/crypto/des/asm/des_enc.m4
+index c00ac6184d13..8365578a1922 100644
+--- a/crypto/des/asm/des_enc.m4
++++ b/crypto/des/asm/des_enc.m4
+@@ -5,7 +5,7 @@
+ ! in the file LICENSE in the source distribution or at
+ ! https://www.openssl.org/source/license.html
+ !
+-!  To expand the m4 macros: m4 -B 8192 des_enc.m4 > des_enc.S
++!  To expand the m4 macros: m4 des_enc.m4 > des_enc.S
+ !
+ !  Global registers 1 to 5 are used. This is the same as done by the
+ !  cc compiler. The UltraSPARC load/store little endian feature is used.

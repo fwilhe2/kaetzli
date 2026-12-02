@@ -1,0 +1,121 @@
+From 318c7144b3f7e52e9508b0e4bc8ba1d15d84f587 Mon Sep 17 00:00:00 2001
+From: Jakub Zelenka <jakub.zelenka@openssl.foundation>
+Date: Tue, 24 Nov 2026 15:13:57 +0100
+Subject: [PATCH] pkcs7: free propq when freed by ASN.1 template
+
+The property query copy held by a PKCS7 object was released only
+by the PKCS7 and PKCS12 free functions.  It leaked whenever the object
+was freed through its ASN.1 template instead, which happens when decoding
+into an existing object fails, or when the object is a member of another
+structure, such as a timestamp response.
+
+Free it from the ASN.1 callback, as CMS does, so that every free path
+releases it.
+
+Resolves: https://github.com/openssl/openssl/issues/33511
+Fixes: fe2a7341b504 "PKCS12 - Add additional libctx and propq support."
+Fixes: 90a1f2d76f53 "Add libctx support to PKCS7."
+Assisted-by: Claude:claude-fable-5-2
+Reviewed-by: Richard Levitte <levitte@openssl.foundation>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Merge-date: Wed Dec  2 06:20:17 2026
+Merged-from: https://github.com/openssl/openssl/pull/33962
+(cherry picked from commit 7a1e1550c0b778eae83602eb72ab55997d6cc8af)
+---
+ crypto/pkcs12/p12_asn.c |  4 ----
+ crypto/pkcs7/pk7_asn1.c |  9 +++++----
+ test/pkcs7_test.c       | 32 ++++++++++++++++++++++++++++++++
+ 3 files changed, 37 insertions(+), 8 deletions(-)
+
+diff --git a/crypto/pkcs12/p12_asn.c b/crypto/pkcs12/p12_asn.c
+index 79fbd336067c..910b034bf5c7 100644
+--- a/crypto/pkcs12/p12_asn.c
++++ b/crypto/pkcs12/p12_asn.c
+@@ -31,10 +31,6 @@ PKCS12 *PKCS12_new(void)
+ 
+ void PKCS12_free(PKCS12 *p12)
+ {
+-    if (p12 != NULL && p12->authsafes != NULL) {
+-        OPENSSL_free(p12->authsafes->ctx.propq);
+-        p12->authsafes->ctx.propq = NULL;
+-    }
+     ASN1_item_free((ASN1_VALUE *)p12, ASN1_ITEM_rptr(PKCS12));
+ }
+ 
+diff --git a/crypto/pkcs7/pk7_asn1.c b/crypto/pkcs7/pk7_asn1.c
+index 733f3bb69dca..27d419079369 100644
+--- a/crypto/pkcs7/pk7_asn1.c
++++ b/crypto/pkcs7/pk7_asn1.c
+@@ -53,6 +53,10 @@ static int pk7_cb(int operation, ASN1_VALUE **pval, const ASN1_ITEM *it,
+         if (PKCS7_dataFinal(*pp7, sarg->ndef_bio) <= 0)
+             return 0;
+         break;
++
++    case ASN1_OP_FREE_POST:
++        OPENSSL_free((*pp7)->ctx.propq);
++        break;
+     }
+     return 1;
+ }
+@@ -111,10 +115,7 @@ PKCS7 *PKCS7_new_ex(OSSL_LIB_CTX *libctx, const char *propq)
+ 
+ void PKCS7_free(PKCS7 *p7)
+ {
+-    if (p7 != NULL) {
+-        OPENSSL_free(p7->ctx.propq);
+-        ASN1_item_free((ASN1_VALUE *)p7, ASN1_ITEM_rptr(PKCS7));
+-    }
++    ASN1_item_free((ASN1_VALUE *)p7, ASN1_ITEM_rptr(PKCS7));
+ }
+ 
+ IMPLEMENT_ASN1_NDEF_FUNCTION(PKCS7)
+diff --git a/test/pkcs7_test.c b/test/pkcs7_test.c
+index 853d5bffc3d7..bfd4ffe4ac81 100644
+--- a/test/pkcs7_test.c
++++ b/test/pkcs7_test.c
+@@ -549,6 +549,37 @@ end:
+     return ret;
+ }
+ 
++/* The property query copy must be freed when the ASN.1 template frees p7 */
++static int pkcs7_propq_template_free_test(void)
++{
++    /* SEQUENCE { INTEGER 5 } is not a ContentInfo */
++    static const unsigned char bad[] = { 0x30, 0x03, 0x02, 0x01, 0x05 };
++    const unsigned char *in = bad;
++    PKCS7 *p7 = NULL, *inner = NULL;
++    int ret = 0;
++
++    /* Failed decoding into an existing object frees it */
++    if (!TEST_ptr(p7 = PKCS7_new_ex(NULL, "provider=default"))
++        || !TEST_ptr_null(d2i_PKCS7(&p7, &in, sizeof(bad)))
++        || !TEST_ptr_null(p7))
++        goto end;
++
++    /* The inner content is freed as a member of the outer structure */
++    if (!TEST_ptr(p7 = PKCS7_new_ex(NULL, "provider=default"))
++        || !TEST_ptr(inner = PKCS7_new_ex(NULL, "provider=default"))
++        || !TEST_true(PKCS7_set_type(p7, NID_pkcs7_signed))
++        || !TEST_true(PKCS7_set_type(inner, NID_pkcs7_data))
++        || !TEST_true(PKCS7_set_content(p7, inner)))
++        goto end;
++    inner = NULL;
++
++    ret = 1;
++end:
++    PKCS7_free(inner);
++    PKCS7_free(p7);
++    return ret;
++}
++
+ int setup_tests(void)
+ {
+     ADD_TEST(pkcs7_issuer_and_serial_negative_idx_test);
+@@ -560,5 +591,6 @@ int setup_tests(void)
+     ADD_TEST(pkcs7_stream_enveloped_signed_no_content_test);
+     ADD_TEST(pkcs7_stream_non_data_test);
+     ADD_TEST(pkcs7_null_contents_test);
++    ADD_TEST(pkcs7_propq_template_free_test);
+     return 1;
+ }
