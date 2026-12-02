@@ -1,0 +1,51 @@
+From ad8cad0c321c33a9d3233e74c268d0b2b496d538 Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Wed, 2 Dec 2026 00:21:42 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog           | 9 +++++++++
+ gcc/DATESTAMP           | 2 +-
+ gcc/testsuite/ChangeLog | 8 ++++++++
+ 3 files changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index 036f7360d4b8..2c824616f246 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,12 @@
++2026-12-01  Hongyu Wang  <hongyu.wang@intel.com>
++
++	Backported from master:
++	2026-12-01  Hongyu Wang  <hongyu.wang@intel.com>
++
++	PR target/129020
++	* config/i386/sse.md (*andnot<mode>3): Use vpandn[dq] for an
++	EGPR memory operand.
++
+ 2026-11-30  Jeff Law  <jeffreyalaw@gmail.com>
+ 
+ 	Backported from master:
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 0dae6bc44127..8fe82411fd7c 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261201
++20261202
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index be8705dfa9bc..55303b7b9914 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,11 @@
++2026-12-01  Hongyu Wang  <hongyu.wang@intel.com>
++
++	Backported from master:
++	2026-12-01  Hongyu Wang  <hongyu.wang@intel.com>
++
++	PR target/129020
++	* gcc.target/i386/pr129020.c: New test.
++
+ 2026-11-30  Jeff Law  <jeffreyalaw@gmail.com>
+ 
+ 	Backported from master:
