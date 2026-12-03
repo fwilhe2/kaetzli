@@ -3,11 +3,11 @@
 # and most managed Kubernetes default to; Gardener's node init also pulls its agent with
 # ctr. Go, its dependencies vendored in the repository. In the kubernetes system
 # extension, not the image (docs/guides/sysext.md).
-VERSION="2.4.2"
+VERSION="2.4.3"
 PACKAGE="containerd-${VERSION}"
 TARBALL="$PACKAGE.tar.gz"
 URL="https://github.com/containerd/containerd/archive/refs/tags/v${VERSION}.tar.gz"
-SHA256="02cbbecd0ef78a521d124afa791b843ba5458ef206e1f7f017999ff45c80c0b4"
+SHA256="8358a8a09b482f86dd16398503ec76841bb8ea9bc6facc3322d83a55fbd6dac4"
 LICENSE="Apache-2.0"
 CPE="cpe:2.3:a:linuxfoundation:containerd:${VERSION}:*:*:*:*:*:*:*"
 EXTENSION=kubernetes
