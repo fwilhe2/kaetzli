@@ -1,0 +1,32 @@
+From 59c548b7f6bc5f908f194ecc8a47a073fa75dd36 Mon Sep 17 00:00:00 2001
+From: Liu Dongmiao <473522+liudongmiao@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 04:48:00 +0800
+Subject: [PATCH] quic: remove stale comment on want_conn_close
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Since 0b31072e08, want_conn_close is unset once the frame is sent.
+
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Merge-date: Fri Dec  4 13:55:46 2026
+Merged-from: https://github.com/openssl/openssl/pull/33782
+(cherry picked from commit 29472e59c9f62a858ea8cfc3a044d0154104da75)
+---
+ ssl/quic/quic_txp.c | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/ssl/quic/quic_txp.c b/ssl/quic/quic_txp.c
+index 1f8c41117b06..161f40b8c65a 100644
+--- a/ssl/quic/quic_txp.c
++++ b/ssl/quic/quic_txp.c
+@@ -84,8 +84,6 @@ struct ossl_quic_tx_packetiser_st {
+ 
+     /*
+      * Internal state - connection close terminal state.
+-     * Once this is set, it is not unset unlike other want_ flags - we keep
+-     * sending it in every packet.
+      */
+     unsigned int want_conn_close : 1;
+ 

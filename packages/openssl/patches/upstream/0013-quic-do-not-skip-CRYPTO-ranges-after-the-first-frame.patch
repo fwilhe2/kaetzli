@@ -1,0 +1,49 @@
+From be93ed8bfcc9fcb12f7597dcbb334a040710a65e Mon Sep 17 00:00:00 2001
+From: Liu Dongmiao <473522+liudongmiao@users.noreply.github.com>
+Date: Wed, 18 Nov 2026 12:30:52 +0800
+Subject: [PATCH] quic: do not skip CRYPTO ranges after the first frame in a
+ packet
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+txp_generate_crypto_frames() used the same counter to skip ranges of
+pending CRYPTO data and to walk the iovecs of each frame. After the
+first frame, the skip count was left at the number of iovecs, so later
+ranges were passed over and sent in a following packet. Use a separate
+counter for the iovecs.
+
+Assisted-by: Claude:claude-opus-5-5
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Merge-date: Fri Dec  4 13:55:46 2026
+Merged-from: https://github.com/openssl/openssl/pull/33782
+(cherry picked from commit fe535182455ab0854ee30a215aef4428cb2d01d0)
+---
+ ssl/quic/quic_txp.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/ssl/quic/quic_txp.c b/ssl/quic/quic_txp.c
+index 24314f6b34b7..39df59bbc09e 100644
+--- a/ssl/quic/quic_txp.c
++++ b/ssl/quic/quic_txp.c
+@@ -2132,7 +2132,7 @@ static int txp_generate_crypto_frames(OSSL_QUIC_TX_PACKETISER *txp,
+     uint64_t hdr_bytes;
+     WPACKET *wpkt;
+     QUIC_TXPIM_CHUNK chunk = { 0 };
+-    size_t i, space_left;
++    size_t i, j, space_left;
+ 
+     for (i = 0;; ++i) {
+         space_left = tx_helper_get_space_left(h);
+@@ -2188,8 +2188,8 @@ static int txp_generate_crypto_frames(OSSL_QUIC_TX_PACKETISER *txp,
+             return 0; /* alloc error */
+ 
+         /* Add payload iovecs to the helper (infallible). */
+-        for (i = 0; i < num_stream_iovec; ++i)
+-            tx_helper_append_iovec(h, iov[i].buf, iov[i].buf_len);
++        for (j = 0; j < num_stream_iovec; ++j)
++            tx_helper_append_iovec(h, iov[j].buf, iov[j].buf_len);
+ 
+         *have_ack_eliciting = 1;
+         tx_helper_unrestrict(h); /* no longer need PING */

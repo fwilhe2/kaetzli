@@ -1,0 +1,39 @@
+From d1f3588ac170b51854c42d4bf377e37194b2765f Mon Sep 17 00:00:00 2001
+From: Liu Dongmiao <473522+liudongmiao@users.noreply.github.com>
+Date: Wed, 18 Nov 2026 12:33:48 +0800
+Subject: [PATCH] quic: clear pending probe requests when a space is discarded
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A PTO or anti-deadlock probe still pending for the Initial or Handshake
+space could no longer be sent once that space was discarded, so every
+later datagram was built as a probe, outside congestion control. Clear
+the requests along with the other state of the space.
+
+Assisted-by: Claude:claude-opus-5-5
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Merge-date: Fri Dec  4 13:55:46 2026
+Merged-from: https://github.com/openssl/openssl/pull/33782
+(cherry picked from commit c8e922e4138d6845b5c16ae703a34a4afeb7d288)
+---
+ ssl/quic/quic_ackm.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/ssl/quic/quic_ackm.c b/ssl/quic/quic_ackm.c
+index 2ba673431993..57b71d008b39 100644
+--- a/ssl/quic/quic_ackm.c
++++ b/ssl/quic/quic_ackm.c
+@@ -1331,6 +1331,11 @@ int ossl_ackm_on_pkt_space_discarded(OSSL_ACKM *ackm, int pkt_space)
+     ackm->time_of_last_ack_eliciting_pkt[pkt_space] = ossl_time_zero();
+     ackm->loss_time[pkt_space] = ossl_time_zero();
+     ackm->pto_count = 0;
++    ackm->pending_probe.pto[pkt_space] = 0;
++    if (pkt_space == QUIC_PN_SPACE_INITIAL)
++        ackm->pending_probe.anti_deadlock_initial = 0;
++    else if (pkt_space == QUIC_PN_SPACE_HANDSHAKE)
++        ackm->pending_probe.anti_deadlock_handshake = 0;
+     ackm->discarded[pkt_space] = 1;
+     ackm->ack_eliciting_bytes_in_flight[pkt_space] = 0;
+     ackm_set_loss_detection_timer(ackm);
