@@ -1,0 +1,116 @@
+From 9f65c7f9c202f7cba66223d8bad1aa6e32b2afcd Mon Sep 17 00:00:00 2001
+From: Nikola Pajkovsky <nikolap@openssl.org>
+Date: Wed, 2 Dec 2026 09:29:14 +0100
+Subject: [PATCH] Configurations: pass -B 8192 to m4 on Solaris
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Commit 7ed191150d7d ("Configurations: drop legacy SVR4 -B flag
+from m4 generated-assembly rules") removed "-B 8192" from the m4
+command used to generate crypto/des/des_enc-sparc.S, so that BSD m4
+could process des_enc.m4.  However, the System V m4 shipped with Solaris
+limits macro arguments to 4096 bytes by default, and rounds_macro
+in des_enc.m4 is about 6.8 KB, so the Solaris SPARC build now fails
+with:
+
+    m4:crypto/des/asm/des_enc.m4:424 more than 4096 chars of argument
+    text
+
+Introduce a per-target "m4flags" attribute, which is passed to m4
+by the Makefile generator (as M4FLAGS), and set it to "-B 8192"
+for Solaris targets only. Other targets keep calling m4 without
+any flag.
+
+Fixes: 7ed191150d7d "Configurations: drop legacy SVR4 -B flag from m4 generated-assembly rules"
+Original-Commit: 15910ad44aa4 "Configurations: pass -B 8192 to m4 on Solaris"
+Original-PR: https://github.com/openssl/openssl/pull/34142
+Assisted-by: Claude Code:claude-opus-5-5
+Signed-off-by: Nikola Pajkovsky <nikolap@openssl.org>
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Merge-date: Fri Dec  4 05:07:02 2026
+Merged-from: https://github.com/openssl/openssl/pull/34145
+---
+ Configurations/10-main.conf       | 4 ++++
+ Configurations/README.md          | 2 ++
+ Configurations/unix-Makefile.tmpl | 4 +++-
+ Configure                         | 1 +
+ crypto/des/asm/des_enc.m4         | 1 +
+ 5 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/Configurations/10-main.conf b/Configurations/10-main.conf
+index a6e751859bbd..0a952134869d 100644
+--- a/Configurations/10-main.conf
++++ b/Configurations/10-main.conf
+@@ -219,6 +219,10 @@ my %targets = (
+         ex_libs          => add("-lsocket -lnsl -ldl"),
+         dso_scheme       => "dlfcn",
+         thread_scheme    => "pthreads",
++        # The System V m4 shipped with Solaris limits macro arguments
++        # to 4096 bytes by default, which is too small for
++        # crypto/des/asm/des_enc.m4.
++        m4flags          => "-B 8192",
+     },
+ #### Solaris common with Sun C setups
+     "solaris-common-cc" => {
+diff --git a/Configurations/README.md b/Configurations/README.md
+index b07e75829645..2477dcd44160 100644
+--- a/Configurations/README.md
++++ b/Configurations/README.md
+@@ -174,6 +174,8 @@ In each table entry, the following keys are significant:
+         perlasm_scheme  => The perlasm method used to create the
+                            assembler files used when compiling with
+                            assembler implementations.
++        m4flags         => Extra flags passed to m4 when generating
++                           assembler files from .m4 sources.
+         shared_target   => The shared library building method used.
+                            This serves multiple purposes:
+                            - as index for targets found in shared_info.pl.
+diff --git a/Configurations/unix-Makefile.tmpl b/Configurations/unix-Makefile.tmpl
+index 2fe62808fea7..e7a3483e6f1d 100644
+--- a/Configurations/unix-Makefile.tmpl
++++ b/Configurations/unix-Makefile.tmpl
+@@ -523,6 +523,8 @@ CPPFLAGS_Q={- $cppflags1 =~ s|([\\"])|\\$1|g;
+ 
+ PERLASM_SCHEME= {- $target{perlasm_scheme} -}
+ 
++M4FLAGS= {- $target{m4flags} // '' -}
++
+ # For x86 assembler: Set PROCESSOR to 386 if you want to support
+ # the 80386.
+ PROCESSOR= {- $config{processor} -}
+@@ -1618,7 +1620,7 @@ EOF
+               $generator = 'CC="$(CC)" $(PERL)'.$gen_incs.' '.$gen0.$gen_args
+                   .' "$(PERLASM_SCHEME)"'.$incs.' '.$cppflags.$defs.' $(PROCESSOR)';
+           } elsif ($gen0 =~ /\.m4$/) {
+-              $generator = 'm4'.$gen_incs.' '.$gen0.$gen_args.' >'
++              $generator = 'm4 $(M4FLAGS)'.$gen_incs.' '.$gen0.$gen_args.' >'
+           } elsif ($gen0 =~ /\.S$/) {
+               $generator = undef;
+           } else {
+diff --git a/Configure b/Configure
+index 1b020faadb01..3a43d103d073 100755
+--- a/Configure
++++ b/Configure
+@@ -3483,6 +3483,7 @@ sub print_table_entry
+         "poly1035_asm_src",
+         "thread_scheme",
+         "perlasm_scheme",
++        "m4flags",
+         "dso_scheme",
+         "shared_target",
+         "shared_cflag",
+diff --git a/crypto/des/asm/des_enc.m4 b/crypto/des/asm/des_enc.m4
+index 8365578a1922..1dd61bc7685a 100644
+--- a/crypto/des/asm/des_enc.m4
++++ b/crypto/des/asm/des_enc.m4
+@@ -6,6 +6,7 @@
+ ! https://www.openssl.org/source/license.html
+ !
+ !  To expand the m4 macros: m4 des_enc.m4 > des_enc.S
++!  (the System V m4 on Solaris needs -B 8192 to handle rounds_macro)
+ !
+ !  Global registers 1 to 5 are used. This is the same as done by the
+ !  cc compiler. The UltraSPARC load/store little endian feature is used.

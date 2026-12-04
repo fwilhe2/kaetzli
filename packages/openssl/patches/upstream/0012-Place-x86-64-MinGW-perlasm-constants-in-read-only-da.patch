@@ -1,0 +1,38 @@
+From dd27e3aa6b71762c9c82acb6f2030922f22fea68 Mon Sep 17 00:00:00 2001
+From: Mounir IDRASSI <mounir.idrassi@idrix.fr>
+Date: Fri, 20 Nov 2026 14:15:24 +0100
+Subject: [PATCH] Place x86-64 MinGW perlasm constants in read-only data
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The mingw64 flavour of x86_64-xlate.pl emits a bare .section .rodata.
+GNU as and Clang both mark that COFF section writable, and the ML-KEM
+AVX2 tables retain the write permission in the linked DLL.
+
+Emit .section .rdata,"dr" to place the constants in read-only
+initialized data, matching the Windows ARM64 translator.
+
+Assisted-by: Codex:gpt-6-astra
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Bob Beck <beck@openssl.org>
+Merge-date: Fri Dec  4 11:49:57 2026
+Merged-from: https://github.com/openssl/openssl/pull/33877
+(cherry picked from commit ac66d84a427e5a93aa0620969febe9031d76a5ed)
+---
+ crypto/perlasm/x86_64-xlate.pl | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/crypto/perlasm/x86_64-xlate.pl b/crypto/perlasm/x86_64-xlate.pl
+index 94ba8ad75930..e43f1de4c72e 100755
+--- a/crypto/perlasm/x86_64-xlate.pl
++++ b/crypto/perlasm/x86_64-xlate.pl
+@@ -943,7 +943,7 @@ my %globals;
+                     push(@segment_stack, $current_segment);
+ 		    if (!$elf && $current_segment eq ".rodata") {
+ 			if	($flavour eq "macosx") { $self->{value} = ".section\t__DATA,__const"; }
+-			elsif	($flavour eq "mingw64")	{ $self->{value} = ".section\t.rodata"; }
++			elsif	($flavour eq "mingw64")	{ $self->{value} = ".section\t.rdata,\"dr\""; }
+ 		    }
+ 		    if (!$elf && $current_segment eq ".init") {
+ 			if	($flavour eq "macosx")	{ $self->{value} = ".mod_init_func"; }
