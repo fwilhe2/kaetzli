@@ -1,0 +1,44 @@
+From 5985e847bae72f1a5de79258b3087d860f88a3ca Mon Sep 17 00:00:00 2001
+From: Jakub Jelinek <jakub@redhat.com>
+Date: Mon, 30 Nov 2026 09:52:51 +0100
+Subject: [PATCH] testsuite: Add testcase for already fixed PR [PR126460]
+
+This bug has been introduced in r17-2078, fixed in r17-2788.
+Adding testcase so that the bug can be closed.
+
+2026-11-30  Jakub Jelinek  <jakub@redhat.com>
+
+	PR tree-optimization/126460
+	* gcc.dg/torture/pr126460.c: New test.
+
+(cherry picked from commit 60a806f9c687b5aa08702952e4a905ff30d796f7)
+---
+ gcc/testsuite/gcc.dg/torture/pr126460.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+ create mode 100644 gcc/testsuite/gcc.dg/torture/pr126460.c
+
+diff --git a/gcc/testsuite/gcc.dg/torture/pr126460.c b/gcc/testsuite/gcc.dg/torture/pr126460.c
+new file mode 100644
+index 000000000000..8661217cb299
+--- /dev/null
++++ b/gcc/testsuite/gcc.dg/torture/pr126460.c
+@@ -0,0 +1,19 @@
++/* PR tree-optimization/126460 */
++/* { dg-do run } */
++
++[[gnu::noipa]] unsigned long long
++foo (int x)
++{
++  unsigned int u = (unsigned int) x + 1u;
++  int a = (int) u;
++  return (unsigned long long) a - 1;
++}
++
++int
++main ()
++{
++#if __SIZEOF_INT__ * __CHAR_BIT__ == 32 && __SIZEOF_LONG_LONG__ * __CHAR_BIT__ == 64
++  if (foo (__INT_MAX__) != 0xffffffff7fffffffULL)
++    __builtin_abort ();
++#endif
++}

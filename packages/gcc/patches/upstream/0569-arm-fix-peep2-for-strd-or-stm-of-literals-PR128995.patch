@@ -1,0 +1,164 @@
+From e288842fc419af36fbece430b3902cdb9cafcf4e Mon Sep 17 00:00:00 2001
+From: Richard Earnshaw <rearnsha@arm.com>
+Date: Tue, 1 Dec 2026 18:19:04 +0000
+Subject: [PATCH] arm: fix peep2 for strd or stm of literals [PR128995]
+
+The sequence
+	MOV  regA, const1
+	MOV  regA, const2
+	STR  regA, [mem]
+	STR  regA, [mem+4]
+Cannot be converted into a 64-bit store of const1 and const2 because the
+first mov is really dead code (regA gets overwritten before use).  We
+wouldn't normally expect to see something like this since the
+instruction is redunant.  However, the peep2 patterns were never taught
+to expect this anomolous sequence.  There are two classes of patterns
+that need fixing.  The first class is for using strd, when available.
+The second uses stm and applies to all variants.  Improve the checks on
+the peepholes to ensure the two MOV instructions write to distinct
+registers.
+
+I haven't added a testcode because it would be too fragile, relying on
+the compiler not cleaning up a dead store.
+
+gcc/ChangeLog:
+
+	PR target/128995
+	* config/arm/arm.cc (gen_const_stm_seq): New argument unique_regs.
+	If true, don't permit two regs to overlap.
+	* config/arm/arm-protos.h (gen_const_stm_seq): Update prototype.
+	* config/arm/ldmstm.md (peep2 patterns for stm of constants): Update
+	callers.
+	* config/arm/ldrdstrd.md (peep2 for strd of constants): Ensure the
+	two MOV instructions write distinct registers.
+
+(cherry picked from commit dee6d6cf2c2ae271ccb26b7c27d926d62c04b42e)
+---
+ gcc/config/arm/arm-protos.h |  2 +-
+ gcc/config/arm/arm.cc       | 11 ++++++++---
+ gcc/config/arm/ldmstm.md    | 12 ++++++------
+ gcc/config/arm/ldrdstrd.md  |  2 +-
+ 4 files changed, 16 insertions(+), 11 deletions(-)
+
+diff --git a/gcc/config/arm/arm-protos.h b/gcc/config/arm/arm-protos.h
+index cbfb473037c5..afa852371141 100644
+--- a/gcc/config/arm/arm-protos.h
++++ b/gcc/config/arm/arm-protos.h
+@@ -138,7 +138,7 @@ extern bool arm_sat_operator_match (rtx, rtx, int *, bool *);
+ extern int adjacent_mem_locations (rtx, rtx);
+ extern bool gen_ldm_seq (rtx *, int, bool);
+ extern bool gen_stm_seq (rtx *, int);
+-extern bool gen_const_stm_seq (rtx *, int);
++extern bool gen_const_stm_seq (rtx *, int, bool);
+ extern rtx arm_gen_load_multiple (int *, int, rtx, int, rtx, HOST_WIDE_INT *);
+ extern rtx arm_gen_store_multiple (int *, int, rtx, int, rtx, HOST_WIDE_INT *);
+ extern bool offset_ok_for_ldrd_strd (HOST_WIDE_INT);
+diff --git a/gcc/config/arm/arm.cc b/gcc/config/arm/arm.cc
+index 374b06e17067..4261e0c633f7 100644
+--- a/gcc/config/arm/arm.cc
++++ b/gcc/config/arm/arm.cc
+@@ -15215,11 +15215,13 @@ gen_stm_seq (rtx *operands, int nops)
+    preceded by constant loads into an STM instruction.  OPERANDS are the
+    operands found by the peephole matcher; NOPS indicates how many
+    separate stores we are trying to combine; there are 2 * NOPS
+-   instructions in the peephole.
++   instructions in the peephole.  If UNIQUE_REGS is true, then the
++   pattern is only valid if all the registers used for holding the constants
++   are unique.
+    Returns true iff we could generate a new instruction.  */
+ 
+ bool
+-gen_const_stm_seq (rtx *operands, int nops)
++gen_const_stm_seq (rtx *operands, int nops, bool unique_regs)
+ {
+   int regs[MAX_LDM_STM_OPS], sorted_regs[MAX_LDM_STM_OPS];
+   int reg_order[MAX_LDM_STM_OPS], mem_order[MAX_LDM_STM_OPS];
+@@ -15244,13 +15246,16 @@ gen_const_stm_seq (rtx *operands, int nops)
+   memcpy (orig_reg_rtxs, reg_rtxs, sizeof orig_reg_rtxs);
+ 
+   /* If the same register is used more than once, try to find a free
+-     register.  */
++     register.  If UNIQUE_REGS is true, test for that as well, since
++     that indicates an invalid sequence has been matched.  */
+   CLEAR_HARD_REG_SET (allocated);
+   for (i = 0; i < nops; i++)
+     {
+       for (j = i + 1; j < nops; j++)
+ 	if (regs[i] == regs[j])
+ 	  {
++	    if (unique_regs)
++	      return false;
+ 	    rtx t = peep2_find_free_register (0, nops * 2,
+ 					      TARGET_THUMB1 ? "l" : "r",
+ 					      SImode, &allocated);
+diff --git a/gcc/config/arm/ldmstm.md b/gcc/config/arm/ldmstm.md
+index 2052ff82a3d3..7fa93c9e095d 100644
+--- a/gcc/config/arm/ldmstm.md
++++ b/gcc/config/arm/ldmstm.md
+@@ -414,7 +414,7 @@
+   ""
+   [(const_int 0)]
+ {
+-  if (gen_const_stm_seq (operands, 4))
++  if (gen_const_stm_seq (operands, 4, false))
+     DONE;
+   else
+     FAIL;
+@@ -440,7 +440,7 @@
+   ""
+   [(const_int 0)]
+ {
+-  if (gen_const_stm_seq (operands, 4))
++  if (gen_const_stm_seq (operands, 4, true))
+     DONE;
+   else
+     FAIL;
+@@ -801,7 +801,7 @@
+   ""
+   [(const_int 0)]
+ {
+-  if (gen_const_stm_seq (operands, 3))
++  if (gen_const_stm_seq (operands, 3, false))
+     DONE;
+   else
+     FAIL;
+@@ -823,7 +823,7 @@
+   ""
+   [(const_int 0)]
+ {
+-  if (gen_const_stm_seq (operands, 3))
++  if (gen_const_stm_seq (operands, 3, true))
+     DONE;
+   else
+     FAIL;
+@@ -1111,7 +1111,7 @@
+   ""
+   [(const_int 0)]
+ {
+-  if (gen_const_stm_seq (operands, 2))
++  if (gen_const_stm_seq (operands, 2, false))
+     DONE;
+   else
+     FAIL;
+@@ -1129,7 +1129,7 @@
+   ""
+   [(const_int 0)]
+ {
+-  if (gen_const_stm_seq (operands, 2))
++  if (gen_const_stm_seq (operands, 2, true))
+     DONE;
+   else
+     FAIL;
+diff --git a/gcc/config/arm/ldrdstrd.md b/gcc/config/arm/ldrdstrd.md
+index 9cee77a6864d..192710e5cd14 100644
+--- a/gcc/config/arm/ldrdstrd.md
++++ b/gcc/config/arm/ldrdstrd.md
+@@ -83,7 +83,7 @@
+ 	(match_dup 0))
+    (set (match_operand:SI 3 "memory_operand" "")
+ 	(match_dup 1))]
+-  "TARGET_LDRD"
++  "TARGET_LDRD && !reg_overlap_mentioned_p (operands[1], operands[0])"
+   [(set (match_dup 0) (match_dup 4))
+    (set (match_dup 1) (match_dup 5))
+    (parallel [(set (match_dup 2) (match_dup 0))

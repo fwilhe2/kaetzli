@@ -1,0 +1,146 @@
+From 02d27f54d302e68d463d3a1ff6fb49cc2927e62b Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Fri, 4 Dec 2026 00:21:31 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog           | 51 +++++++++++++++++++++++++++++++++++++++++
+ gcc/DATESTAMP           |  2 +-
+ gcc/analyzer/ChangeLog  |  8 +++++++
+ gcc/c/ChangeLog         |  9 ++++++++
+ gcc/testsuite/ChangeLog | 26 +++++++++++++++++++++
+ 5 files changed, 95 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index 2c824616f246..b56fce0fdffd 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,54 @@
++2026-12-03  Uros Bizjak  <ubizjak@gmail.com>
++
++	Backported from master:
++	2026-11-24  Uros Bizjak  <ubizjak@gmail.com>
++
++	PR target/128960
++	* config/i386/i386.opt (x_ix86_branch_cost)
++	(x_ix86_force_align_arg_pointer, x_ix86_stack_protector_guard):
++	Remove TargetSave entries.
++	(mbranch-cost=, mstackrealign, mstack-protector-guard=): Add Save.
++	* config/i386/i386-options.cc (ix86_function_specific_save)
++	(ix86_function_specific_restore): Do not copy x_ix86_branch_cost,
++	x_ix86_force_align_arg_pointer and x_ix86_stack_protector_guard.
++
++2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR target/122965
++	* config/arm/arm.cc (arm_noce_conversion_profitable_p): Use
++	default profitability checks for unconditional sequences.
++
++2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++		    Tamar Christina  <tamar.christina@arm.com>
++
++	PR testsuite/124342
++	PR testsuite/124619
++	* config/arm/arm.cc (arm_builtin_support_vector_misalignment):
++	Only use the NEON-specific path for vector modes.
++
++2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-10-12  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR analyzer/125265
++	* params.opt (analyzer-max-macro-alias-depth): Move to...
++
++2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-10-07  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR analyzer/125265
++	* doc/params.texi (analyzer-max-macro-alias-depth): Document.
++	* params.opt (-param=analyzer-max-macro-alias-depth=): New.
++
+ 2026-12-01  Hongyu Wang  <hongyu.wang@intel.com>
+ 
+ 	Backported from master:
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 037ab7528dbe..8a695124cb17 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261203
++20261204
+diff --git a/gcc/analyzer/ChangeLog b/gcc/analyzer/ChangeLog
+index fff265b72801..663ca05e50f2 100644
+--- a/gcc/analyzer/ChangeLog
++++ b/gcc/analyzer/ChangeLog
+@@ -1,3 +1,11 @@
++2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-10-12  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR analyzer/125265
++	* analyzer.opt: ...here.  Align parameter definition.
++
+ 2026-08-07  Release Manager
+ 
+ 	* GCC 16.2.0 released.
+diff --git a/gcc/c/ChangeLog b/gcc/c/ChangeLog
+index 7904fd30cff5..9d8b07015b6d 100644
+--- a/gcc/c/ChangeLog
++++ b/gcc/c/ChangeLog
+@@ -1,3 +1,12 @@
++2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-10-07  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR analyzer/125265
++	* c-parser.cc: Follow macro alias to get the value for a named
++	constant.
++
+ 2026-11-15  Martin Uecker  <uecker@tugraz.at>
+ 
+ 	Backported from master:
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index 55303b7b9914..639255a3e89a 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,29 @@
++2026-12-03  Uros Bizjak  <ubizjak@gmail.com>
++
++	Backported from master:
++	2026-11-24  Uros Bizjak  <ubizjak@gmail.com>
++
++	PR target/128960
++	* gcc.target/i386/pr128960-1.c: New test.
++	* gcc.target/i386/pr128960-2.c: Ditto.
++
++2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR target/122965
++	* gcc.target/arm/epilog-1.c: Expect UBFX and ADD for
++	armv8.1-m.main.
++
++2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-10-07  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR analyzer/125265
++	* gcc.dg/analyzer/named-constants-via-macros-alias.c: New test.
++
+ 2026-12-01  Hongyu Wang  <hongyu.wang@intel.com>
+ 
+ 	Backported from master:

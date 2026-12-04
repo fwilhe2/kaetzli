@@ -1,0 +1,57 @@
+From c3a07d5b94dfc3555836ae0568307120b17fc3c6 Mon Sep 17 00:00:00 2001
+From: Ralf Moll <ralf.moll@siemens.com>
+Date: Wed, 2 Dec 2026 11:43:14 +0000
+Subject: [PATCH] libstdc++: Add missing copyright header to
+ facet_inst_macros.h [PR129201]
+
+Commit r13-3917-ga7f51059fb009d introduced
+libstdc++-v3/src/c++11/facet_inst_macros.h by extracting the macros
+INSTANTIATE_USE_FACET and INSTANTIATE_FACET_ACCESSORS from
+libstdc++-v3/src/c++11/locale-inst.cc.
+
+Since the originating file is licensed under the GPL with runtime
+exception, the new header should carry the same license.
+
+This adds the missing copyright and license statement.
+
+libstdc++-v3/ChangeLog:
+
+	PR libstdc++/129201
+	* src/c++11/facet_inst_macros.h: Add copyright and licence
+	header.
+
+(cherry picked from commit ce8e8be83a4f0abecd6e1ceea45bc6f896336547)
+---
+ libstdc++-v3/src/c++11/facet_inst_macros.h | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/libstdc++-v3/src/c++11/facet_inst_macros.h b/libstdc++-v3/src/c++11/facet_inst_macros.h
+index e0a07b1d2f72..2cd673ce6c00 100644
+--- a/libstdc++-v3/src/c++11/facet_inst_macros.h
++++ b/libstdc++-v3/src/c++11/facet_inst_macros.h
+@@ -1,3 +1,25 @@
++// Copyright (C) 2022-2026 Free Software Foundation, Inc.
++//
++// This file is part of the GNU ISO C++ Library.  This library is free
++// software; you can redistribute it and/or modify it under the
++// terms of the GNU General Public License as published by the
++// Free Software Foundation; either version 3, or (at your option)
++// any later version.
++
++// This library is distributed in the hope that it will be useful,
++// but WITHOUT ANY WARRANTY; without even the implied warranty of
++// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++// GNU General Public License for more details.
++
++// Under Section 7 of GPL version 3, you are granted additional
++// permissions described in the GCC Runtime Library Exception, version
++// 3.1, as published by the Free Software Foundation.
++
++// You should have received a copy of the GNU General Public License and
++// a copy of the GCC Runtime Library Exception along with this program;
++// see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
++// <http://www.gnu.org/licenses/>.
++
+ #ifndef _FACET_INST_MACROS_H
+ #define _FACET_INST_MACROS_H
+ 

@@ -1,0 +1,53 @@
+From ac47185802078345444cb5c6a69bde2ea6eaec49 Mon Sep 17 00:00:00 2001
+From: Jakub Jelinek <jakub@redhat.com>
+Date: Fri, 27 Nov 2026 12:48:57 +0100
+Subject: [PATCH] testsuite: Add testcase for already fixed PR [PR128930]
+
+This bug got fixed with r17-6752 PR128699/PR128982 fix.
+
+Adding testcase even for this one to increase test coverage.
+
+2026-11-27  Jakub Jelinek  <jakub@redhat.com>
+
+	PR middle-end/128930
+	* gcc.dg/bitint-155.c: New test.
+
+(cherry picked from commit faccb08f208f4955da65a55fa4424d2dc0d655d9)
+---
+ gcc/testsuite/gcc.dg/bitint-155.c | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+ create mode 100644 gcc/testsuite/gcc.dg/bitint-155.c
+
+diff --git a/gcc/testsuite/gcc.dg/bitint-155.c b/gcc/testsuite/gcc.dg/bitint-155.c
+new file mode 100644
+index 000000000000..85190129d53a
+--- /dev/null
++++ b/gcc/testsuite/gcc.dg/bitint-155.c
+@@ -0,0 +1,27 @@
++/* PR middle-end/128930 */
++/* { dg-do run { target bitint } } */
++/* { dg-options "-O1" } */
++
++#if __BITINT_MAXWIDTH__ >= 256
++_BitInt(256)
++foo (_BitInt(256) a)
++{
++  return -a;
++}
++
++[[gnu::noipa]] int
++bar (int t, _BitInt(192) y)
++{
++  _BitInt(129) l = foo (t);
++  return l > y;
++}
++#endif
++
++int
++main ()
++{
++#if __BITINT_MAXWIDTH__ >= 256
++  if (bar (1, 0))
++    __builtin_abort ();
++#endif
++}

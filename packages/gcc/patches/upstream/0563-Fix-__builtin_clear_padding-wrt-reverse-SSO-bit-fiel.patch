@@ -1,0 +1,103 @@
+From 365663d56d99296791dc8045acb135ce6a40bcb1 Mon Sep 17 00:00:00 2001
+From: Eric Botcazou <ebotcazou@adacore.com>
+Date: Fri, 4 Dec 2026 12:18:32 +0100
+Subject: [PATCH] Fix __builtin_clear_padding wrt reverse SSO bit-field
+
+In the case of bit-fields, the implementation of __builtin_clear_padding in
+gimple-fold.cc resorts to low-level fiddling that depends on the endianness,
+but it does not take into the scalar_storage_order setting of the enclosing
+record type.
+
+gcc/
+	PR middle-end/129249
+	* gimple-fold.cc (clear_padding_bitfield): Add REVERSEP parameter
+	and flip the test on the target's endianness based on it.
+	(clear_padding_union): Adjust call to clear_padding_bitfield.
+	(clear_padding_type): Likewise.
+
+gcc/testsuite/
+	* gcc.dg/sso-23.c: New test.
+---
+ gcc/gimple-fold.cc            | 14 +++++++++-----
+ gcc/testsuite/gcc.dg/sso-23.c | 26 ++++++++++++++++++++++++++
+ 2 files changed, 35 insertions(+), 5 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.dg/sso-23.c
+
+diff --git a/gcc/gimple-fold.cc b/gcc/gimple-fold.cc
+index 3ba7c53e4f67..d31ece9cc144 100644
+--- a/gcc/gimple-fold.cc
++++ b/gcc/gimple-fold.cc
+@@ -4583,7 +4583,8 @@ static void clear_padding_type (clear_padding_struct *, tree,
+ 
+ static HOST_WIDE_INT
+ clear_padding_bitfield (clear_padding_struct *buf, tree field,
+-			HOST_WIDE_INT pos, HOST_WIDE_INT cur_pos)
++			HOST_WIDE_INT pos, HOST_WIDE_INT cur_pos,
++			bool reversep)
+ {
+   HOST_WIDE_INT fldsz = TYPE_PRECISION (TREE_TYPE (field));
+   HOST_WIDE_INT bpos = tree_to_uhwi (DECL_FIELD_BIT_OFFSET (field));
+@@ -4639,7 +4640,7 @@ clear_padding_bitfield (clear_padding_struct *buf, tree field,
+   if (BYTES_BIG_ENDIAN != WORDS_BIG_ENDIAN)
+     sorry_at (buf->loc, "PDP11 bit-field handling unsupported"
+ 			" in %qs", "__builtin_clear_padding");
+-  else if (BYTES_BIG_ENDIAN)
++  else if (reversep ? !BYTES_BIG_ENDIAN : BYTES_BIG_ENDIAN)
+     {
+       /* Big endian.  */
+       if (bpos + fldsz <= BITS_PER_UNIT)
+@@ -4750,8 +4751,9 @@ clear_padding_union (clear_padding_struct *buf, tree type,
+ 	memset (union_buf->buf, ~0, start_size);
+ 	if (DECL_BIT_FIELD (field))
+ 	  {
+-	    HOST_WIDE_INT cur_pos = clear_padding_bitfield (union_buf, field,
+-							    0, 0);
++	    HOST_WIDE_INT cur_pos
++	      = clear_padding_bitfield (union_buf, field, 0, 0,
++					TYPE_REVERSE_STORAGE_ORDER (type));
+ 	    gcc_assert (cur_pos == fldsz);
+ 	  }
+ 	else
+@@ -4971,7 +4973,9 @@ clear_padding_type (clear_padding_struct *buf, tree type,
+ 		    clear_padding_add_padding (buf, pos - cur_pos);
+ 		    cur_pos = pos;
+ 		  }
+-		cur_pos = clear_padding_bitfield (buf, field, pos, cur_pos);
++		cur_pos
++		  = clear_padding_bitfield (buf, field, pos, cur_pos,
++					    TYPE_REVERSE_STORAGE_ORDER (type));
+ 	      }
+ 	    else if (DECL_SIZE_UNIT (field) == NULL_TREE)
+ 	      {
+diff --git a/gcc/testsuite/gcc.dg/sso-23.c b/gcc/testsuite/gcc.dg/sso-23.c
+new file mode 100644
+index 000000000000..956600b7a735
+--- /dev/null
++++ b/gcc/testsuite/gcc.dg/sso-23.c
+@@ -0,0 +1,26 @@
++/* PR middle-end/129249 */
++
++/* { dg-do run } */
++
++#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++struct __attribute__((scalar_storage_order("big-endian"))) S
++{
++  unsigned a : 3;
++  unsigned b : 3;
++};
++#else
++struct __attribute__((scalar_storage_order("little-endian"))) S
++{
++  unsigned a : 3;
++  unsigned b : 3;
++};
++#endif
++
++int main(void)
++{
++  struct S s = { 7, 7 };
++  __builtin_clear_padding (&s);
++  if (s.a != 7 || s.b != 7)
++    __builtin_abort ();
++  return 0;
++}
