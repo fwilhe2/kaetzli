@@ -1,0 +1,74 @@
+From 43d279f180cd620a168664afb414ad38a36cd2c5 Mon Sep 17 00:00:00 2001
+From: Jakub Jelinek <jakub@redhat.com>
+Date: Wed, 25 Nov 2026 17:56:04 +0100
+Subject: [PATCH] c-family: Fix up atomic_bitint_fetch_using_cas_loop
+ [PR128184]
+
+When implementing this function in GCC 14 for _BitInt it seems
+that for NAND I've implemented the GCC < 4.4 semantics.
+To quote the docs:
+@{ tmp = *ptr; *ptr = ~(tmp & value); return tmp; @}   // nand
+and
+@emph{Note:} GCC 4.4 and later implement @code{__sync_fetch_and_nand}
+as @code{*ptr = ~(tmp & value)} instead of @code{*ptr = ~tmp & value}.
+
+Fixed thusly.
+
+2026-11-25  Jakub Jelinek  <jakub@redhat.com>
+
+	PR c/128184
+	* c-common.cc (atomic_bitint_fetch_using_cas_loop): For
+	__atomic_fetch_nand, __atomic_nand_fetch, __sync_fetch_and_nand
+	and __sync_nand_and_fetch use ~(*ptr & value) rather than
+	(~*ptr) & value.
+
+	* gcc.dg/bitint-149.c: New test.
+
+Reviewed-by: Jeff Law <jeffrey.law@oss.qualcomm.com>
+(cherry picked from commit 2e6a851c6918089688179edc05583a03b4032972)
+---
+ gcc/c-family/c-common.cc          |  6 +++---
+ gcc/testsuite/gcc.dg/bitint-149.c | 17 +++++++++++++++++
+ 2 files changed, 20 insertions(+), 3 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.dg/bitint-149.c
+
+diff --git a/gcc/c-family/c-common.cc b/gcc/c-family/c-common.cc
+index de057411d6bf..41c7402810a7 100644
+--- a/gcc/c-family/c-common.cc
++++ b/gcc/c-family/c-common.cc
+@@ -8645,9 +8645,9 @@ atomic_bitint_fetch_using_cas_loop (location_t loc,
+       rhs = build2_loc (loc, code, nonatomic_lhs_type, old, val);
+       break;
+     case ERROR_MARK:
+-      rhs = build2_loc (loc, BIT_AND_EXPR, nonatomic_lhs_type,
+-			build1_loc (loc, BIT_NOT_EXPR,
+-				    nonatomic_lhs_type, old), val);
++      rhs = build1_loc (loc, BIT_NOT_EXPR, nonatomic_lhs_type,
++			build2_loc (loc, BIT_AND_EXPR, nonatomic_lhs_type,
++				    old, val));
+       break;
+     default:
+       gcc_unreachable ();
+diff --git a/gcc/testsuite/gcc.dg/bitint-149.c b/gcc/testsuite/gcc.dg/bitint-149.c
+new file mode 100644
+index 000000000000..4ee7c1f1a3be
+--- /dev/null
++++ b/gcc/testsuite/gcc.dg/bitint-149.c
+@@ -0,0 +1,17 @@
++/* PR c/128184 */
++/* { dg-do run { target { bitint && libatomic_available } } } */
++/* { dg-options "-O2 -latomic" } */
++
++#if __BITINT_MAXWIDTH__ >= 192
++_BitInt(192) a;
++#endif
++
++int
++main ()
++{
++#if __BITINT_MAXWIDTH__ >= 192
++  __atomic_fetch_nand (&a, 5, __ATOMIC_RELAXED);
++  if (a != -1)
++    __builtin_abort ();
++#endif
++}

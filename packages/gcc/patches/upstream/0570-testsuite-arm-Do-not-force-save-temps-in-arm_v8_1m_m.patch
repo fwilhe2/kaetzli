@@ -1,0 +1,476 @@
+From 5277cf4eea5d24201e81015d71c83de9f23506a6 Mon Sep 17 00:00:00 2001
+From: Christophe Lyon <christophe.lyon@arm.com>
+Date: Mon, 16 Nov 2026 20:58:36 +0000
+Subject: [PATCH] testsuite: arm: Do not force --save-temps in arm_v8_1m_mve
+ effective-targets
+
+arm_v8_1m_mve* effective-targets unconditionally add --save-temps to
+their associated flags. This is undesirable, as exposed by the
+following patch: the resulting cleanup removes the assembly output
+before dg-pch.exp can compare the compilations with and without PCH,
+despite the use of -keep-output.
+
+This patch removes --save-temps from the effective-target flags and
+adds it to the dg-options / dg-additional-options directives of tests
+that use scan-assembler, and as DEFAULT_CFLAGS in mve.exp and simd.exp
+for the benefit of the other tests.
+
+gcc/testsuite/ChangeLog:
+
+	* g++.target/arm/mve.exp: Add -save-temps to DEFAULT_CFLAGS.
+	* gcc.target/arm/mve/mve.exp: Likewise.
+	* gcc.target/arm/simd/simd.exp: Likewise.
+	* gcc.target/arm/mve/intrinsics/vadcq-check-carry.c: Add
+	-save-temps.
+	* gcc.target/arm/mve/mve_vpt.c: Likewise.
+	* gcc.target/arm/mve/pr122858.c: Likewise.
+	* gcc.target/arm/simd/mve-compare-1.c: Likewise.
+	* gcc.target/arm/simd/mve-compare-2.c: Likewise.
+	* gcc.target/arm/simd/mve-compare-3.c: Likewise.
+	* gcc.target/arm/simd/mve-compare-scalar-1.c: Likewise.
+	* gcc.target/arm/simd/mve-vabs.c: Likewise.
+	* gcc.target/arm/simd/mve-vand.c: Likewise.
+	* gcc.target/arm/simd/mve-vbic.c: Likewise.
+	* gcc.target/arm/simd/mve-vcmp-f16.c: Likewise.
+	* gcc.target/arm/simd/mve-vcmp-f32-2.c: Likewise.
+	* gcc.target/arm/simd/mve-vcmp-f32.c: Likewise.
+	* gcc.target/arm/simd/mve-vcmp.c: Likewise.
+	* gcc.target/arm/simd/mve-veor.c: Likewise.
+	* gcc.target/arm/simd/mve-vld2.c: Likewise.
+	* gcc.target/arm/simd/mve-vld4.c: Likewise.
+	* gcc.target/arm/simd/mve-vmvn.c: Likewise.
+	* gcc.target/arm/simd/mve-vneg.c: Likewise.
+	* gcc.target/arm/simd/mve-vorn.c: Likewise.
+	* gcc.target/arm/simd/mve-vorr.c: Likewise.
+	* gcc.target/arm/simd/mve-vshl.c: Likewise.
+	* gcc.target/arm/simd/mve-vshr.c: Likewise.
+	* lib/target-supports.exp (arm_v8_1m_mve_fp_ok, arm_v8_1m_mve_ok)
+	(arm_v8_1m_mve_nofp_ok): Remove -save-temps.
+
+(cherry picked from commit 4eff3a846fd13ade32b34209d6e3306a4d7b729b)
+---
+ gcc/testsuite/g++.target/arm/mve.exp                   |  4 ++++
+ .../gcc.target/arm/mve/intrinsics/vadcq-check-carry.c  |  2 +-
+ gcc/testsuite/gcc.target/arm/mve/mve.exp               |  4 ++++
+ gcc/testsuite/gcc.target/arm/mve/mve_vpt.c             |  2 +-
+ gcc/testsuite/gcc.target/arm/mve/pr122858.c            |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-compare-1.c      |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-compare-2.c      |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-compare-3.c      |  2 +-
+ .../gcc.target/arm/simd/mve-compare-scalar-1.c         |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vabs.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vand.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vbic.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f16.c       |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f32-2.c     |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f32.c       |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vcmp.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-veor.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vld2.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vld4.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vmvn.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vneg.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vorn.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vorr.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vshl.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/mve-vshr.c           |  2 +-
+ gcc/testsuite/gcc.target/arm/simd/simd.exp             | 10 ++++++++++
+ gcc/testsuite/lib/target-supports.exp                  |  6 +++---
+ 27 files changed, 44 insertions(+), 26 deletions(-)
+
+diff --git a/gcc/testsuite/g++.target/arm/mve.exp b/gcc/testsuite/g++.target/arm/mve.exp
+index 8dd330ef3ed7..3b4b3622a3f9 100644
+--- a/gcc/testsuite/g++.target/arm/mve.exp
++++ b/gcc/testsuite/g++.target/arm/mve.exp
+@@ -30,6 +30,9 @@ if ![info exists DEFAULT_CXXFLAGS] then {
+     set DEFAULT_CXXFLAGS " -pedantic-errors"
+ }
+ 
++set saved_DEFAULT_CXXFLAGS $DEFAULT_CXXFLAGS
++append DEFAULT_CXXFLAGS " -save-temps"
++
+ # This variable should only apply to tests called in this exp file.
+ global dg_runtest_extra_prunes
+ set dg_runtest_extra_prunes ""
+@@ -50,6 +53,7 @@ set files [glob -nocomplain \
+ dg-runtest [lsort $files] "" $DEFAULT_CXXFLAGS
+ 
+ # All done.
++set DEFAULT_CXXFLAGS $saved_DEFAULT_CXXFLAGS
+ set dg-do-what-default ${save-dg-do-what-default}
+ set dg_runtest_extra_prunes ""
+ dg-finish
+diff --git a/gcc/testsuite/gcc.target/arm/mve/intrinsics/vadcq-check-carry.c b/gcc/testsuite/gcc.target/arm/mve/intrinsics/vadcq-check-carry.c
+index 3a9b8debf982..402782aa28e5 100644
+--- a/gcc/testsuite/gcc.target/arm/mve/intrinsics/vadcq-check-carry.c
++++ b/gcc/testsuite/gcc.target/arm/mve/intrinsics/vadcq-check-carry.c
+@@ -1,7 +1,7 @@
+ /* { dg-do run } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-require-effective-target arm_mve_hw } */
+-/* { dg-options "-O2" } */
++/* { dg-options "-O2 -save-temps" } */
+ /* { dg-add-options arm_v8_1m_mve } */
+ 
+ #include "arm_mve.h"
+diff --git a/gcc/testsuite/gcc.target/arm/mve/mve.exp b/gcc/testsuite/gcc.target/arm/mve/mve.exp
+index cffd4ec87a3a..e65e23faa6d4 100644
+--- a/gcc/testsuite/gcc.target/arm/mve/mve.exp
++++ b/gcc/testsuite/gcc.target/arm/mve/mve.exp
+@@ -30,6 +30,9 @@ if ![info exists DEFAULT_CFLAGS] then {
+     set DEFAULT_CFLAGS " -ansi -pedantic-errors"
+ }
+ 
++set saved_DEFAULT_CFLAGS $DEFAULT_CFLAGS
++append DEFAULT_CFLAGS " -save-temps"
++
+ # This variable should only apply to tests called in this exp file.
+ global dg_runtest_extra_prunes
+ set dg_runtest_extra_prunes ""
+@@ -57,5 +60,6 @@ dg-runtest [lsort [glob -nocomplain $srcdir/$subdir/*.\[cCS\]]] \
+ set dg-do-what-default ${saved-dg-do-what-default}
+ 
+ # All done.
++set DEFAULT_CFLAGS $saved_DEFAULT_CFLAGS
+ set dg_runtest_extra_prunes ""
+ dg-finish
+diff --git a/gcc/testsuite/gcc.target/arm/mve/mve_vpt.c b/gcc/testsuite/gcc.target/arm/mve/mve_vpt.c
+index 41f4e3805d62..7aaa2845ca8a 100644
+--- a/gcc/testsuite/gcc.target/arm/mve/mve_vpt.c
++++ b/gcc/testsuite/gcc.target/arm/mve/mve_vpt.c
+@@ -1,4 +1,4 @@
+-/* { dg-options "-O2" } */
++/* { dg-options "-O2 -save-temps" } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+ /* { dg-final { check-function-bodies "**" "" } } */
+diff --git a/gcc/testsuite/gcc.target/arm/mve/pr122858.c b/gcc/testsuite/gcc.target/arm/mve/pr122858.c
+index 3e6d29d9ce6f..f7ef32575aea 100644
+--- a/gcc/testsuite/gcc.target/arm/mve/pr122858.c
++++ b/gcc/testsuite/gcc.target/arm/mve/pr122858.c
+@@ -1,6 +1,6 @@
+ /* { dg-do run } */
+ /* { dg-require-effective-target arm_mve_hw } */
+-/* { dg-options "-O2" } */
++/* { dg-options "-O2 -save-temps" } */
+ /* { dg-add-options arm_v8_1m_mve } */
+ /* { dg-final { check-function-bodies "**" "" "" } } */
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-compare-1.c b/gcc/testsuite/gcc.target/arm/simd/mve-compare-1.c
+index 887f8dbddd91..da325cfc8a44 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-compare-1.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-compare-1.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ /* Integer tests.  */
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-compare-2.c b/gcc/testsuite/gcc.target/arm/simd/mve-compare-2.c
+index 8515195ec87e..ab8b42fe8b70 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-compare-2.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-compare-2.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_fp_ok } */
+ /* { dg-add-options arm_v8_1m_mve_fp } */
+-/* { dg-additional-options "-O3 -funsafe-math-optimizations" } */
++/* { dg-additional-options "-O3 -funsafe-math-optimizations -save-temps" } */
+ 
+ /* float 32 tests.  */
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-compare-3.c b/gcc/testsuite/gcc.target/arm/simd/mve-compare-3.c
+index 76f81e8df923..28f9b498d219 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-compare-3.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-compare-3.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_fp_ok } */
+ /* { dg-add-options arm_v8_1m_mve_fp } */
+-/* { dg-additional-options "-O3 -funsafe-math-optimizations" } */
++/* { dg-additional-options "-O3 -funsafe-math-optimizations -save-temps" } */
+ 
+ /* float 16 tests.  */
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-compare-scalar-1.c b/gcc/testsuite/gcc.target/arm/simd/mve-compare-scalar-1.c
+index 20ab0a2f0406..50725eb45842 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-compare-scalar-1.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-compare-scalar-1.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #define COMPARE_REG(NAME, OP, TYPE, SCALAR)	  \
+   TYPE						  \
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vabs.c b/gcc/testsuite/gcc.target/arm/simd/mve-vabs.c
+index e85d0b18ee71..6942d4b0d8c5 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vabs.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vabs.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_fp_ok } */
+ /* { dg-add-options arm_v8_1m_mve_fp } */
+-/* { dg-additional-options "-O3 -funsafe-math-optimizations -fdump-tree-optimized" } */
++/* { dg-additional-options "-O3 -funsafe-math-optimizations -fdump-tree-optimized -save-temps" } */
+ 
+ #include <stdint.h>
+ #include <arm_mve.h>
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vand.c b/gcc/testsuite/gcc.target/arm/simd/mve-vand.c
+index 26247dc41051..2f4127b09e87 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vand.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vand.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vbic.c b/gcc/testsuite/gcc.target/arm/simd/mve-vbic.c
+index c9a64c671bef..33a23f8f0a3e 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vbic.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vbic.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f16.c b/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f16.c
+index dbae2d17515c..39e660528a7d 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f16.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f16.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_fp_ok } */
+ /* { dg-add-options arm_v8_1m_mve_fp } */
+-/* { dg-additional-options "-O3 -funsafe-math-optimizations" } */
++/* { dg-additional-options "-O3 -funsafe-math-optimizations -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f32-2.c b/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f32-2.c
+index 2440cef267e2..0b0a8066cdbd 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f32-2.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f32-2.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_fp_ok } */
+ /* { dg-add-options arm_v8_1m_mve_fp } */
+-/* { dg-additional-options "-O3 -funsafe-math-optimizations" } */
++/* { dg-additional-options "-O3 -funsafe-math-optimizations -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f32.c b/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f32.c
+index 4ed449e7d524..d53aa24e901c 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f32.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vcmp-f32.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_fp_ok } */
+ /* { dg-add-options arm_v8_1m_mve_fp } */
+-/* { dg-additional-options "-O3 -funsafe-math-optimizations" } */
++/* { dg-additional-options "-O3 -funsafe-math-optimizations -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vcmp.c b/gcc/testsuite/gcc.target/arm/simd/mve-vcmp.c
+index 806b1458cf34..14b1870a9fc9 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vcmp.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vcmp.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-veor.c b/gcc/testsuite/gcc.target/arm/simd/mve-veor.c
+index 321961f251ec..54e178d6f2fc 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-veor.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-veor.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vld2.c b/gcc/testsuite/gcc.target/arm/simd/mve-vld2.c
+index 9c7c3f5a29aa..eccee7488e3e 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vld2.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vld2.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_fp_ok } */
+ /* { dg-add-options arm_v8_1m_mve_fp } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vld4.c b/gcc/testsuite/gcc.target/arm/simd/mve-vld4.c
+index ce3e7559ceae..cb926caf686e 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vld4.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vld4.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_fp_ok } */
+ /* { dg-add-options arm_v8_1m_mve_fp } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vmvn.c b/gcc/testsuite/gcc.target/arm/simd/mve-vmvn.c
+index 73e897a62452..6c404db74a4e 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vmvn.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vmvn.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vneg.c b/gcc/testsuite/gcc.target/arm/simd/mve-vneg.c
+index 1379cae579f4..9e43c16cfab2 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vneg.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vneg.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_fp_ok } */
+ /* { dg-add-options arm_v8_1m_mve_fp } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ #include <arm_mve.h>
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vorn.c b/gcc/testsuite/gcc.target/arm/simd/mve-vorn.c
+index 219b83516f62..dc6c5664b4d5 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vorn.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vorn.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vorr.c b/gcc/testsuite/gcc.target/arm/simd/mve-vorr.c
+index b1190f6a8dac..214b295d2c6d 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vorr.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vorr.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vshl.c b/gcc/testsuite/gcc.target/arm/simd/mve-vshl.c
+index 7a0644997c8b..63f2bd343621 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vshl.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vshl.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/mve-vshr.c b/gcc/testsuite/gcc.target/arm/simd/mve-vshr.c
+index 03078de49c65..6d8c5497449b 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/mve-vshr.c
++++ b/gcc/testsuite/gcc.target/arm/simd/mve-vshr.c
+@@ -1,7 +1,7 @@
+ /* { dg-do assemble } */
+ /* { dg-require-effective-target arm_v8_1m_mve_ok } */
+ /* { dg-add-options arm_v8_1m_mve } */
+-/* { dg-additional-options "-O3" } */
++/* { dg-additional-options "-O3 -save-temps" } */
+ 
+ #include <stdint.h>
+ 
+diff --git a/gcc/testsuite/gcc.target/arm/simd/simd.exp b/gcc/testsuite/gcc.target/arm/simd/simd.exp
+index c8b4d3bce762..8f7823d712c4 100644
+--- a/gcc/testsuite/gcc.target/arm/simd/simd.exp
++++ b/gcc/testsuite/gcc.target/arm/simd/simd.exp
+@@ -24,6 +24,15 @@ if ![istarget arm*-*-*] then {
+ # Load support procs.
+ load_lib gcc-dg.exp
+ 
++# If a testcase doesn't have special options, use these.
++global DEFAULT_CFLAGS
++if ![info exists DEFAULT_CFLAGS] then {
++    set DEFAULT_CFLAGS " -ansi -pedantic-errors"
++}
++
++set saved_DEFAULT_CFLAGS $DEFAULT_CFLAGS
++append DEFAULT_CFLAGS " -save-temps"
++
+ # Initialize `dg'.
+ dg-init
+ 
+@@ -44,5 +53,6 @@ dg-runtest [lsort [glob -nocomplain $srcdir/$subdir/*.\[cCS\]]] \
+ 	"" ""
+ 
+ # All done.
++set DEFAULT_CFLAGS $saved_DEFAULT_CFLAGS
+ set dg-do-what-default ${save-dg-do-what-default}
+ dg-finish
+diff --git a/gcc/testsuite/lib/target-supports.exp b/gcc/testsuite/lib/target-supports.exp
+index 1ef817fabfa5..c7fa5fd398de 100644
+--- a/gcc/testsuite/lib/target-supports.exp
++++ b/gcc/testsuite/lib/target-supports.exp
+@@ -6885,7 +6885,7 @@ proc check_effective_target_arm_v8_1m_mve_fp_ok_nocache { } {
+ 	    #error "MVE intrinsics are not supported in Big-Endian mode."
+ 	    #endif
+ 	} "$flags -mthumb"] } {
+-	    set et_arm_v8_1m_mve_fp_flags "$flags -mthumb --save-temps"
++	    set et_arm_v8_1m_mve_fp_flags "$flags -mthumb"
+ 	    return 1
+ 	}
+     }
+@@ -7107,7 +7107,7 @@ proc check_effective_target_arm_v8_1m_mve_ok_nocache { } {
+ 	    #endif
+ 	    #include <arm_mve.h>
+ 	} "$flags -mthumb"] } {
+-	    set et_arm_v8_1m_mve_flags "$flags -mthumb --save-temps"
++	    set et_arm_v8_1m_mve_flags "$flags -mthumb"
+ 	    return 1
+ 	}
+     }
+@@ -7178,7 +7178,7 @@ proc check_effective_target_arm_v8_1m_mve_nofp_ok_nocache { } {
+ 	    #endif
+ 	    #include <arm_mve.h>
+ 	} "$flags -mthumb"] } {
+-	    set et_arm_v8_1m_mve_nofp_flags "$flags -mthumb --save-temps"
++	    set et_arm_v8_1m_mve_nofp_flags "$flags -mthumb"
+ 	    return 1
+ 	}
+     }

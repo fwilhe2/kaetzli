@@ -1,0 +1,61 @@
+From e1b3829ec8d5d3c6c08b6a3be0bcde23d3272573 Mon Sep 17 00:00:00 2001
+From: Mishmish Dev <mishmish@mishmish.dev>
+Date: Fri, 27 Nov 2026 11:19:23 +0100
+Subject: [PATCH] c++: Mark empty structured binding as read [PR124977]
+
+This fixes the unused warning when an empty structured binding pack is
+expanded, by explicitly marking its underlying declaration as read.
+
+gcc/cp/ChangeLog:
+
+	PR c++/124977
+	* pt.cc (tsubst_pack_expansion): Mark the underlying structured
+	binding declaration as read when expanding an empty pack.
+
+gcc/testsuite/ChangeLog:
+
+	PR c++/124977
+	* g++.dg/cpp26/decomp-pack-unused.C: New test.
+
+Signed-off-by: Mishmish Dev <mishmish@mishmish.dev>
+(cherry picked from commit 4882367b86188ed846299140b7704e057a6d3f60)
+---
+ gcc/cp/pt.cc                                    |  3 +++
+ gcc/testsuite/g++.dg/cpp26/decomp-pack-unused.C | 14 ++++++++++++++
+ 2 files changed, 17 insertions(+)
+ create mode 100644 gcc/testsuite/g++.dg/cpp26/decomp-pack-unused.C
+
+diff --git a/gcc/cp/pt.cc b/gcc/cp/pt.cc
+index 55a1d2c50b91..4ae24d34c75f 100644
+--- a/gcc/cp/pt.cc
++++ b/gcc/cp/pt.cc
+@@ -14271,6 +14271,9 @@ tsubst_pack_expansion (tree t, tree args, tsubst_flags_t complain,
+ 		  if (TREE_VEC_LENGTH (vec))
+ 		    memcpy (TREE_VEC_BEGIN (vec), &TREE_VEC_ELT (arg_pack, 2),
+ 			    TREE_VEC_LENGTH (vec) * sizeof (tree));
++		  else
++		    /* Mark empty binding as read to prevent unused warning.  */
++		    mark_exp_read (TREE_VEC_ELT (arg_pack, 0));
+ 		  arg_pack = make_node (NONTYPE_ARGUMENT_PACK);
+ 		  ARGUMENT_PACK_ARGS (arg_pack) = vec;
+ 		}
+diff --git a/gcc/testsuite/g++.dg/cpp26/decomp-pack-unused.C b/gcc/testsuite/g++.dg/cpp26/decomp-pack-unused.C
+new file mode 100644
+index 000000000000..7f351506881d
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/cpp26/decomp-pack-unused.C
+@@ -0,0 +1,14 @@
++// PR c++/124977
++// { dg-do compile { target c++26 } }
++// { dg-options "-Wall" }
++
++struct Empty {};
++
++void
++foo (auto f, auto value)
++{
++  auto [...args] = value; // { dg-bogus "structured binding declaration set but not used" }
++  (..., f (args));
++}
++
++template void foo (int, Empty);

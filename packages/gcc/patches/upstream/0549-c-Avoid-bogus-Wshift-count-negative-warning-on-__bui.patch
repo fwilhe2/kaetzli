@@ -1,0 +1,105 @@
+From fe29c648c1e12d0a8119347c3ce02951a9f6d11f Mon Sep 17 00:00:00 2001
+From: Jakub Jelinek <jakub@redhat.com>
+Date: Thu, 26 Nov 2026 09:27:06 +0100
+Subject: [PATCH] c: Avoid bogus -Wshift-count-negative warning on
+ __builtin_stdc_bit_{floor,ceil} [PR128554]
+
+As documented earlier in c_parser_postfix_expression, we lower
+__builtin_stdc_bit_{floor,ceil} calls as
+               __builtin_stdc_bit_floor (arg) as
+                 arg == 0 ? (type) 0
+                          : (type) 1 << (prec - 1 - __builtin_clzg (arg))
+               __builtin_stdc_bit_ceil (arg) as
+                 arg <= 1 ? (type) 1
+                          : (type) 2 << (prec - 1 - __builtin_clzg (arg - 1))
+Now, we have
+            /* For __builtin_stdc_bit_ceil (0U) or __builtin_stdc_bit_ceil (1U)
+               or __builtin_stdc_bit_floor (0U) avoid bogus -Wshift-count-*
+               warnings.  The LSHIFT_EXPR is in dead code in that case.  */
+            if (integer_zerop (arg)
+                || (stdc_rid == C_BUILTIN_STDC_BIT_CEIL && integer_onep (arg)))
+              expr.value = build_int_cst (type, 0);
+            else
+so that we don't emit bogus warning on dead code emitted that way
+for __builtin_stdc_bit_{floor,ceil} (0) or __builtin_stdc_bit_ceil (1).
+As this testcase shows, we can still get a bogus warning on the dead code
+if during c_fully_fold the argument is propagated anyway.
+
+The following patch fixes it by suppressing the warning on the LSHIFT_EXPR
+and checking such suppression before doing the warning as well.
+
+2026-11-25  Jakub Jelinek  <jakub@redhat.com>
+
+	PR c/128554
+	* c-parser.cc (c_parser_postfix_expression): Suppress
+	OPT_Wshift_count_negative warnings on LSHIFT_EXPR.
+	* c-fold.cc (c_fully_fold_internal): Don't emit
+	OPT_Wshift_count_negative warning if suppressed.
+
+	* gcc.dg/pr128554.c: New test.
+
+Reviewed-by: Joseph Myers <josmyers@redhat.com>
+(cherry picked from commit f826f8df629589f6673cf65d941db648cff34f54)
+---
+ gcc/c/c-fold.cc                 |  3 ++-
+ gcc/c/c-parser.cc               | 15 +++++++++------
+ gcc/testsuite/gcc.dg/pr128554.c | 10 ++++++++++
+ 3 files changed, 21 insertions(+), 7 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.dg/pr128554.c
+
+diff --git a/gcc/c/c-fold.cc b/gcc/c/c-fold.cc
+index 122049daf87d..7d47ad8623f1 100644
+--- a/gcc/c/c-fold.cc
++++ b/gcc/c/c-fold.cc
+@@ -417,7 +417,8 @@ c_fully_fold_internal (tree expr, bool in_init, bool *maybe_const_operands,
+ 	  && TREE_CODE (TREE_TYPE (orig_op1)) == INTEGER_TYPE
+ 	  && c_inhibit_evaluation_warnings == 0)
+ 	{
+-	  if (tree_int_cst_sgn (op1) < 0)
++	  if (tree_int_cst_sgn (op1) < 0
++	      && !warning_suppressed_p (expr, OPT_Wshift_count_negative))
+ 	    warning_at (loc, OPT_Wshift_count_negative,
+ 			(code == LSHIFT_EXPR
+ 			 ? G_("left shift count is negative")
+diff --git a/gcc/c/c-parser.cc b/gcc/c/c-parser.cc
+index 29570c77fe94..500c46028ef9 100644
+--- a/gcc/c/c-parser.cc
++++ b/gcc/c/c-parser.cc
+@@ -13522,12 +13522,15 @@ c_parser_postfix_expression (c_parser *parser)
+ 		|| (stdc_rid == C_BUILTIN_STDC_BIT_CEIL && integer_onep (arg)))
+ 	      expr.value = build_int_cst (type, 0);
+ 	    else
+-	      expr.value
+-		= build2_loc (loc, LSHIFT_EXPR, type,
+-			      build_int_cst (type,
+-					     (stdc_rid
+-					      == C_BUILTIN_STDC_BIT_CEIL
+-					      ? 2 : 1)), expr.value);
++	      {
++		expr.value
++		  = build2_loc (loc, LSHIFT_EXPR, type,
++				build_int_cst (type,
++					       (stdc_rid
++						== C_BUILTIN_STDC_BIT_CEIL
++						? 2 : 1)), expr.value);
++		suppress_warning (expr.value, OPT_Wshift_count_negative);
++	      }
+ 	    if (stdc_rid == C_BUILTIN_STDC_BIT_CEIL)
+ 	      expr.value = build3_loc (loc, COND_EXPR, type,
+ 				       build2_loc (loc, LE_EXPR,
+diff --git a/gcc/testsuite/gcc.dg/pr128554.c b/gcc/testsuite/gcc.dg/pr128554.c
+new file mode 100644
+index 000000000000..8b43ad34ae42
+--- /dev/null
++++ b/gcc/testsuite/gcc.dg/pr128554.c
+@@ -0,0 +1,10 @@
++/* PR c/128554 */
++/* { dg-do compile } */
++/* { dg-options "-O2 -Wshift-count-negative" } */
++
++unsigned
++foo (void)
++{
++  const unsigned char c = 0;
++  return __builtin_stdc_bit_floor (c);	/* { dg-bogus "left shift count is negative" } */
++}

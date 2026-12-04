@@ -1,0 +1,47 @@
+From 1335e317f7dcbf5fe28dc4d4882a5d8b9022d8bb Mon Sep 17 00:00:00 2001
+From: Jakub Jelinek <jakub@redhat.com>
+Date: Wed, 2 Dec 2026 14:02:36 +0100
+Subject: [PATCH] testsuite: Add testcase for already fixed PR [PR129010]
+
+This test got broken with r17-4511 and got fixed with r17-6712.
+Adding testcase so that we don't regress it again.
+
+2026-12-02  Jakub Jelinek  <jakub@redhat.com>
+
+	PR rtl-optimization/129010
+	* gcc.dg/pr129010.c: New test.
+
+(cherry picked from commit 9d719d400d8af6b09fea872545ff8eec812a5fbf)
+---
+ gcc/testsuite/gcc.dg/pr129010.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+ create mode 100644 gcc/testsuite/gcc.dg/pr129010.c
+
+diff --git a/gcc/testsuite/gcc.dg/pr129010.c b/gcc/testsuite/gcc.dg/pr129010.c
+new file mode 100644
+index 000000000000..94ecec69778f
+--- /dev/null
++++ b/gcc/testsuite/gcc.dg/pr129010.c
+@@ -0,0 +1,22 @@
++/* PR rtl-optimization/129010 */
++/* { dg-do run { target int128 } } */
++/* { dg-options "-O2" } */
++
++int a;
++typedef unsigned __int128 U;
++
++int
++main ()
++{
++#if __SIZEOF_LONG_LONG__ == 8 && __CHAR_BIT__ == 8
++  long b = 0;
++  for (int c = 0; c < 112; c += 9)
++    {
++      int *d = &a;
++      U v = (U) (unsigned long long) ((U) c >> 2) << 64 | (d != 0);
++      b += (long long) ((__int128) v >> 33) != 0;
++    }
++  if (b != 12)
++    __builtin_abort ();
++#endif
++}

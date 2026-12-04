@@ -1,0 +1,35 @@
+From 8ddb1a725c3fd9d66cafd9a6c3fa3dc0c5933377 Mon Sep 17 00:00:00 2001
+From: Jonathan Wakely <jwakely@redhat.com>
+Date: Fri, 13 Nov 2026 23:19:42 +0000
+Subject: [PATCH] libstdc++: Adjust .editorconfig for pstl sources
+
+These headers are imported from the PSTL upstream and use different
+formatting conventions.
+
+libstdc++-v3/ChangeLog:
+
+	* .editorconfig: Adjust rules for include/pstl headers.
+
+(cherry picked from commit 81fce6ea7f9b76cb45e29de2429df8288bee4cc4)
+---
+ libstdc++-v3/.editorconfig | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/libstdc++-v3/.editorconfig b/libstdc++-v3/.editorconfig
+index c95e4e26f7a2..d621ee998e35 100644
+--- a/libstdc++-v3/.editorconfig
++++ b/libstdc++-v3/.editorconfig
+@@ -12,6 +12,13 @@ indent_size = 2
+ tab_width = 8
+ trim_trailing_whitespace = true
+ 
++[include/pstl/**.h]
++charset = utf-8
++indent_style = space
++indent_size = 4
++tab_width = 8
++trim_trailing_whitespace = true
++
+ [{Makefile,ChangeLog}*]
+ indent_style = tab
+ indent_size = 8

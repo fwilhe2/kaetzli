@@ -1,0 +1,77 @@
+From c117f67b188ed5912c09aa1d65bf26fb7caba4d9 Mon Sep 17 00:00:00 2001
+From: Jakub Jelinek <jakub@redhat.com>
+Date: Sat, 28 Nov 2026 19:14:36 +0100
+Subject: [PATCH] bitintlower: Fix one argument IFN_CLZ/IFN_CTZ lowering
+ [PR129081]
+
+When we lower one argument IFN_CLZ/IFN_CTZ (i.e. one which has UB on
+0), we emit __builtin_unreachable () in the bb corresponding to 0
+argument (otherwise there is an edge and PHI argument with the appropriate
+value for 0).
+Now, when IFN_CLZ/IFN_CTZ is called in a loop. that can result in loop
+verification ICE, because the bb in question where we stick the
+__builtin_unreachable () is created through split_block and inherits
+loop_father of the surrounding code.  But because we make the block
+noreturn, it should be part of the artificial loop 0, not any other
+loop.
+
+Fixed thusly.
+
+2026-11-28  Jakub Jelinek  <jakub@redhat.com>
+
+	PR tree-optimization/129081
+	* gimple-lower-bitint.cc (bitint_large_huge::lower_bit_query): Move
+	bb with gimple_build_builtin_unreachable to get_loop (cfun, 0) because
+	it is noreturn.
+
+	* gcc.dg/bitint-156.c: New test.
+
+Reviewed-by: 00~Jeff Law <jeffrey.law@oss.qualcomm.com>
+(cherry picked from commit 99f37f7bea158264478c47a918ef06a9d777095e)
+---
+ gcc/gimple-lower-bitint.cc        |  5 +++++
+ gcc/testsuite/gcc.dg/bitint-156.c | 19 +++++++++++++++++++
+ 2 files changed, 24 insertions(+)
+ create mode 100644 gcc/testsuite/gcc.dg/bitint-156.c
+
+diff --git a/gcc/gimple-lower-bitint.cc b/gcc/gimple-lower-bitint.cc
+index 52ab7fcbc1a1..4a54d4f22e41 100644
+--- a/gcc/gimple-lower-bitint.cc
++++ b/gcc/gimple-lower-bitint.cc
+@@ -6036,6 +6036,11 @@ bitint_large_huge::lower_bit_query (gimple *stmt)
+ 	{
+ 	  g = gimple_build_builtin_unreachable (m_loc);
+ 	  insert_before (g);
++	  if (bb->loop_father->num)
++	    {
++	      remove_bb_from_loops (bb);
++	      add_bb_to_loop (bb, get_loop (cfun, 0));
++	    }
+ 	}
+       m_gsi = gsi_for_stmt (stmt);
+       g = gimple_build_call (fndecl, 1, gimple_phi_result (phi1));
+diff --git a/gcc/testsuite/gcc.dg/bitint-156.c b/gcc/testsuite/gcc.dg/bitint-156.c
+new file mode 100644
+index 000000000000..cc5ee171083a
+--- /dev/null
++++ b/gcc/testsuite/gcc.dg/bitint-156.c
+@@ -0,0 +1,19 @@
++/* PR tree-optimization/129081 */
++/* { dg-do compile { target bitint } } */
++/* { dg-options "-O1" } */
++
++#if __BITINT_MAXWIDTH__ >= 200
++#define N 200
++#else
++#define N 64
++#endif
++
++_BitInt(N)
++foo (unsigned b, _BitInt(N) c)
++{
++  while (1)
++    {
++      unsigned _BitInt(N) d = b ? c : 0;
++      c = d ? __builtin_clzg (d) : 1;
++    }
++}

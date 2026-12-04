@@ -1,0 +1,227 @@
+From 9dac540c7c24afd93a65f100de1cb0ecc25d82a1 Mon Sep 17 00:00:00 2001
+From: "Hu, Lin1" <lin1.hu@intel.com>
+Date: Tue, 1 Dec 2026 11:22:50 +0800
+Subject: [PATCH] i386: Only use ccmp for SSE math FP compares [PR129188]
+
+ix86_gen_ccmp_first accepts x87 compares, which give wrong results for
+NaNs in two ways.  Under AVX10.2, ix86_fp_compare_code_to_integer maps
+EQ/NE to ZF alone, which is only correct for VCOMX.  fucomi sets ZF for
+unordered operands, so NaNs compare equal.  Also, reg-stack may swap the
+fcomi operands and apply swap_condition to the integer code of the ccmp
+(GTU <-> LTU), which is not valid for unordered operands.  For example,
+
+  int f (long double a, long double b, int x)
+  {
+    return x > 0 && !__builtin_isgreaterequal (a, b);
+  }
+
+with -O2 -mapxf gives
+
+	fucomip	%st(1), %st
+	fstp	%st(0)
+	ctestal	{dfv=sf, of, zf} %edi, %edi
+	setzug	%al
+
+and f (NaN, 1.0L, 1) returns 0 instead of 1.
+
+Only use ccmp for SF/DF compares with SSE math and for HF compares.
+Exclude -mfpmath=sse+387, where SF/DF compares may still use fcomi.
+
+gcc/ChangeLog:
+
+	PR target/129188
+	* config/i386/i386-expand.cc (ix86_gen_ccmp_first): Reject x87
+	compares.  Only accept SF/DF compares with SSE math and without
+	x87 math.
+
+gcc/testsuite/ChangeLog:
+
+	PR target/129188
+	* gcc.target/i386/pr126676.c: Add scan-assembler-not for "ctest".
+	* gcc.target/i386/pr129188-1.c: New test.
+	* gcc.target/i386/pr129188-2.c: Ditto.
+	* gcc.target/i386/pr129188-3.c: Ditto.
+	* gcc.target/i386/pr129188-4.c: Ditto.
+
+(cherry picked from commit e456c4bb65f65192d6da387ef92661b803c9f1d4)
+---
+ gcc/config/i386/i386-expand.cc             | 13 +++++----
+ gcc/testsuite/gcc.target/i386/pr126676.c   |  1 +
+ gcc/testsuite/gcc.target/i386/pr129188-1.c | 31 ++++++++++++++++++++++
+ gcc/testsuite/gcc.target/i386/pr129188-2.c | 29 ++++++++++++++++++++
+ gcc/testsuite/gcc.target/i386/pr129188-3.c | 30 +++++++++++++++++++++
+ gcc/testsuite/gcc.target/i386/pr129188-4.c | 15 +++++++++++
+ 6 files changed, 114 insertions(+), 5 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr129188-1.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr129188-2.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr129188-3.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr129188-4.c
+
+diff --git a/gcc/config/i386/i386-expand.cc b/gcc/config/i386/i386-expand.cc
+index 765e4a3fddf0..6c010233dd79 100644
+--- a/gcc/config/i386/i386-expand.cc
++++ b/gcc/config/i386/i386-expand.cc
+@@ -27093,14 +27093,17 @@ ix86_gen_ccmp_first (rtx_insn **prep_seq, rtx_insn **gen_seq,
+     op_mode = GET_MODE (op1);
+ 
+   /* We only supports following scalar comparisons that use just 1
+-     instruction: DI/SI/HI/QI/XF/DF/SF/HF.
++     instruction: DI/SI/HI/QI/DF/SF/HF.
+      Unordered/Ordered compare cannot be correctly identified by
+-     ccmp so they are not supported.  */
++     ccmp so they are not supported.
++     x87 compares are not supported: ix86_fp_compare_code_to_integer
++     maps EQ/NE to ZF only for VCOMX, and reg-stack may swap the fcomi
++     operands, which is not valid for the integer code in the ccmp.
++     With -mfpmath=sse+387, SF/DF compares may still use fcomi.  */
+   if (!(op_mode == DImode || op_mode == SImode
+ 	|| op_mode == HImode || op_mode == QImode
+-	|| ((op_mode == XFmode || op_mode == DFmode || op_mode == SFmode)
+-	    && (TARGET_80387
+-		|| (SSE_FLOAT_MODE_P (op_mode) && TARGET_SSE_MATH)))
++	|| (SSE_FLOAT_MODE_P (op_mode) && TARGET_SSE_MATH
++	    && !TARGET_MIX_SSE_I387)
+ 	|| (op_mode == HFmode && TARGET_AVX512FP16))
+       || code == ORDERED
+       || code == UNORDERED)
+diff --git a/gcc/testsuite/gcc.target/i386/pr126676.c b/gcc/testsuite/gcc.target/i386/pr126676.c
+index 219a6133790c..27ea734d33bc 100644
+--- a/gcc/testsuite/gcc.target/i386/pr126676.c
++++ b/gcc/testsuite/gcc.target/i386/pr126676.c
+@@ -2,6 +2,7 @@
+ /* { dg-options "-O2 -march=x86-64 -mavx10.2 -mapxf" } */
+ /* { dg-final { scan-assembler-times "fucomip" 2 } } */
+ /* { dg-final { scan-assembler-not "comx" } } */
++/* { dg-final { scan-assembler-not "ctest" } } */
+ 
+ int f1 (long double a, long double b, int x) { return x > 0 && a == b; }
+ int f2 (long double a, long double b, int x) { return x > 0 && a != b; }
+diff --git a/gcc/testsuite/gcc.target/i386/pr129188-1.c b/gcc/testsuite/gcc.target/i386/pr129188-1.c
+new file mode 100644
+index 000000000000..8302071fd3a8
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr129188-1.c
+@@ -0,0 +1,31 @@
++/* { dg-do run { target { ! ia32 } } } */
++/* { dg-require-effective-target apxf } */
++/* { dg-require-effective-target avx10_2 } */
++/* { dg-options "-O2" } */
++
++__attribute__ ((noipa, target ("avx10.2,apxf"))) int
++f1 (long double a, long double b, int x)
++{
++  return x > 0 && a == b;
++}
++
++__attribute__ ((noipa, target ("avx10.2,apxf"))) int
++f2 (long double a, long double b, int x)
++{
++  return x > 0 && a != b;
++}
++
++int
++main (void)
++{
++  if (!__builtin_cpu_supports ("apxf")
++      || !__builtin_cpu_supports ("avx10.2"))
++    return 0;
++
++  volatile long double n = __builtin_nanl ("");
++  if (f1 (n, 1.0L, 1) != 0)
++    __builtin_abort ();
++  if (f2 (n, 1.0L, 1) != 1)
++    __builtin_abort ();
++  return 0;
++}
+diff --git a/gcc/testsuite/gcc.target/i386/pr129188-2.c b/gcc/testsuite/gcc.target/i386/pr129188-2.c
+new file mode 100644
+index 000000000000..d2da023835c2
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr129188-2.c
+@@ -0,0 +1,29 @@
++/* { dg-do run { target { ! ia32 } } } */
++/* { dg-require-effective-target apxf } */
++/* { dg-options "-O2" } */
++
++__attribute__ ((noipa, target ("apxf"))) int
++f1 (long double a, long double b, int x)
++{
++  return x > 0 && !__builtin_isgreaterequal (a, b);
++}
++
++__attribute__ ((noipa, target ("apxf"))) int
++f2 (long double a, long double b, int x)
++{
++  return x > 0 && !__builtin_isgreater (a, b);
++}
++
++int
++main (void)
++{
++  if (!__builtin_cpu_supports ("apxf"))
++    return 0;
++
++  volatile long double n = __builtin_nanl ("");
++  if (f1 (n, 1.0L, 1) != 1)
++    __builtin_abort ();
++  if (f2 (n, 1.0L, 1) != 1)
++    __builtin_abort ();
++  return 0;
++}
+diff --git a/gcc/testsuite/gcc.target/i386/pr129188-3.c b/gcc/testsuite/gcc.target/i386/pr129188-3.c
+new file mode 100644
+index 000000000000..d356dcd3dc74
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr129188-3.c
+@@ -0,0 +1,30 @@
++/* { dg-do run { target { ! ia32 } } } */
++/* { dg-require-effective-target apxf } */
++/* { dg-options "-O2 -mfpmath=387 -fno-trapping-math" } */
++
++__attribute__ ((noipa, target ("apxf"))) int
++f1 (double a, double b, int x)
++{
++  return x > 0 && a < b;
++}
++
++__attribute__ ((noipa, target ("apxf"))) int
++f2 (long double a, long double b, int x)
++{
++  return x > 0 && a > b;
++}
++
++int
++main (void)
++{
++  if (!__builtin_cpu_supports ("apxf"))
++    return 0;
++
++  volatile double n = __builtin_nan ("");
++  volatile long double nl = __builtin_nanl ("");
++  if (f1 (n, 1.0, 1) != 0)
++    __builtin_abort ();
++  if (f2 (nl, 1.0L, 1) != 0)
++    __builtin_abort ();
++  return 0;
++}
+diff --git a/gcc/testsuite/gcc.target/i386/pr129188-4.c b/gcc/testsuite/gcc.target/i386/pr129188-4.c
+new file mode 100644
+index 000000000000..4f0f838e87ee
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr129188-4.c
+@@ -0,0 +1,15 @@
++/* { dg-do compile { target { ! ia32 } } } */
++/* { dg-options "-O2 -mapxf -mfpmath=sse,387" } */
++/* { dg-final { scan-assembler-not "ctest" } } */
++
++int
++f1 (double a, double b, int x)
++{
++  return x > 0 && !__builtin_isgreaterequal (a, b);
++}
++
++int
++f2 (float a, float b, int x)
++{
++  return x > 0 && !__builtin_isgreater (a, b);
++}
