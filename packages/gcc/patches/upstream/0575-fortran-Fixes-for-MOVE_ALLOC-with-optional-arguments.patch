@@ -1,0 +1,322 @@
+From 58d1de42fb7932a69652c8e8d2654ad67b0274e7 Mon Sep 17 00:00:00 2001
+From: Harald Anlauf <anlauf@gmx.de>
+Date: Fri, 4 Dec 2026 22:04:22 +0100
+Subject: [PATCH] fortran: Fixes for MOVE_ALLOC with optional arguments STAT,
+ ERRMSG [PR129272]
+
+	PR fortran/129272
+
+gcc/fortran/ChangeLog:
+
+	* check.cc (check_not_coindexed): New helper.
+	(gfc_check_move_alloc): Adjust check for F2018 and improve error
+	message.  Make argument checks for STAT, ERRMSG more strict.
+	* gfortran.h: Update prototype for gfc_resolve_sync_stat.
+	* intrinsic.texi: Update documentation of MOVE_ALLOC.
+	* resolve.cc: Allow gfc_resolve_sync_stat to return false on error.
+	* trans-intrinsic.cc (conv_intrinsic_move_alloc): Fix handling of
+	optional STAT and ERRMSG when their argument keyword is absent.
+
+gcc/testsuite/ChangeLog:
+
+	* gfortran.dg/move_alloc_11.f90: Adjust error messages.
+	* gfortran.dg/move_alloc_21.f90: New test.
+	* gfortran.dg/move_alloc_22.f90: New test.
+
+(cherry picked from commit b1b508ff33406eb80ee5bf5983783d583ef58840)
+---
+ gcc/fortran/check.cc                        | 52 +++++++++++++++++++--
+ gcc/fortran/gfortran.h                      |  2 +-
+ gcc/fortran/intrinsic.texi                  | 15 ++++--
+ gcc/fortran/resolve.cc                      | 25 ++++++----
+ gcc/fortran/trans-intrinsic.cc              |  4 +-
+ gcc/testsuite/gfortran.dg/move_alloc_11.f90 | 25 ++++++----
+ gcc/testsuite/gfortran.dg/move_alloc_21.f90 | 15 ++++++
+ gcc/testsuite/gfortran.dg/move_alloc_22.f90 | 20 ++++++++
+ 8 files changed, 132 insertions(+), 26 deletions(-)
+ create mode 100644 gcc/testsuite/gfortran.dg/move_alloc_21.f90
+ create mode 100644 gcc/testsuite/gfortran.dg/move_alloc_22.f90
+
+diff --git a/gcc/fortran/check.cc b/gcc/fortran/check.cc
+index c4d9901a82d2..b78f879111d5 100644
+--- a/gcc/fortran/check.cc
++++ b/gcc/fortran/check.cc
+@@ -1140,6 +1140,21 @@ check_minrange4 (gfc_expr *e, int n)
+ }
+ 
+ 
++/* Check if an argument is not a coindexed variable.  */
++
++static bool
++check_not_coindexed (gfc_expr *e, int n)
++{
++  if (!gfc_is_coindexed (e))
++    return true;
++
++  gfc_error ("%qs argument of %qs intrinsic at %L shall not be coindexed",
++	     gfc_current_intrinsic_arg[n]->name,
++	     gfc_current_intrinsic, &e->where);
++  return false;
++}
++
++
+ /* Make sure an expression is a variable.  */
+ 
+ static bool
+@@ -4764,11 +4779,42 @@ gfc_check_move_alloc (gfc_expr *from, gfc_expr *to, gfc_expr *stat,
+   struct sync_stat sync_stat = {stat, errmsg};
+ 
+   if ((stat || errmsg)
+-      && !gfc_notify_std (GFC_STD_F2008, "STAT= or ERRMSG= at %L not supported",
+-			  &to->where))
++      && !gfc_notify_std (GFC_STD_F2018, "STAT= or ERRMSG= argument at %L",
++			  stat ? &stat->where : &errmsg->where))
+     return false;
+ 
+-  gfc_resolve_sync_stat (&sync_stat);
++  if (stat)
++    {
++      if (!type_check (stat, 2, BT_INTEGER) || !scalar_check (stat, 2))
++	return false;
++      if (!check_minrange4 (stat, 2))
++	return false;
++      if (!variable_check (stat, 2, false))
++	return false;
++      if (!check_not_coindexed (stat, 2))
++	return false;
++      if (!gfc_check_vardef_context (stat, false, false, false,
++				     "argument 'STAT' with INTENT(OUT)"))
++	return false;
++    }
++
++  if (errmsg)
++    {
++      if (!type_check (errmsg, 3, BT_CHARACTER) || !scalar_check (errmsg, 3))
++	return false;
++      if (!kind_value_check (errmsg, 3, gfc_default_character_kind))
++	return false;
++      if (!variable_check (errmsg, 3, false))
++	return false;
++      if (!check_not_coindexed (errmsg, 3))
++	return false;
++      if (!gfc_check_vardef_context (errmsg, false, false, false,
++				     "argument 'ERRMSG' with INTENT(INOUT)"))
++	return false;
++    }
++
++  if (!gfc_resolve_sync_stat (&sync_stat))
++    return false;
+ 
+   if (!variable_check (from, 0, false))
+     return false;
+diff --git a/gcc/fortran/gfortran.h b/gcc/fortran/gfortran.h
+index 903455e95a36..e4ff0e3381d6 100644
+--- a/gcc/fortran/gfortran.h
++++ b/gcc/fortran/gfortran.h
+@@ -4086,7 +4086,7 @@ bool gfc_resolve_index (gfc_expr *, int);
+ bool gfc_resolve_dim_arg (gfc_expr *);
+ bool gfc_resolve_substring (gfc_ref *, bool *);
+ void gfc_resolve_substring_charlen (gfc_expr *);
+-void gfc_resolve_sync_stat (struct sync_stat *);
++bool gfc_resolve_sync_stat (struct sync_stat *);
+ gfc_expr *gfc_expr_to_initialize (gfc_expr *);
+ bool gfc_type_is_extensible (gfc_symbol *);
+ bool gfc_resolve_intrinsic (gfc_symbol *, locus *);
+diff --git a/gcc/fortran/intrinsic.texi b/gcc/fortran/intrinsic.texi
+index e275eadadd49..0b58d1872740 100644
+--- a/gcc/fortran/intrinsic.texi
++++ b/gcc/fortran/intrinsic.texi
+@@ -11373,11 +11373,15 @@ integers})
+ 
+ @table @asis
+ @item @emph{Synopsis}:
+-@code{CALL MOVE_ALLOC(FROM, TO)}
++@code{CALL MOVE_ALLOC(FROM, TO [, STAT, ERRMSG ])}
+ 
+ @item @emph{Description}:
+ @code{MOVE_ALLOC(FROM, TO)} moves the allocation from @var{FROM} to
+-@var{TO}.  @var{FROM} becomes deallocated in the process.
++@var{TO}.  @var{FROM} becomes deallocated in the process.  If the
++execution is successful and @var{STAT} is present, it is assigned the
++value zero.  If the execution fails, @var{STAT} gets assigned a nonzero
++value and, if present, @var{ERRMSG} gets assigned an explanatory
++message.
+ 
+ @item @emph{Class}:
+ Pure subroutine
+@@ -11388,6 +11392,10 @@ Pure subroutine
+ of any type and kind.
+ @item @var{TO} @tab @code{ALLOCATABLE}, @code{INTENT(OUT)}, shall be
+ of the same type, kind and rank as @var{FROM}.
++@item @var{STAT} @tab @code{OPTIONAL}, @code{INTENT(OUT)}, shall be an
++integer scalar with a decimal exponent range of at least four.
++@item @var{ERRMSG} @tab @code{OPTIONAL}, @code{INTENT(INOUT)}, shall be a
++default character scalar.
+ @end multitable
+ 
+ @item @emph{Return value}:
+@@ -11407,7 +11415,8 @@ end program test_move_alloc
+ @end smallexample
+ 
+ @item @emph{Standard}:
+-Fortran 2003 and later
++Fortran 2003 and later.  With @var{STAT} or @var{ERRMSG} argument,
++Fortran 2018 or later.
+ @end table
+ 
+ 
+diff --git a/gcc/fortran/resolve.cc b/gcc/fortran/resolve.cc
+index 95d8d50fcfce..de147572733d 100644
+--- a/gcc/fortran/resolve.cc
++++ b/gcc/fortran/resolve.cc
+@@ -12016,7 +12016,7 @@ resolve_team_argument (gfc_expr *team)
+     }
+ }
+ 
+-static void
++static bool
+ resolve_scalar_variable_as_arg (const char *name, bt exp_type, int exp_kind,
+ 				gfc_expr *e)
+ {
+@@ -12024,18 +12024,25 @@ resolve_scalar_variable_as_arg (const char *name, bt exp_type, int exp_kind,
+   if (e
+       && (e->ts.type != exp_type || e->ts.kind < exp_kind || e->rank != 0
+ 	  || e->expr_type != EXPR_VARIABLE))
+-    gfc_error ("%s argument at %L must be a scalar %s variable of at least "
+-	       "kind %d", name, &e->where, gfc_basic_typename (exp_type),
+-	       exp_kind);
++    {
++      gfc_error ("%s argument at %L must be a scalar %s variable of at least "
++		 "kind %d", name, &e->where, gfc_basic_typename (exp_type),
++		 exp_kind);
++      return false;
++    }
++  return true;
+ }
+ 
+-void
++bool
+ gfc_resolve_sync_stat (struct sync_stat *sync_stat)
+ {
+-  resolve_scalar_variable_as_arg ("STAT=", BT_INTEGER, 2, sync_stat->stat);
+-  resolve_scalar_variable_as_arg ("ERRMSG=", BT_CHARACTER,
+-				  gfc_default_character_kind,
+-				  sync_stat->errmsg);
++  if (!resolve_scalar_variable_as_arg ("STAT=", BT_INTEGER, 2, sync_stat->stat))
++    return false;
++  if (!resolve_scalar_variable_as_arg ("ERRMSG=", BT_CHARACTER,
++				       gfc_default_character_kind,
++				       sync_stat->errmsg))
++    return false;
++  return true;
+ }
+ 
+ static void
+diff --git a/gcc/fortran/trans-intrinsic.cc b/gcc/fortran/trans-intrinsic.cc
+index 9bb39597f40a..545f9f103839 100644
+--- a/gcc/fortran/trans-intrinsic.cc
++++ b/gcc/fortran/trans-intrinsic.cc
+@@ -13290,9 +13290,9 @@ conv_intrinsic_move_alloc (gfc_code *code)
+     {
+       if (arg->expr)
+ 	{
+-	  if (!strcmp ("stat", arg->name))
++	  if (!strcmp ("stat", arg->associated_dummy->u.intrinsic->name))
+ 	    tmp_sync_stat.stat = arg->expr;
+-	  else if (!strcmp ("errmsg", arg->name))
++	  else if (!strcmp ("errmsg", arg->associated_dummy->u.intrinsic->name))
+ 	    tmp_sync_stat.errmsg = arg->expr;
+ 	}
+       arg = arg->next;
+diff --git a/gcc/testsuite/gfortran.dg/move_alloc_11.f90 b/gcc/testsuite/gfortran.dg/move_alloc_11.f90
+index d33e0ce7ed51..9af695015e63 100644
+--- a/gcc/testsuite/gfortran.dg/move_alloc_11.f90
++++ b/gcc/testsuite/gfortran.dg/move_alloc_11.f90
+@@ -1,23 +1,32 @@
+ !{ dg-do compile }
++!{ dg-additional-options "-fcoarray=single" }
+ 
+ ! General error checking for move_alloc parameter list.
+ 
+ integer, allocatable :: i, o
+ integer :: st, s2
+ character(30) :: e, e2
++integer(1) :: st1
++character(len=30,kind=4) :: e4
++integer :: c_stat[*]
++character(30) :: c_errmsg[*]
+ 
+   call move_alloc(i, o, STAT=st)
+   call move_alloc(i, o, STAT=st, STAT=s2) !{ dg-error "Keyword 'stat' at \\(1\\) has already appeared in the current argument list" }
+-  call move_alloc(i, o, STAT=e) !{ dg-error "STAT= argument at \\(1\\) must be a scalar INTEGER variable of at least kind 2" }
+-  call move_alloc(i, o, STAT=[st, s2]) !{ dg-error "STAT= argument at \\(1\\) must be a scalar INTEGER variable of at least kind 2" }
+-  call move_alloc(i, o, STAT=.TRUE.) !{ dg-error "STAT= argument at \\(1\\) must be a scalar INTEGER variable of at least kind 2" }
++  call move_alloc(i, o, STAT=e) !{ dg-error "'stat' argument of 'move_alloc' intrinsic at \\(1\\) must be INTEGER" }
++  call move_alloc(i, o, STAT=[st, s2]) !{ dg-error "'stat' argument of 'move_alloc' intrinsic at \\(1\\) must be a scalar" }
++  call move_alloc(i, o, STAT=.TRUE.) !{ dg-error "'stat' argument of 'move_alloc' intrinsic at \\(1\\) must be INTEGER" }
++  call move_alloc(i, o, STAT=st1) !{ dg-error "'stat' argument of 'move_alloc' intrinsic at \\(1\\) must have a decimal exponent range of at least four" }
++  call move_alloc(i, o, STAT=(st)) !{ dg-error "'stat' argument of 'move_alloc' intrinsic at \\(1\\) must be a variable" }
++  call move_alloc(i, o, STAT=c_stat[1]) !{ dg-error "'stat' argument of 'move_alloc' intrinsic at \\(1\\) shall not be coindexed" }
+ 
+   call move_alloc(i, o, STAT=st, ERRMSG=e)
+-  call move_alloc(i, o, ERRMSG=e) 
++  call move_alloc(i, o, ERRMSG=e)
+   call move_alloc(i, o, ERRMSG=e, ERRMSG=e2) !{ dg-error "Keyword 'errmsg' at \\(1\\) has already appeared in the current argument list" }
+-  call move_alloc(i, o, ERRMSG=st) !{ dg-error "ERRMSG= argument at \\(1\\) must be a scalar CHARACTER variable of at least kind 1" }
+-  call move_alloc(i, o, ERRMSG=.TRUE.) !{ dg-error "ERRMSG= argument at \\(1\\) must be a scalar CHARACTER variable of at least kind 1" }
+-  
++  call move_alloc(i, o, ERRMSG=st) !{ dg-error "'errmsg' argument of 'move_alloc' intrinsic at \\(1\\) must be CHARACTER" }
++  call move_alloc(i, o, ERRMSG=.TRUE.) !{ dg-error "'errmsg' argument of 'move_alloc' intrinsic at \\(1\\) must be CHARACTER" }
++  call move_alloc(i, o, ERRMSG=e4) !{ dg-error "'errmsg' argument of 'move_alloc' intrinsic at \\(1\\) must be of kind 1" }
++  call move_alloc(i, o, ERRMSG=(e)) !{ dg-error "'errmsg' argument of 'move_alloc' intrinsic at \\(1\\) must be a variable" }
++  call move_alloc(i, o, ERRMSG=c_errmsg[1]) !{ dg-error "'errmsg' argument of 'move_alloc' intrinsic at \\(1\\) shall not be coindexed" }
+ 
+ end
+-
+diff --git a/gcc/testsuite/gfortran.dg/move_alloc_21.f90 b/gcc/testsuite/gfortran.dg/move_alloc_21.f90
+new file mode 100644
+index 000000000000..2e2b45070da0
+--- /dev/null
++++ b/gcc/testsuite/gfortran.dg/move_alloc_21.f90
+@@ -0,0 +1,15 @@
++! { dg-do compile }
++! { dg-additional-options "-std=f2008" }
++!
++! PR fortran/129272 - MOVE_ALLOC and optional arguments STAT, ERRMSG
++
++subroutine pr129272
++  implicit none
++  integer, allocatable :: from(:), to(:)
++  integer       :: status
++  character(80) :: err_msg
++  allocate (from(20))
++  call move_alloc (from, to, status)         ! { dg-error "Fortran 2018: STAT= or ERRMSG= argument" }
++  call move_alloc (from, to, errmsg=err_msg) ! { dg-error "Fortran 2018: STAT= or ERRMSG= argument" }
++  deallocate (to)
++end subroutine
+diff --git a/gcc/testsuite/gfortran.dg/move_alloc_22.f90 b/gcc/testsuite/gfortran.dg/move_alloc_22.f90
+new file mode 100644
+index 000000000000..d01bafb2b35c
+--- /dev/null
++++ b/gcc/testsuite/gfortran.dg/move_alloc_22.f90
+@@ -0,0 +1,20 @@
++! { dg-do compile }
++! { dg-additional-options "-std=f2018" }
++!
++! PR fortran/129272 - MOVE_ALLOC and optional arguments STAT, ERRMSG
++
++subroutine pr129272
++  implicit none
++  integer, allocatable :: from(:), to(:)
++  integer       :: status
++  character(80) :: err_msg
++  allocate (from(20))
++  call move_alloc (from, to, status)
++  call move_alloc (from, to, status, err_msg)
++  call move_alloc (from, to, status, errmsg=err_msg)
++  call move_alloc (from, to, stat=status)
++  call move_alloc (from, to, stat=status, errmsg=err_msg)
++  call move_alloc (from, to, errmsg=err_msg)
++  call move_alloc (from, to, errmsg=err_msg, stat=status)
++  deallocate (to)
++end subroutine
