@@ -1,0 +1,110 @@
+From 9f07e4ea4b407403016eb76d6daff6ee3b8b8e2a Mon Sep 17 00:00:00 2001
+From: Bob Beck <beck@obtuse.com>
+Date: Thu, 22 Oct 2026 14:49:35 -0600
+Subject: [PATCH] Reject URI subjectAltNames with an embedded NUL in nc_uri()
+
+The uniformResourceIdentifier field, despite being IA5String, may
+contain NUL bytes, and OSSL_parse_url() expects a C string, check
+the former for embedded NULs before supplying it to the latter.
+
+Resolves: https://github.com/openssl/openssl/issues/31392
+Complements: e599893a9fec "x509: allow SAN URIs to contain userinfo"
+Assisted-by: emacs, clang-format, libfuzzer, and ethiopian yirgacheffe
+Assisted-by: Claude
+Assisted-by: Gemini
+Assisted-by: GPT
+Reviewed-by: Andrew Dinh <andrewd@openssl.org>
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Merge-date: Sat Dec  5 02:58:16 2026
+Merged-from: https://github.com/openssl/openssl/pull/33342
+(cherry picked from commit d2352967c584725f7be0a6bc4df6132ded925896)
+---
+ crypto/x509/v3_ncons.c         |  4 ++++
+ test/certs/nc-uri-nul-cert.pem | 20 ++++++++++++++++++++
+ test/certs/setup.sh            |  6 ++++++
+ test/recipes/25-test_verify.t  |  5 ++++-
+ 4 files changed, 34 insertions(+), 1 deletion(-)
+ create mode 100644 test/certs/nc-uri-nul-cert.pem
+
+diff --git a/crypto/x509/v3_ncons.c b/crypto/x509/v3_ncons.c
+index a0b97bb7081e..966645f58ef9 100644
+--- a/crypto/x509/v3_ncons.c
++++ b/crypto/x509/v3_ncons.c
+@@ -783,6 +783,10 @@ static int nc_uri(ASN1_IA5STRING *uri, ASN1_IA5STRING *base)
+     int hostlen;
+     int ret;
+ 
++    /* OSSL_parse_url() takes a C string: reject embedded NULs. */
++    if (uri->length > 0 && memchr(uri->data, 0, uri->length) != NULL)
++        return X509_V_ERR_UNSUPPORTED_NAME_SYNTAX;
++
+     if ((uri_copy = OPENSSL_strndup((const char *)uri->data, uri->length)) == NULL)
+         return X509_V_ERR_UNSPECIFIED;
+ 
+diff --git a/test/certs/nc-uri-nul-cert.pem b/test/certs/nc-uri-nul-cert.pem
+new file mode 100644
+index 000000000000..3e71329d6cf2
+--- /dev/null
++++ b/test/certs/nc-uri-nul-cert.pem
+@@ -0,0 +1,20 @@
++-----BEGIN CERTIFICATE-----
++MIIDQDCCAiigAwIBAgIBAjANBgkqhkiG9w0BAQsFADAXMRUwEwYDVQQDDAxUZXN0
++IE5DIENBIDQwIBcNMjYxMDIyMjA0NzIyWhgPMjEyNjEwMjIyMDQ3MjJaMDkxIjAg
++BgNVBAoMGUJhZCBOQyBUZXN0IENlcnRpZmljYXRlIDExEzARBgNVBAMMCkpvZSBC
++bG9nZ3MwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDTqvf6j+WxCtn4
++RU8/6uXXgCTcksv6NDXCZ9JAz4VvcQbJfhFbDWpGZQZDOCqwtj+7CSVIraxItHzP
++lrt36cevsoPmpuqGbHrUaOLneme2x81SXUq0z/DmDvwxVENmRj1u7iCt3sL7awci
++d4SiotLOY2F1jBazmqprqKZBUiyQXqpSp+9uSav77ydwDXCrQozBdns1YRshgU9o
++mQrTcIqHCj1f9Lo+A2y4+TZYZkvSDuUZiTfPTPouR6sopM8JLyAZc+TvFFncEg24
++N+zz3O3jwH82BZEjzavw92J9npJBUXvKb8O9z7UA65WYuL2he7kSQCsPNLoRWZnV
++pchwr3VHAgMBAAGjczBxMB0GA1UdDgQWBBR7y4RlnJBY1V3QyN3bPVrYus4FwDAf
++BgNVHSMEGDAWgBT2G6AIlmw4+di4eTt/BxBHASEsKDAJBgNVHRMEAjAAMCQGA1Ud
++EQQdMBuGGWh0dHA6Ly9nb29kLm9yZwAuYmFkLm9yZy8wDQYJKoZIhvcNAQELBQAD
++ggEBAD3MVd1t+q5yRgVpTG6ms1Q2tBQoxF0kiPVrcG0m1TA1pTCkPwLhIdr42BCb
++oUHf8eLWR9GH28v/PGLjCW2K+Hx2rO/T8nBRbVeIS8FC416VfhHmfUXfLdxepe1W
++U1pUc4j52JSyKC2A4qnGXIG09WQeGUrkIARUWiSla/zMHeZmtbfi2ZfYWmrZj/mW
++DMLwQfgFtPAel7/GYFPCYwqY4f9vpGZJXZVjFBaOSzVYtkE5cB/KPhyxlt594pzn
++rthDV7Vy4G+S1QD2GmSi4UqzJedd5MOt0e2kk2YTTm5HJdJyCGJOSMAqhvNcaB55
++u1mNhu0eQ8gvDIrhA6fTI957EZk=
++-----END CERTIFICATE-----
+diff --git a/test/certs/setup.sh b/test/certs/setup.sh
+index 5bd87087cc1f..0d9020551575 100755
+--- a/test/certs/setup.sh
++++ b/test/certs/setup.sh
+@@ -423,6 +423,12 @@ NC=$NC ./mkcert.sh genca "Test NC CA 4" ncca4-key ncca4-cert root-key root-cert
+     "URI.1 = foo://%40something@good.org" \
+     "URI.2 = bar://other@good.org/baz/quux"
+ 
++# A certificate with the URI SAN "http://good.org\0.bad.org/"
++./mkcert.sh req alt1-key "O = Bad NC Test Certificate 1" \
++    "CN=Joe Bloggs" | \
++    ./mkcert.sh geneeconfig nc-uri-nul-key nc-uri-nul-cert ncca4-key ncca4-cert \
++    "subjectAltName = DER:30:1B:86:19:68:74:74:70:3A:2F:2F:67:6F:6F:64:2E:6F:72:67:00:2E:62:61:64:2E:6F:72:67:2F"
++
+ # Certs for CVE-2022-4203 testcase
+ 
+ NC="excluded;otherName:SRVName;UTF8STRING:foo@example.org" ./mkcert.sh genca \
+diff --git a/test/recipes/25-test_verify.t b/test/recipes/25-test_verify.t
+index f24ef21180ad..93c9b67832e9 100644
+--- a/test/recipes/25-test_verify.t
++++ b/test/recipes/25-test_verify.t
+@@ -30,7 +30,7 @@ sub verify {
+     run(app([@args]));
+ }
+ 
+-plan tests => 206;
++plan tests => 207;
+ 
+ # Canonical success
+ ok(verify("ee-cert", "sslserver", ["root-cert"], ["ca-cert"]),
+@@ -471,6 +471,9 @@ ok(!verify("bad-othername-cert", "", ["root-cert"], ["nccaothername-cert"], ),
+ ok(verify("nc-uri-cert", "", ["root-cert"], ["ncca4-cert"], ),
+    "Name constraints URI with userinfo");
+ 
++ok(!verify("nc-uri-nul-cert", "", ["root-cert"], ["ncca4-cert"], ),
++   "Name constraints URI with embedded NUL");
++
+ #Check that we get the expected failure return code
+ with({ exit_checker => sub { return shift == 2; } },
+      sub {
