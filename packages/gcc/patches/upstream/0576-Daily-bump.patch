@@ -1,0 +1,59 @@
+From 1163a428add7f0522f30bf923f7df8092bb9cf49 Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Sun, 6 Dec 2026 00:21:03 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/DATESTAMP           |  2 +-
+ gcc/fortran/ChangeLog   | 15 +++++++++++++++
+ gcc/testsuite/ChangeLog | 10 ++++++++++
+ 3 files changed, 26 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 39180559f273..8ee374f5baff 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261205
++20261206
+diff --git a/gcc/fortran/ChangeLog b/gcc/fortran/ChangeLog
+index ca2e8e5297b9..311a8c3c688f 100644
+--- a/gcc/fortran/ChangeLog
++++ b/gcc/fortran/ChangeLog
+@@ -1,3 +1,18 @@
++2026-12-05  Harald Anlauf  <anlauf@gmx.de>
++
++	Backported from master:
++	2026-12-04  Harald Anlauf  <anlauf@gmx.de>
++
++	PR fortran/129272
++	* check.cc (check_not_coindexed): New helper.
++	(gfc_check_move_alloc): Adjust check for F2018 and improve error
++	message.  Make argument checks for STAT, ERRMSG more strict.
++	* gfortran.h: Update prototype for gfc_resolve_sync_stat.
++	* intrinsic.texi: Update documentation of MOVE_ALLOC.
++	* resolve.cc: Allow gfc_resolve_sync_stat to return false on error.
++	* trans-intrinsic.cc (conv_intrinsic_move_alloc): Fix handling of
++	optional STAT and ERRMSG when their argument keyword is absent.
++
+ 2026-11-20  Steven G. Kargl  <kargl@gcc.gnu.org>
+ 
+ 	Backported from master:
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index 5354c9353897..c7e0d126a9ea 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,13 @@
++2026-12-05  Harald Anlauf  <anlauf@gmx.de>
++
++	Backported from master:
++	2026-12-04  Harald Anlauf  <anlauf@gmx.de>
++
++	PR fortran/129272
++	* gfortran.dg/move_alloc_11.f90: Adjust error messages.
++	* gfortran.dg/move_alloc_21.f90: New test.
++	* gfortran.dg/move_alloc_22.f90: New test.
++
+ 2026-12-04  Christophe Lyon  <christophe.lyon@arm.com>
+ 
+ 	Backported from master:
