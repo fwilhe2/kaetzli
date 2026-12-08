@@ -1,0 +1,16 @@
+From d215fb3e10c076a788cd304d367e50a91604c57a Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Tue, 8 Dec 2026 00:21:40 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/DATESTAMP | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 59b35a06d6fa..2d7fef78d4ca 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261207
++20261208
