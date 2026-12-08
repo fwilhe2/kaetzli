@@ -4,7 +4,7 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-image="europe-docker.pkg.dev/gardener-project/releases/gardener/node-agent:v1.154.6@sha256:4706369040b1fa551549e05d3f85c2c651ed3f486ea079f80c7e064aceb425e6"
+image="europe-docker.pkg.dev/gardener-project/releases/gardener/node-agent:v1.156.0@sha256:b28a6802afd9abcd812a6a789b5acfe5c9897485364e846f6aec133a4e4d0e45"
 
 echo "> Prepare temporary directory for image pull and mount"
 tmp_dir="$(mktemp -d)"
