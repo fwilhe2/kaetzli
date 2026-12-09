@@ -1,0 +1,40 @@
+From 856dc3139250886314d952a9e51893b3d0402363 Mon Sep 17 00:00:00 2001
+From: Matthias Klose <doko@ubuntu.com>
+Date: Tue, 8 Dec 2026 09:40:26 +0100
+Subject: [PATCH] cobol: fix warnings in the gcobol man page
+
+This fixes some warnings found by lintian in the gcobol man page.
+
+2026-12-08  Matthias Klose  <doko@debian.org>
+
+	* gcobol.1: Fix some lintian warnings.
+---
+ gcc/cobol/gcobol.1 | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/gcc/cobol/gcobol.1 b/gcc/cobol/gcobol.1
+index d574f7f888c6..36a78aa4b57b 100644
+--- a/gcc/cobol/gcobol.1
++++ b/gcc/cobol/gcobol.1
+@@ -1,3 +1,4 @@
++'\" t
+ .ds lang COBOL
+ .ds gcobol GCC\ \*[lang]\ Front-end
+ .ds isostd ISO/IEC 1989:2023
+@@ -91,7 +92,7 @@ compiles \*[lang] source code to object code, and optionally produces
+ an executable binary or shared object.  As a GCC component, it accepts
+ all options that affect code-generation and linking.  Options specific
+ to \*[lang] are listed below.
+-.Bl -tag -width "\0\0debug"
++.Bl -tag -width 00debug
+ .It Fl main Ar filename
+ .Nm
+ will generate a
+@@ -648,7 +649,6 @@ Warn if a SEGMENT range is negative (instead of error).
+ Warn if IBM-style STOP <number> is used (instead of error).
+ .It Fl Wno-stray-indicator
+ Warn if indicator column has no recognized meaning (instead of error).
+-
+ .El
+ .
+ .Sh COMPILATION SCENARIOS

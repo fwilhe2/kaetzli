@@ -1,0 +1,48 @@
+From 958e8936974ea849907e87346809b344e254c9ac Mon Sep 17 00:00:00 2001
+From: Avi Kivity <avi@scylladb.com>
+Date: Sat, 5 Dec 2026 21:16:06 +0200
+Subject: [PATCH] libstdc++: make forward declarations of std::list overloads
+ of __distance use consistent inline specifications [PR129332]
+
+stl_iterator_base_funcs.h forward-declares some overloads of __distance
+without the inline specifier, while the definitions in stl_list.h are
+inline. This is a violation of the One Definition Rule, No Diagnostic
+Required. Normally it isn't a problem but it does trip up Clang's module
+machinery. Since it's a bug, we fix it here by adding the missing inlines.
+
+Assisted-by: Claude Opus 5.5
+While Claude did the heavy lifting, the patch was fully authored by me.
+
+libstdc++-v3/ChangeLog:
+
+	PR libstdc++/129332
+	* include/bits/stl_iterator_base_funcs.h (__distance()): mark
+	forward declarations as inline.
+
+Reviewed-by: Jonathan Wakely <jwakely@redhat.com>
+Signed-off-by: Avi Kivity <avi@scylladb.com>
+(cherry picked from commit 32bd086950f53eb824fd02e04b648395bba7c47e)
+---
+ libstdc++-v3/include/bits/stl_iterator_base_funcs.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/libstdc++-v3/include/bits/stl_iterator_base_funcs.h b/libstdc++-v3/include/bits/stl_iterator_base_funcs.h
+index d85b39365400..a0d521b58a3a 100644
+--- a/libstdc++-v3/include/bits/stl_iterator_base_funcs.h
++++ b/libstdc++-v3/include/bits/stl_iterator_base_funcs.h
+@@ -111,13 +111,13 @@ _GLIBCXX_END_NAMESPACE_CONTAINER
+ #if _GLIBCXX_USE_CXX11_ABI
+   // Forward declaration because of the qualified call in distance.
+   template<typename _Tp>
+-    ptrdiff_t
++    inline ptrdiff_t
+     __distance(_GLIBCXX_STD_C::_List_iterator<_Tp>,
+ 	       _GLIBCXX_STD_C::_List_iterator<_Tp>,
+ 	       input_iterator_tag);
+ 
+   template<typename _Tp>
+-    ptrdiff_t
++    inline ptrdiff_t
+     __distance(_GLIBCXX_STD_C::_List_const_iterator<_Tp>,
+ 	       _GLIBCXX_STD_C::_List_const_iterator<_Tp>,
+ 	       input_iterator_tag);

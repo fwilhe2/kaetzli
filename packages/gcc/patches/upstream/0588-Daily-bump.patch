@@ -1,0 +1,168 @@
+From 753e0089dc9d989f3eba06bdd89e68fd5df9bee3 Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Wed, 9 Dec 2026 00:21:28 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog           | 14 ++++++++++++++
+ gcc/DATESTAMP           |  2 +-
+ gcc/c/ChangeLog         |  9 +++++++++
+ gcc/cobol/ChangeLog     |  4 ++++
+ gcc/fortran/ChangeLog   |  8 ++++++++
+ gcc/testsuite/ChangeLog | 25 +++++++++++++++++++++++++
+ libgcc/ChangeLog        | 20 ++++++++++++++++++++
+ libstdc++-v3/ChangeLog  |  9 +++++++++
+ 8 files changed, 90 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index 80bf3fc89c6e..6d7132768666 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,17 @@
++2026-12-08  Martin Jambor  <mjambor@suse.cz>
++
++	* lto-streamer.h (LTO_minor_version): Bump to 1.
++
++2026-12-08  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-08  liuhongt  <hongtao.liu@intel.com>
++
++	PR tree-optimization/129248
++	* tree-ssa-forwprop.cc (simplify_vector_constructor): Replace
++	orig_elem_type[2] with a single orig_elem_type.  Reject a
++	conversion when the extracted elements differ in signedness.
++
+ 2026-12-04  Christophe Lyon  <christophe.lyon@arm.com>
+ 
+ 	Backported from master:
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 2d7fef78d4ca..cf327243e5dc 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261208
++20261209
+diff --git a/gcc/c/ChangeLog b/gcc/c/ChangeLog
+index 0941c5e6e533..1ff73780716c 100644
+--- a/gcc/c/ChangeLog
++++ b/gcc/c/ChangeLog
+@@ -1,3 +1,12 @@
++2026-12-08  Vineet Gupta  <vineet.gupta@linux.dev>
++
++	Backported from master:
++	2026-11-17  Vineet Gupta  <vineet.gupta@linux.dev>
++
++	PR c/128789
++	* c-typeck.cc (c_type_canonical): Copy the qualifiers of the
++	replaced type directly instead of using qualify_type.
++
+ 2026-12-06  Martin Uecker  <uecker@tugraz.at>
+ 
+ 	Backported from master:
+diff --git a/gcc/cobol/ChangeLog b/gcc/cobol/ChangeLog
+index ecf008a12cb0..14138b6965f7 100644
+--- a/gcc/cobol/ChangeLog
++++ b/gcc/cobol/ChangeLog
+@@ -1,3 +1,7 @@
++2026-12-08  Matthias Klose  <doko@debian.org>
++
++	* gcobol.1: Fix some lintian warnings.
++
+ 2026-08-07  Release Manager
+ 
+ 	* GCC 16.2.0 released.
+diff --git a/gcc/fortran/ChangeLog b/gcc/fortran/ChangeLog
+index 311a8c3c688f..75a01e03f705 100644
+--- a/gcc/fortran/ChangeLog
++++ b/gcc/fortran/ChangeLog
+@@ -1,3 +1,11 @@
++2026-12-08  Harald Anlauf  <anlauf@gmx.de>
++
++	Backported from master:
++	2026-12-07  Harald Anlauf  <anlauf@gmx.de>
++
++	PR fortran/129351
++	* symbol.cc (gen_special_c_interop_ptr): Use gfc_current_locus.
++
+ 2026-12-05  Harald Anlauf  <anlauf@gmx.de>
+ 
+ 	Backported from master:
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index 71e20eb14529..0a5120cafbbd 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,28 @@
++2026-12-08  Vineet Gupta  <vineet.gupta@linux.dev>
++
++	Backported from master:
++	2026-11-17  Vineet Gupta  <vineet.gupta@linux.dev>
++
++	PR c/128789
++	* gcc.target/i386/addr-space-7.c: New test.
++
++2026-12-08  Harald Anlauf  <anlauf@gmx.de>
++
++	Backported from master:
++	2026-12-07  Harald Anlauf  <anlauf@gmx.de>
++
++	PR fortran/129351
++	* gfortran.dg/init_flag_21.f90: New test.
++
++2026-12-08  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-08  liuhongt  <hongtao.liu@intel.com>
++
++	PR tree-optimization/129248
++	* gcc.dg/torture/pr129248.c: New test.
++	* gcc.target/i386/pr129248.c: New test.
++
+ 2026-12-06  Martin Uecker  <uecker@tugraz.at>
+ 
+ 	Backported from master:
+diff --git a/libgcc/ChangeLog b/libgcc/ChangeLog
+index 356ccd7e2b14..a1b286b53154 100644
+--- a/libgcc/ChangeLog
++++ b/libgcc/ChangeLog
+@@ -1,3 +1,23 @@
++2026-12-08  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-08  liuhongt  <hongtao.liu@intel.com>
++
++	* config/i386/_divhc3.c: Add copyright and license notice.
++	* config/i386/_mulhc3.c: Likewise.
++	* config/i386/avx_resms64.S: Likewise.
++	* config/i386/avx_resms64f.S: Likewise.
++	* config/i386/avx_resms64fx.S: Likewise.
++	* config/i386/avx_resms64x.S: Likewise.
++	* config/i386/avx_savms64.S: Likewise.
++	* config/i386/avx_savms64f.S: Likewise.
++	* config/i386/sse_resms64.S: Likewise.
++	* config/i386/sse_resms64f.S: Likewise.
++	* config/i386/sse_resms64fx.S: Likewise.
++	* config/i386/sse_resms64x.S: Likewise.
++	* config/i386/sse_savms64.S: Likewise.
++	* config/i386/sse_savms64f.S: Likewise.
++
+ 2026-11-04  Sam Price  <thesamprice@gmail.com>
+ 
+ 	* config/microblaze/moddi3.S: Name the register-pair halves by
+diff --git a/libstdc++-v3/ChangeLog b/libstdc++-v3/ChangeLog
+index bd330190cda0..afe96dd563e7 100644
+--- a/libstdc++-v3/ChangeLog
++++ b/libstdc++-v3/ChangeLog
+@@ -1,3 +1,12 @@
++2026-12-08  Avi Kivity  <avi@scylladb.com>
++
++	Backported from master:
++	2026-12-07  Avi Kivity  <avi@scylladb.com>
++
++	PR libstdc++/129332
++	* include/bits/stl_iterator_base_funcs.h (__distance()): mark
++	forward declarations as inline.
++
+ 2026-12-04  Jonathan Wakely  <jwakely@redhat.com>
+ 
+ 	Backported from master:
