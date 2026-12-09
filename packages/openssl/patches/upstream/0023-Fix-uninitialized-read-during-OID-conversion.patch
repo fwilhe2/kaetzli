@@ -1,0 +1,41 @@
+From 6aec4a17ec4747149b1b2324199337ca1ceea037 Mon Sep 17 00:00:00 2001
+From: Greensi7 <adam.tabak04@gmail.com>
+Date: Fri, 4 Dec 2026 18:41:10 +0100
+Subject: [PATCH] Fix uninitialized read during OID conversion
+
+Example x509v3 MFAIL input:
+```
+extendedKeyUsage=2.18446744073709551530
+```
+
+OBJ_txt2obj() calculates the size and encodes numeric OIDs in separate
+passes. The second pass's return value was unchecked. If encoding fails,
+part of the DER buffer remains uninitialized.
+
+Found-by: x509v3 MFAIL test
+Assisted-by: ChatGPT:gpt-6-sol
+Reviewed-by: Milan Broz <gmazyland@gmail.com>
+Reviewed-by: Norbert Pocs <norbertp@openssl.org>
+Merge-date: Tue Dec  8 11:19:56 2026
+Merged-from: https://github.com/openssl/openssl/pull/34211
+(cherry picked from commit 3435372054be5ac2f91aca7de2ef9f7b30fec713)
+---
+ crypto/objects/obj_dat.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/crypto/objects/obj_dat.c b/crypto/objects/obj_dat.c
+index 9a823d3cd921..3ebb2635b91a 100644
+--- a/crypto/objects/obj_dat.c
++++ b/crypto/objects/obj_dat.c
+@@ -454,7 +454,10 @@ ASN1_OBJECT *OBJ_txt2obj(const char *s, int no_name)
+     /* Write out tag+length */
+     ASN1_put_object(&p, 0, i, V_ASN1_OBJECT, V_ASN1_UNIVERSAL);
+     /* Write out contents */
+-    a2d_ASN1_OBJECT(p, i, s, -1);
++    if (a2d_ASN1_OBJECT(p, i, s, -1) != i) {
++        OPENSSL_free(buf);
++        return NULL;
++    }
+ 
+     cp = buf;
+     op = d2i_ASN1_OBJECT(NULL, &cp, j);
