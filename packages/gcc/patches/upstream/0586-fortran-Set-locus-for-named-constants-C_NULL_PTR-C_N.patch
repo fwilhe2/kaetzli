@@ -1,0 +1,66 @@
+From 7856c460343d64b4392dd2bb5f571d9c83571ff3 Mon Sep 17 00:00:00 2001
+From: Harald Anlauf <anlauf@gmx.de>
+Date: Mon, 7 Dec 2026 21:14:28 +0100
+Subject: [PATCH] fortran: Set locus for named constants C_NULL_PTR,
+ C_NULL_FUNPTR [PR129351]
+
+Commit r15-4495 added range-based diagnostics to gfortran.  For this to
+work, the locus must always be set, even for synthesized named constants
+C_NULL_PTR and C_NULL_FUNPTR of the Fortran intrinsic module ISO_C_BINDING.
+
+	PR fortran/129351
+
+gcc/fortran/ChangeLog:
+
+	* symbol.cc (gen_special_c_interop_ptr): Use gfc_current_locus.
+
+gcc/testsuite/ChangeLog:
+
+	* gfortran.dg/init_flag_21.f90: New test.
+
+(cherry picked from commit c28a6dbe682ddedfb866c8c66b4905fc73124c65)
+---
+ gcc/fortran/symbol.cc                      |  1 +
+ gcc/testsuite/gfortran.dg/init_flag_21.f90 | 21 +++++++++++++++++++++
+ 2 files changed, 22 insertions(+)
+ create mode 100644 gcc/testsuite/gfortran.dg/init_flag_21.f90
+
+diff --git a/gcc/fortran/symbol.cc b/gcc/fortran/symbol.cc
+index 066b9e58807f..59b1a0ba85fb 100644
+--- a/gcc/fortran/symbol.cc
++++ b/gcc/fortran/symbol.cc
+@@ -4938,6 +4938,7 @@ gen_special_c_interop_ptr (gfc_symbol *tmp_sym, gfc_symtree *dt_symtree)
+   /* Set the c_address field of c_null_ptr and c_null_funptr to
+      the value of NULL.	 */
+   tmp_sym->value = gfc_get_expr ();
++  tmp_sym->value->where = gfc_current_locus;
+   tmp_sym->value->expr_type = EXPR_STRUCTURE;
+   tmp_sym->value->ts.type = BT_DERIVED;
+   tmp_sym->value->ts.f90_type = BT_VOID;
+diff --git a/gcc/testsuite/gfortran.dg/init_flag_21.f90 b/gcc/testsuite/gfortran.dg/init_flag_21.f90
+new file mode 100644
+index 000000000000..97d28e293fb3
+--- /dev/null
++++ b/gcc/testsuite/gfortran.dg/init_flag_21.f90
+@@ -0,0 +1,21 @@
++! { dg-do compile }
++! { dg-additional-options "-finit-derived -Werror" }
++!
++! PR fortran/129351 - set locus for named constants c_null_ptr, c_null_funptr
++!
++! Contributed by Hans Pabst
++
++module m
++  use, intrinsic :: iso_c_binding, only: c_ptr ,   c_null_ptr, &
++                                         c_funptr, c_null_funptr
++  implicit none
++contains
++  function f() result(p)
++    type(c_ptr) :: p
++    p = c_null_ptr
++  end function
++  function g()
++    type(c_funptr) :: g
++    g = c_null_funptr
++  end function
++end module

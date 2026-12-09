@@ -1,0 +1,33 @@
+From a6ed0d9ac569a2e9832dfe3513eabab926a4c2bf Mon Sep 17 00:00:00 2001
+From: Martin Jambor <mjambor@suse.cz>
+Date: Tue, 8 Dec 2026 14:43:13 +0100
+Subject: [PATCH] gcc-16: Bump LTO_minor_version
+
+Commit r16-10038-g99782c806c4930 (Uros Bizjak: i386: Save explicit-set
+bits of target options [PR128960]) which is itself a backport of
+r17-6629-gb399967afe8eca to GCC 16 has changed the LTO format of this
+released version.  Bump LTO_minor_version to signal that LTO streams
+produced by earlier minor versions of GCC 16 are not compatible.
+
+gcc/ChangeLog:
+
+2026-12-08  Martin Jambor  <mjambor@suse.cz>
+
+	* lto-streamer.h (LTO_minor_version): Bump to 1.
+---
+ gcc/lto-streamer.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/gcc/lto-streamer.h b/gcc/lto-streamer.h
+index f8aa8465b7c7..4410d8d14395 100644
+--- a/gcc/lto-streamer.h
++++ b/gcc/lto-streamer.h
+@@ -122,7 +122,7 @@ along with GCC; see the file COPYING3.  If not see
+      form followed by the data for the string.  */
+ 
+ #define LTO_major_version GCC_major_version
+-#define LTO_minor_version 0
++#define LTO_minor_version 1
+ 
+ typedef unsigned char	lto_decl_flags_t;
+ 
