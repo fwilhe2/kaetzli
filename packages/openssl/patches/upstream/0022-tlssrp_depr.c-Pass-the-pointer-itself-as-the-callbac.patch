@@ -1,0 +1,41 @@
+From 33eaae60860d09e770f7677b0b852ab00ec470da Mon Sep 17 00:00:00 2001
+From: Tomas Mraz <tomas@openssl.foundation>
+Date: Mon, 30 Nov 2026 13:46:13 +0100
+Subject: [PATCH] tlssrp_depr.c: Pass the pointer itself as the callback arg
+
+Not the address of the pointer argument on the stack.
+
+Fixes #32565
+Fixes: 6d2a1eff553b "Deprecate the low level SRP APIs"
+
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Matt Caswell <matt@openssl.foundation>
+Merge-date: Tue Dec  8 10:43:47 2026
+Merged-from: https://github.com/openssl/openssl/pull/34089
+(cherry picked from commit 32eca6a8367f00d295338e6e6d639b122da4a0a2)
+---
+ apps/lib/tlssrp_depr.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/apps/lib/tlssrp_depr.c b/apps/lib/tlssrp_depr.c
+index 058f47b90f18..ef20747886e4 100644
+--- a/apps/lib/tlssrp_depr.c
++++ b/apps/lib/tlssrp_depr.c
+@@ -123,7 +123,7 @@ int set_up_srp_arg(SSL_CTX *ctx, SRP_ARG *srp_arg, int srp_lateuser, int c_msg,
+     }
+     srp_arg->msg = c_msg;
+     srp_arg->debug = c_debug;
+-    SSL_CTX_set_srp_cb_arg(ctx, &srp_arg);
++    SSL_CTX_set_srp_cb_arg(ctx, srp_arg);
+     SSL_CTX_set_srp_client_pwd_callback(ctx, ssl_give_srp_client_pwd_cb);
+     SSL_CTX_set_srp_strength(ctx, srp_arg->strength);
+     if (c_msg || c_debug || srp_arg->amp == 0)
+@@ -206,7 +206,7 @@ int set_up_srp_verifier_file(SSL_CTX *ctx, srpsrvparm *srp_callback_parm,
+         return 0;
+     }
+     SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, verify_callback);
+-    SSL_CTX_set_srp_cb_arg(ctx, &srp_callback_parm);
++    SSL_CTX_set_srp_cb_arg(ctx, srp_callback_parm);
+     SSL_CTX_set_srp_username_callback(ctx, ssl_srp_server_param_cb);
+ 
+     return 1;
