@@ -1,0 +1,84 @@
+From 913b4dd83c5508711653738ea3489bf794c60d02 Mon Sep 17 00:00:00 2001
+From: Marek Polacek <polacek@redhat.com>
+Date: Wed, 9 Dec 2026 15:20:46 -0500
+Subject: [PATCH] c++/reflection: adjust std::meta::extract checks [PR126870]
+
+I was going to close this PR because the ICE had been fixed but then
+I realized that we fail to throw.  Here we are extracting a var
+in its own initializer:
+
+  constexpr const int& r = std::meta::extract<const int&>(^^r);
+
+where for 'r' decl_constant_var_p in extract_ref says true because
+DECL_INITIALIZED_BY_CONSTANT_EXPRESSION_P had already been set (in
+cp_finish_decl before the call to check_initializer -> store_init_value).
+But its initializer is still null here so 'r' is not "usable in constant
+expressions".
+
+This bug can also cause invalid code to be accepted, like 'x' in the
+test.
+
+	PR c++/126870
+
+gcc/cp/ChangeLog:
+
+	* reflect.cc (extract_ref): Check DECL_INITIAL along with
+	decl_constant_var_p.
+
+gcc/testsuite/ChangeLog:
+
+	* g++.dg/reflect/extract15.C: New test.
+
+Reviewed-by: Jason Merrill <jason@redhat.com>
+---
+ gcc/cp/reflect.cc                        |  6 +++++-
+ gcc/testsuite/g++.dg/reflect/extract15.C | 23 +++++++++++++++++++++++
+ 2 files changed, 28 insertions(+), 1 deletion(-)
+ create mode 100644 gcc/testsuite/g++.dg/reflect/extract15.C
+
+diff --git a/gcc/cp/reflect.cc b/gcc/cp/reflect.cc
+index e9aaa086285c..4c825821cc7d 100644
+--- a/gcc/cp/reflect.cc
++++ b/gcc/cp/reflect.cc
+@@ -7647,7 +7647,11 @@ extract_ref (location_t loc, const constexpr_ctx *ctx, tree T, tree r,
+ 	  && adjt != error_mark_node
+ 	  && is_convertible (adju, adjt)
+ 	  && (!var_p
+-	      || decl_constant_var_p (r)
++	      /* DECL_INITIALIZED_BY_CONSTANT_EXPRESSION_P is already set even
++		 though we haven't yet fully processed the initializer.  Check
++		 DECL_INITIAL only after decl_constant_var_p since it can
++		 instantiate.  */
++	      || (decl_constant_var_p (r) && DECL_INITIAL (r))
+ 	      || cxx_constexpr_in_eval_lifetime_p (ctx, r)))
+ 	{
+ 	  if (TYPE_REF_P (TREE_TYPE (r)))
+diff --git a/gcc/testsuite/g++.dg/reflect/extract15.C b/gcc/testsuite/g++.dg/reflect/extract15.C
+new file mode 100644
+index 000000000000..a6f2ddd58dce
+--- /dev/null
++++ b/gcc/testsuite/g++.dg/reflect/extract15.C
+@@ -0,0 +1,23 @@
++// PR c++/126870
++// { dg-do compile { target c++26 } }
++// { dg-additional-options "-freflection" }
++
++#include <meta>
++
++constexpr const int& r = std::meta::extract<const int&>(^^r);	// { dg-error "value cannot be extracted" }
++constexpr int x = (std::meta::extract<const int&>(^^x), 0);	// { dg-error "value cannot be extracted" }
++
++template<int N> constexpr int v = N;
++static_assert (std::meta::extract<const int&>(^^v<1>) == 1);
++
++template<typename T> struct S { static constexpr int m = 42; };
++static_assert (std::meta::extract<const int&>(^^S<int>::m) == 42);
++
++// Only extract-ref has the "usable in constant expressions" condition.
++constexpr int y = std::meta::extract<int>(^^y);	  // { dg-error "not usable in a constant expression" }
++
++constexpr int z = [] {
++  try { std::meta::extract<const int&>(^^z); return 1; }
++  catch (std::meta::exception &) { return 0; }
++}();
++static_assert (z == 0);

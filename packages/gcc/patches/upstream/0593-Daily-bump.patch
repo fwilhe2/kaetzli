@@ -1,0 +1,119 @@
+From 9bc1d07a7c1c80dc369416b790019b4bc93385a0 Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Thu, 10 Dec 2026 00:21:04 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog           | 25 +++++++++++++++++++++++++
+ gcc/DATESTAMP           |  2 +-
+ gcc/cp/ChangeLog        |  6 ++++++
+ gcc/testsuite/ChangeLog |  5 +++++
+ libgcc/ChangeLog        |  9 +++++++++
+ libstdc++-v3/ChangeLog  | 13 +++++++++++++
+ 6 files changed, 59 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index 6d7132768666..1f2fed1608a8 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,28 @@
++2026-12-09  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR target/124053
++	* config/arm/arm.cc (arm_libgcc_floating_mode_supported_p): New.
++	(TARGET_LIBGCC_FLOATING_MODE_SUPPORTED_P): Define.
++
++2026-12-09  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR target/124328
++	* config/arm/arm.cc (arm_hard_regno_mode_ok): Remove the
++	Thumb-2 even-register restriction for MVE and CDE.
++	* config/arm/constraints.md (Tr, Tl): New register constraints.
++	* config/arm/iterators.md (cde_constraint): New mode attribute.
++	* config/arm/arm.md (arm_cx1<mode>, arm_cx1a<mode>,
++	arm_cx2<mode>, arm_cx2a<mode>, arm_cx3<mode>, arm_cx3a<mode>):
++	Use cde_constraint for the destination.
++	* config/arm/mve.md: Use Tr and Tl where an even register
++	pair is required.
++
+ 2026-12-08  Martin Jambor  <mjambor@suse.cz>
+ 
+ 	* lto-streamer.h (LTO_minor_version): Bump to 1.
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index cf327243e5dc..84b49086e34b 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261209
++20261210
+diff --git a/gcc/cp/ChangeLog b/gcc/cp/ChangeLog
+index 251550bd7162..c47e33921803 100644
+--- a/gcc/cp/ChangeLog
++++ b/gcc/cp/ChangeLog
+@@ -1,3 +1,9 @@
++2026-12-09  Marek Polacek  <polacek@redhat.com>
++
++	PR c++/126870
++	* reflect.cc (extract_ref): Check DECL_INITIAL along with
++	decl_constant_var_p.
++
+ 2026-12-04  Mishmish Dev  <mishmish@mishmish.dev>
+ 
+ 	Backported from master:
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index 0a5120cafbbd..ecd99281bbe2 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,8 @@
++2026-12-09  Marek Polacek  <polacek@redhat.com>
++
++	PR c++/126870
++	* g++.dg/reflect/extract15.C: New test.
++
+ 2026-12-08  Vineet Gupta  <vineet.gupta@linux.dev>
+ 
+ 	Backported from master:
+diff --git a/libgcc/ChangeLog b/libgcc/ChangeLog
+index a1b286b53154..c868a70a4246 100644
+--- a/libgcc/ChangeLog
++++ b/libgcc/ChangeLog
+@@ -1,3 +1,12 @@
++2026-12-09  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-12-03  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR target/124053
++	* config/arm/t-softfp: Add $(softfp_cflags) to INTERNAL_CFLAGS
++	for _mulhc3 and _divhc3.
++
+ 2026-12-08  liuhongt  <hongtao.liu@intel.com>
+ 
+ 	Backported from master:
+diff --git a/libstdc++-v3/ChangeLog b/libstdc++-v3/ChangeLog
+index afe96dd563e7..432d0d87cd29 100644
+--- a/libstdc++-v3/ChangeLog
++++ b/libstdc++-v3/ChangeLog
+@@ -1,3 +1,16 @@
++2026-12-09  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	Backported from master:
++	2026-12-07  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
++
++	PR libstdc++/128487
++	* testsuite/lib/libstdc++.exp
++	(check_effective_target_stacktrace_has_syms): New proc.
++	* testsuite/19_diagnostics/stacktrace/entry.cc: Only check
++	symbols and source locations for stacktrace_has_syms targets.
++	* testsuite/19_diagnostics/stacktrace/output.cc: Likewise.
++	* testsuite/19_diagnostics/stacktrace/stacktrace.cc: Likewise.
++
+ 2026-12-08  Avi Kivity  <avi@scylladb.com>
+ 
+ 	Backported from master:
