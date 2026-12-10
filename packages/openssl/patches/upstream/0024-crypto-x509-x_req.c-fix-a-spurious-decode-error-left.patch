@@ -1,0 +1,190 @@
+From f0ef1fd56ba3b120752dd9e81b2c9274563199c0 Mon Sep 17 00:00:00 2001
+From: Eugene Portnoy <eportnoy@netskope.com>
+Date: Fri, 4 Dec 2026 22:16:08 -0800
+Subject: [PATCH] crypto/x509/x_req.c: fix a spurious decode error left by
+ X509_REQ_dup()
+
+When a certificate request's SubjectPublicKeyInfo cannot be decoded,
+for example because no provider handling its algorithm is loaded,
+X509_REQ_dup() tolerates the missing key and preserves the encoded key.
+However, the probe through X509_PUBKEY_get0() raised EVP_R_DECODE_ERROR
+and left it on the error queue, so callers that check the queue
+after a successful duplication saw a spurious failure.
+
+Wrap the opportunistic probe in ERR_set_mark()/ERR_pop_to_mark(),
+as X509_PUBKEY_dup() already does, so the tolerated failure leaves
+no diagnostic behind.
+
+Add a regression test that loads the null provider into the default
+library context and duplicates such a request.
+
+Fixes: d2b6c06274f3 "Ensure libctx/propq is propagated when handling X509_REQ"
+Resolves: https://github.com/openssl/openssl/issues/20187
+Signed-off-by: Eugene Portnoy <eportnoy@netskope.com>
+Assisted-by: Claude Code:netskope/serverless/deepseek-v4p1-flash-1017
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Shane Lontis <shane.lontis@oracle.com>
+Merge-date: Wed Dec  9 07:29:24 2026
+Merged-from: https://github.com/openssl/openssl/pull/34253
+(cherry picked from commit 7efe86190249df6a7a6b5d8037b35469349a9e29)
+---
+ crypto/x509/x_req.c                 | 13 ++++-
+ test/build.info                     |  6 ++-
+ test/recipes/60-test_x509_req_dup.t | 18 +++++++
+ test/x509_req_dup_test.c            | 74 +++++++++++++++++++++++++++++
+ 4 files changed, 108 insertions(+), 3 deletions(-)
+ create mode 100644 test/recipes/60-test_x509_req_dup.t
+ create mode 100644 test/x509_req_dup_test.c
+
+diff --git a/crypto/x509/x_req.c b/crypto/x509/x_req.c
+index 6f60df5b041d..2b542782f464 100644
+--- a/crypto/x509/x_req.c
++++ b/crypto/x509/x_req.c
+@@ -68,8 +68,17 @@ static int req_cb(int operation, ASN1_VALUE **pval, const ASN1_ITEM *it,
+         if (!ossl_x509_req_set0_libctx(ret, old->libctx, old->propq))
+             return 0;
+         if (old->req_info.pubkey != NULL) {
+-            EVP_PKEY *pkey = X509_PUBKEY_get0(old->req_info.pubkey);
+-
++            EVP_PKEY *pkey;
++
++            /*
++             * The public key may legitimately be undecodable, for example
++             * when no provider that handles its algorithm is loaded.  That
++             * is not an error here: the duplicated request keeps the encoded
++             * key.  Do not let the tolerated probe leave a diagnostic queued.
++             */
++            ERR_set_mark();
++            pkey = X509_PUBKEY_get0(old->req_info.pubkey);
++            ERR_pop_to_mark();
+             if (pkey != NULL) {
+                 pkey = EVP_PKEY_dup(pkey);
+                 if (pkey == NULL) {
+diff --git a/test/build.info b/test/build.info
+index 01d6bd85d11d..af26dbf0eb2c 100644
+--- a/test/build.info
++++ b/test/build.info
+@@ -59,7 +59,7 @@ IF[{- !$disabled{tests} -}]
+           bio_base64_test bio_enc_test pkey_meth_test pkey_meth_kdf_test evp_kdf_test uitest \
+           cipherbytes_test threadstest_fips threadpool_test \
+           asn1_encode_test asn1_decode_test asn1_string_table_test asn1_stable_parse_test \
+-          x509_time_test x509_dup_cert_test x509_check_cert_pkey_test \
++          x509_time_test x509_dup_cert_test x509_req_dup_test x509_check_cert_pkey_test \
+           recordlentest drbgtest rand_status_test sslbuffertest \
+           time_offset_test pemtest ssl_cert_table_internal_test ciphername_test \
+           servername_test ocspapitest fatalerrtest tls13ccstest \
+@@ -1303,6 +1303,10 @@ ENDIF
+   INCLUDE[x509_req_test]=../include ../apps/include
+   DEPEND[x509_req_test]=../libcrypto libtestutil.a
+ 
++  SOURCE[x509_req_dup_test]=x509_req_dup_test.c
++  INCLUDE[x509_req_dup_test]=../include ../apps/include
++  DEPEND[x509_req_dup_test]=../libcrypto libtestutil.a
++
+   SOURCE[strtoultest]=strtoultest.c
+   INCLUDE[strtoultest]=../include ../apps/include
+   DEPEND[strtoultest]=../libcrypto libtestutil.a
+diff --git a/test/recipes/60-test_x509_req_dup.t b/test/recipes/60-test_x509_req_dup.t
+new file mode 100644
+index 000000000000..d1b2ec201255
+--- /dev/null
++++ b/test/recipes/60-test_x509_req_dup.t
+@@ -0,0 +1,18 @@
++#! /usr/bin/env perl
++# Copyright 2026 The OpenSSL Project Authors. All Rights Reserved.
++#
++# Licensed under the Apache License 2.0 (the "License").  You may not use
++# this file except in compliance with the License.  You can obtain a copy
++# in the file LICENSE in the source distribution or at
++# https://www.openssl.org/source/license.html
++
++use OpenSSL::Test qw/:DEFAULT srctop_file/;
++
++BEGIN {
++    setup("test_x509_req_dup");
++}
++
++plan tests => 1;
++
++ok(run(test(["x509_req_dup_test", srctop_file("test", "testreq2.pem")])),
++   "running x509_req_dup_test");
+diff --git a/test/x509_req_dup_test.c b/test/x509_req_dup_test.c
+new file mode 100644
+index 000000000000..1b70ec705067
+--- /dev/null
++++ b/test/x509_req_dup_test.c
+@@ -0,0 +1,74 @@
++/*
++ * Copyright 2026 The OpenSSL Project Authors. All Rights Reserved.
++ *
++ * Licensed under the Apache License 2.0 (the "License").  You may not use
++ * this file except in compliance with the License.  You can obtain a copy
++ * in the file LICENSE in the source distribution or at
++ * https://www.openssl.org/source/license.html
++ */
++
++#include <openssl/err.h>
++#include <openssl/pem.h>
++#include <openssl/provider.h>
++#include <openssl/x509.h>
++
++#include "testutil.h"
++
++static char *csrFilePath = NULL;
++static OSSL_PROVIDER *nullprov = NULL;
++
++/*
++ * A request whose public key cannot be decoded (here because the default
++ * library context only has the null provider loaded) must still duplicate
++ * successfully.  The tolerated decode failure must not be left on the error
++ * queue: callers commonly treat a non-empty queue as a failure.
++ */
++static int test_x509_req_dup_undecodable_pubkey(void)
++{
++    BIO *bio = NULL;
++    X509_REQ *req = NULL, *dup = NULL;
++    int ret = 0;
++
++    if (!TEST_ptr(bio = BIO_new_file(csrFilePath, "r"))
++        || !TEST_ptr(req = PEM_read_bio_X509_REQ(bio, NULL, 0, NULL))
++        || !TEST_ptr_null(X509_REQ_get0_pubkey(req)))
++        goto err;
++
++    ERR_clear_error();
++    if (!TEST_ptr(dup = X509_REQ_dup(req)))
++        goto err;
++    if (!TEST_ulong_eq(ERR_peek_error(), 0))
++        goto err;
++    ret = 1;
++err:
++    X509_REQ_free(dup);
++    X509_REQ_free(req);
++    BIO_free(bio);
++    return ret;
++}
++
++OPT_TEST_DECLARE_USAGE("csrfile\n")
++
++int setup_tests(void)
++{
++    if (!test_skip_common_options()) {
++        TEST_error("Error parsing test options\n");
++        return 0;
++    }
++    if (!TEST_ptr(csrFilePath = test_get_argument(0)))
++        return 0;
++    /*
++     * Load the null provider into the default library context so that the
++     * request's SubjectPublicKeyInfo cannot be decoded.
++     */
++    if (!test_get_libctx(NULL, &nullprov, NULL, NULL, NULL))
++        return 0;
++
++    ADD_TEST(test_x509_req_dup_undecodable_pubkey);
++    return 1;
++}
++
++void cleanup_tests(void)
++{
++    OSSL_PROVIDER_unload(nullprov);
++}

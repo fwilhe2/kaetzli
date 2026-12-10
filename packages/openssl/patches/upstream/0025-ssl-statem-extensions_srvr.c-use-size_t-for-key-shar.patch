@@ -1,0 +1,70 @@
+From 502db2fc0ddae090c3a166d8234a327e3899ff93 Mon Sep 17 00:00:00 2001
+From: Nicky Mouha <nmouha@users.noreply.github.com>
+Date: Fri, 23 Oct 2026 18:08:46 -0400
+Subject: [PATCH] ssl/statem/extensions_srvr.c: use size_t for key share
+ indices in check_overlap
+
+Complements: d69c014608ac "Add support for multiple key shares"
+Reviewed-by: Tom Cosgrove <tom.cosgrove@arm.com>
+Reviewed-by: Billy Bob Brumley <bbb@iki.fi>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Merge-date: Wed Dec  9 08:31:06 2026
+Merged-from: https://github.com/openssl/openssl/pull/33368
+(cherry picked from commit 9fa093772d8a0d7f30088bb86374265483c431b4)
+---
+ ssl/statem/extensions_srvr.c | 17 +++++++++--------
+ 1 file changed, 9 insertions(+), 8 deletions(-)
+
+diff --git a/ssl/statem/extensions_srvr.c b/ssl/statem/extensions_srvr.c
+index 0a4cc34ebb1e..31497651a61c 100644
+--- a/ssl/statem/extensions_srvr.c
++++ b/ssl/statem/extensions_srvr.c
+@@ -786,10 +786,10 @@ failure:
+ static void check_overlap(SSL_CONNECTION *s,
+     const uint16_t *prio_groups, size_t prio_num_groups,
+     const uint16_t *candidate_groups, size_t candidate_num_groups,
+-    int *prio_group_idx, int *candidate_group_idx,
++    size_t *prio_group_idx, size_t *candidate_group_idx,
+     uint16_t *selected_group)
+ {
+-    uint16_t current_group;
++    size_t current_group_idx;
+     size_t group_idx = prio_num_groups;
+     size_t new_group_idx = 0;
+ 
+@@ -797,12 +797,13 @@ static void check_overlap(SSL_CONNECTION *s,
+     *prio_group_idx = 0;
+     *selected_group = 0;
+ 
+-    for (current_group = 0; current_group < candidate_num_groups; current_group++) {
+-        if (!check_in_list(s, candidate_groups[current_group], prio_groups,
++    for (current_group_idx = 0; current_group_idx < candidate_num_groups;
++        current_group_idx++) {
++        if (!check_in_list(s, candidate_groups[current_group_idx], prio_groups,
+                 prio_num_groups, 1, &new_group_idx)
+-            || !tls_group_allowed(s, candidate_groups[current_group],
++            || !tls_group_allowed(s, candidate_groups[current_group_idx],
+                 SSL_SECOP_CURVE_SUPPORTED)
+-            || !tls_valid_group(s, candidate_groups[current_group], TLS1_3_VERSION,
++            || !tls_valid_group(s, candidate_groups[current_group_idx], TLS1_3_VERSION,
+                 TLS1_3_VERSION, 0, NULL))
+             /* No overlap or group not suitable, check next group */
+             continue;
+@@ -813,7 +814,7 @@ static void check_overlap(SSL_CONNECTION *s,
+          */
+         if (new_group_idx < group_idx) {
+             group_idx = new_group_idx;
+-            *candidate_group_idx = current_group;
++            *candidate_group_idx = current_group_idx;
+             *prio_group_idx = group_idx;
+             *selected_group = prio_groups[group_idx];
+         }
+@@ -917,7 +918,7 @@ int tls_parse_ctos_key_share(SSL_CONNECTION *s, PACKET *pkt,
+     srvr_groups_remaining = srvr_num_groups;
+     for (current_tuple = 0; current_tuple < srvr_num_tuples; current_tuple++) {
+         size_t number_of_groups_in_tuple = srvrtuples[current_tuple];
+-        int prio_group_idx = 0, candidate_group_idx = 0;
++        size_t prio_group_idx = 0, candidate_group_idx = 0;
+ 
+         /*
+          * The tuple sizes must partition srvrgroups exactly. A tuple larger
