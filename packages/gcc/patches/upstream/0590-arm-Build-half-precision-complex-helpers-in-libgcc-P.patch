@@ -1,0 +1,90 @@
+From 356e88f1d779a07d5ed5d2d77c49db62e24fa422 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Torbj=C3=B6rn=20SVENSSON?= <torbjorn.svensson@foss.st.com>
+Date: Sat, 7 Nov 2026 08:59:02 +0100
+Subject: [PATCH] arm: Build half-precision complex helpers in libgcc
+ [PR124053]
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Arm currently does not build __mulhc3 and __divhc3 because the default
+libgcc floating-mode hook does not support HFmode.
+
+Add an Arm hook to enable HFmode support when the IEEE fp16 format is
+selected, and compile these helpers with -mfp16-format=ieee.
+
+	PR target/124053
+
+gcc/ChangeLog:
+
+	* config/arm/arm.cc (arm_libgcc_floating_mode_supported_p): New.
+	(TARGET_LIBGCC_FLOATING_MODE_SUPPORTED_P): Define.
+
+libgcc/ChangeLog:
+
+	* config/arm/t-softfp: Add $(softfp_cflags) to INTERNAL_CFLAGS
+	for _mulhc3 and _divhc3.
+
+Signed-off-by: Torbjörn SVENSSON <torbjorn.svensson@foss.st.com>
+(cherry picked from commit 0b526284fa1a059a18096f0905519710b93fb69b)
+---
+ gcc/config/arm/arm.cc      | 19 +++++++++++++++++++
+ libgcc/config/arm/t-softfp |  4 ++++
+ 2 files changed, 23 insertions(+)
+
+diff --git a/gcc/config/arm/arm.cc b/gcc/config/arm/arm.cc
+index 7e27cd4d6ed2..9b30ea40841c 100644
+--- a/gcc/config/arm/arm.cc
++++ b/gcc/config/arm/arm.cc
+@@ -270,6 +270,7 @@ static bool arm_allocate_stack_slots_for_args (void);
+ static bool arm_warn_func_return (tree);
+ static tree arm_promoted_type (const_tree t);
+ static bool arm_scalar_mode_supported_p (scalar_mode);
++static bool arm_libgcc_floating_mode_supported_p (scalar_float_mode);
+ static bool arm_frame_pointer_required (void);
+ static bool arm_can_eliminate (const int, const int);
+ static void arm_asm_trampoline_template (FILE *);
+@@ -726,6 +727,10 @@ static const scoped_attribute_specs *const arm_attribute_table[] =
+ #undef TARGET_SCALAR_MODE_SUPPORTED_P
+ #define TARGET_SCALAR_MODE_SUPPORTED_P arm_scalar_mode_supported_p
+ 
++#undef TARGET_LIBGCC_FLOATING_MODE_SUPPORTED_P
++#define TARGET_LIBGCC_FLOATING_MODE_SUPPORTED_P \
++  arm_libgcc_floating_mode_supported_p
++
+ #undef TARGET_COMPUTE_FRAME_LAYOUT
+ #define TARGET_COMPUTE_FRAME_LAYOUT arm_compute_frame_layout
+ 
+@@ -26028,6 +26033,20 @@ arm_scalar_mode_supported_p (scalar_mode mode)
+     return default_scalar_mode_supported_p (mode);
+ }
+ 
++/* Implement TARGET_LIBGCC_FLOATING_MODE_SUPPORTED_P.  HFmode is only
++   supported with the IEEE fp16 format, as that is the format libgcc's
++   HFmode routines are built with.  Other modes are handled by the
++   default implementation.  */
++
++static bool
++arm_libgcc_floating_mode_supported_p (scalar_float_mode mode)
++{
++  if (mode == HFmode)
++    return (arm_fp16_format == ARM_FP16_FORMAT_IEEE);
++  else
++    return default_libgcc_floating_mode_supported_p (mode);
++}
++
+ /* Set the value of FLT_EVAL_METHOD.
+    ISO/IEC TS 18661-3 defines two values that we'd like to make use of:
+ 
+diff --git a/libgcc/config/arm/t-softfp b/libgcc/config/arm/t-softfp
+index ab3bbbd2fd05..fe00b5d52ee1 100644
+--- a/libgcc/config/arm/t-softfp
++++ b/libgcc/config/arm/t-softfp
+@@ -3,3 +3,7 @@ softfp_wrap_end := '\#endif'
+ bitint_extras += floatbitinthf
+ softfp_cflags := -mfp16-format=ieee
+ LIB2ADD += $(srcdir)/config/arm/sfp-exceptions.c
++
++# __mulhc3 and __divhc3 from libgcc2.c need HFmode, which requires an
++# fp16 format to be selected.
++_mulhc3$(objext) _divhc3$(objext): INTERNAL_CFLAGS += $(softfp_cflags)
