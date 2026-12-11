@@ -1,0 +1,148 @@
+From 550cc37b0b4eab6a4153a8002d5cc04ab708bdaf Mon Sep 17 00:00:00 2001
+From: Robin Dapp <robin.dapp@oss.qualcomm.com>
+Date: Fri, 27 Nov 2026 11:58:22 +0100
+Subject: [PATCH] RISC-V: Compute shift factor for poly_int synthesis
+ [PR129054].
+
+Back when we introduced the loop to compute the division/shift factor
+for poly-int synthesis we kept it for clarity reasons.  I suggested a
+loop-free version without realizing that it doesn't have the loop's
+drawback.
+What we need to do is divide/shift VLENB until we can multiply it by an
+integer to reach FACTOR, e.g. for a factor of 3 we divide VLENB = 8 by 8
+and multiply by 3.  Which division factors to try depends on a hardcoded
+MAX_POLY_VARIANT = 64.  In the PR we have a factor of 1 and VLENB = 128
+(at _zvl1024b).  Therefore VLENB / MAX_POLY_VARIANT never reaches 1 and
+we can't compute FACTOR.
+
+For this patch, I cleaned up my old approach
+
+      div_factor = wi::ctz (factor) - wi::ctz (vlenb);
+      if (div_factor >= 0)
+	div_factor = 1;
+      else
+	div_factor = 1 << -div_factor;
+
+realizing that we can swap FACTOR and VLENB which avoids the negation of
+div_factor.  Also we can compute the shift amount directly instead of
+going exact_log2 (1 << div_factor).  MAX_POLY_VARIANT can go as well.
+
+	PR target/129054
+
+gcc/ChangeLog:
+
+	* config/riscv/riscv.cc (riscv_legitimize_poly_move): Use ctz
+	instead of loop.
+	* config/riscv/riscv.h (MAX_POLY_VARIANT): Remove
+
+gcc/testsuite/ChangeLog:
+
+	* gcc.target/riscv/rvv/autovec/pr129054.c: New test.
+
+(cherry picked from commit 4e244f93dbc479830e4293a68220f9a2ccc203ac)
+---
+ gcc/config/riscv/riscv.cc                     | 28 ++++++-------------
+ gcc/config/riscv/riscv.h                      |  4 ---
+ .../gcc.target/riscv/rvv/autovec/pr129054.c   | 28 +++++++++++++++++++
+ 3 files changed, 37 insertions(+), 23 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.target/riscv/rvv/autovec/pr129054.c
+
+diff --git a/gcc/config/riscv/riscv.cc b/gcc/config/riscv/riscv.cc
+index 018c9dc0b341..fc9b9e04fba0 100644
+--- a/gcc/config/riscv/riscv.cc
++++ b/gcc/config/riscv/riscv.cc
+@@ -3625,7 +3625,6 @@ riscv_legitimize_poly_move (machine_mode mode, rtx dest, rtx tmp, rtx src)
+   HOST_WIDE_INT offset = value.coeffs[0];
+   HOST_WIDE_INT factor = value.coeffs[1];
+   int vlenb = BYTES_PER_RISCV_VECTOR.coeffs[1];
+-  int div_factor = 0;
+   /* Calculate (const_poly_int:MODE [m, n]) using scalar instructions.
+      For any (const_poly_int:MODE [m, n]), the calculation formula is as
+      follows.
+@@ -3653,28 +3652,19 @@ riscv_legitimize_poly_move (machine_mode mode, rtx dest, rtx tmp, rtx src)
+       riscv_emit_move (dest, GEN_INT (value.to_constant ()));
+       return;
+     }
+-  else
+-    {
+-      int max_power = exact_log2 (MAX_POLY_VARIANT);
+-      for (int i = 0; i <= max_power; i++)
+-	{
+-	  int possible_div_factor = 1 << i;
+-	  if (factor % (vlenb / possible_div_factor) == 0)
+-	    {
+-	      div_factor = possible_div_factor;
+-	      break;
+-	    }
+-	}
+-      gcc_assert (div_factor != 0);
+-    }
+ 
+-  if (div_factor != 1)
+-    riscv_expand_op (LSHIFTRT, mode, tmp, tmp,
+-		     gen_int_mode (exact_log2 (div_factor), QImode));
++  /* Determine how far we need to shift VLENB until FACTOR is an
++     integer multiple of it.  As VLENB is a power of two, this works.  */
++  int shift = ctz_hwi (vlenb) - ctz_hwi (factor);
++  if (shift <= 0)
++    shift = 0;
++
++  if (shift)
++    riscv_expand_op (LSHIFTRT, mode, tmp, tmp, gen_int_mode (shift, QImode));
+ 
+   bool opt_seq
+     = riscv_expand_mult_with_const_int (mode, dest, tmp,
+-					factor / (vlenb / div_factor));
++					factor / (vlenb >> shift));
+ 
+   /* Potentially try to optimize the sequence we've generated so far.
+      Essentially when OPT_SEQ is true, we should have a simple reg->reg
+diff --git a/gcc/config/riscv/riscv.h b/gcc/config/riscv/riscv.h
+index 72d1c5f63a64..66b27d5c46c0 100644
+--- a/gcc/config/riscv/riscv.h
++++ b/gcc/config/riscv/riscv.h
+@@ -1293,10 +1293,6 @@ extern void riscv_remove_unneeded_save_restore_calls (void);
+ #define OPTIMIZE_MODE_SWITCHING(ENTITY) (TARGET_VECTOR)
+ #define NUM_MODES_FOR_MODE_SWITCHING {VXRM_MODE_NONE, riscv_vector::FRM_NONE}
+ 
+-/* The size difference between different RVV modes can be up to 64 times.
+-   e.g. RVVMF64BI vs RVVMF1BI on zvl512b, which is [1, 1] vs [64, 64].  */
+-#define MAX_POLY_VARIANT 64
+-
+ #define HAVE_POST_MODIFY_DISP TARGET_XTHEADMEMIDX
+ #define HAVE_PRE_MODIFY_DISP  TARGET_XTHEADMEMIDX
+ 
+diff --git a/gcc/testsuite/gcc.target/riscv/rvv/autovec/pr129054.c b/gcc/testsuite/gcc.target/riscv/rvv/autovec/pr129054.c
+new file mode 100644
+index 000000000000..fcb0dc254b39
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/riscv/rvv/autovec/pr129054.c
+@@ -0,0 +1,28 @@
++/* { dg-do compile } */
++/* { dg-options "-O3 -march=rv64gcv_zvl1024b -mabi=lp64d" } */
++
++unsigned long
++foo (unsigned char *start, unsigned char *end)
++{
++  unsigned char *p;
++  for (p = start; p < end; p += 16)
++    {
++      p[0] = 0xaa;
++      p[1] = 0xaa;
++      p[2] = 0xaa;
++      p[3] = 0xaa;
++      p[4] = 0xaa;
++      p[5] = 0xaa;
++      p[6] = 0xaa;
++      p[7] = 0xaa;
++      p[8] = 0xaa;
++      p[9] = 0xaa;
++      p[10] = 0xaa;
++      p[11] = 0xaa;
++      p[12] = 0xaa;
++      p[13] = 0xaa;
++      p[14] = 0xaa;
++      p[15] = 0xaa;
++    }
++  return p - start;
++}

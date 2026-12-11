@@ -1,0 +1,91 @@
+From 0553aaf4f0af83fe816658eb37cd54886cdb5d97 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Torbj=C3=B6rn=20SVENSSON?= <torbjorn.svensson@foss.st.com>
+Date: Sun, 1 Nov 2026 13:54:48 +0100
+Subject: [PATCH] testsuite: Require checking for nested crash tests [PR124872]
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The nested crash tests fail when the compiler is built without checking.
+Add a checking effective target and use it to skip these tests.
+
+	PR testsuite/124872
+
+gcc/ChangeLog:
+
+	* doc/sourcebuild.texi: Document checking.
+
+gcc/testsuite/ChangeLog:
+
+	* lib/target-supports.exp (check_effective_target_checking): New
+	effective target.
+	* gcc.dg/plugin/crash-test-nested-ice.c: Require checking.
+	* gcc.dg/plugin/crash-test-nested-write-through-null.c: Likewise.
+
+Signed-off-by: Torbjörn SVENSSON <torbjorn.svensson@foss.st.com>
+(cherry picked from commit a2bd29ccfcb372472cccb4552843a10c35e4cf20)
+---
+ gcc/doc/sourcebuild.texi                            |  3 +++
+ gcc/testsuite/gcc.dg/plugin/crash-test-nested-ice.c |  1 +
+ .../plugin/crash-test-nested-write-through-null.c   |  1 +
+ gcc/testsuite/lib/target-supports.exp               | 13 +++++++++++++
+ 4 files changed, 18 insertions(+)
+
+diff --git a/gcc/doc/sourcebuild.texi b/gcc/doc/sourcebuild.texi
+index e565adc9e9f1..28db7177e00d 100644
+--- a/gcc/doc/sourcebuild.texi
++++ b/gcc/doc/sourcebuild.texi
+@@ -3053,6 +3053,9 @@ Target supports automatic stack alignment.
+ @item branch_cost
+ Target supports @option{-branch-cost=N}.
+ 
++@item checking
++Compiler has been configured with internal checking enabled.
++
+ @item const_volatile_readonly_section
+ Target places const volatile variables in readonly sections.
+ 
+diff --git a/gcc/testsuite/gcc.dg/plugin/crash-test-nested-ice.c b/gcc/testsuite/gcc.dg/plugin/crash-test-nested-ice.c
+index db8bc2aecdb0..763ba253cda4 100644
+--- a/gcc/testsuite/gcc.dg/plugin/crash-test-nested-ice.c
++++ b/gcc/testsuite/gcc.dg/plugin/crash-test-nested-ice.c
+@@ -1,4 +1,5 @@
+ /* { dg-do compile } */
++/* { dg-require-effective-target checking } */
+ /* { dg-additional-options "-fno-report-bug" } */
+ /* { dg-additional-options "-fplugin-arg-crash_test_plugin-nested" } */
+ /* { dg-additional-options "-fdiagnostics-add-output=sarif" } */
+diff --git a/gcc/testsuite/gcc.dg/plugin/crash-test-nested-write-through-null.c b/gcc/testsuite/gcc.dg/plugin/crash-test-nested-write-through-null.c
+index bd6a21a83bfb..cf2aa0133db6 100644
+--- a/gcc/testsuite/gcc.dg/plugin/crash-test-nested-write-through-null.c
++++ b/gcc/testsuite/gcc.dg/plugin/crash-test-nested-write-through-null.c
+@@ -1,4 +1,5 @@
+ /* { dg-do compile } */
++/* { dg-require-effective-target checking } */
+ /* { dg-additional-options "-fno-report-bug" } */
+ /* { dg-additional-options "-fplugin-arg-crash_test_plugin-nested" } */
+ /* { dg-additional-options "-fdiagnostics-add-output=sarif" } */
+diff --git a/gcc/testsuite/lib/target-supports.exp b/gcc/testsuite/lib/target-supports.exp
+index c7fa5fd398de..81660ab84e4e 100644
+--- a/gcc/testsuite/lib/target-supports.exp
++++ b/gcc/testsuite/lib/target-supports.exp
+@@ -11158,6 +11158,19 @@ proc check_effective_target_cfi { } {
+     } ""]
+ }
+ 
++# Return 1 if GCC was configured with checking enabled, i.e. if
++# "-Q --help=common" shows -fchecking as enabled by default.
++
++proc check_effective_target_checking { } {
++    global tool
++
++    return [check_cached_effective_target checking {
++	set options [list "additional_flags=-Q --help=common"]
++	set output [${tool}_target_compile "" "" "none" $options]
++	regexp -line {^\s*-fchecking\s+\[enabled\]} $output
++    }]
++}
++
+ # Return 1 if the target provides the D runtime.
+ 
+ proc check_effective_target_d_runtime { } {
