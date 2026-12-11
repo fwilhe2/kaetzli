@@ -1,0 +1,112 @@
+From 9ad07dcb0e125a52019579bf8627f87251b40ced Mon Sep 17 00:00:00 2001
+From: Eric Botcazou <ebotcazou@adacore.com>
+Date: Thu, 10 Dec 2026 17:07:16 +0100
+Subject: [PATCH] Ada: Fix "reverse" incorrectly accepted with choice list in
+ array aggregate
+
+This plugs a small loophole in the support of Ada 2022's iterated component
+association feature for array aggregates: the "reverse" keyword is legal
+only for the variant with an iterator specification, and not for the variant
+with a choice list.  The hitch is that you cannot reject it during parsing
+because you need semantic information to distinguish the two variants.
+
+gcc/ada/
+	PR ada/129397
+	* sem_aggr.adb (Resolve_Iterated_Component_Association): Give an
+	error if "reverse" is present for a choice list.
+	(Resolve_Array_Aggregate): Make a copy only when it will be used.
+	* sinfo.ads (Iterated component Association): Fix pasto.
+
+gcc/testsuite/
+	* gnat.dg/aggr37.adb: New test.
+---
+ gcc/ada/sem_aggr.adb             | 26 +++++++++++++++-----------
+ gcc/ada/sinfo.ads                |  2 +-
+ gcc/testsuite/gnat.dg/aggr37.adb | 13 +++++++++++++
+ 3 files changed, 29 insertions(+), 12 deletions(-)
+ create mode 100644 gcc/testsuite/gnat.dg/aggr37.adb
+
+diff --git a/gcc/ada/sem_aggr.adb b/gcc/ada/sem_aggr.adb
+index b6d7ad14388a..21011daa59f3 100644
+--- a/gcc/ada/sem_aggr.adb
++++ b/gcc/ada/sem_aggr.adb
+@@ -2192,6 +2192,10 @@ package body Sem_Aggr is
+          if Present (Iterator_Specification (N)) then
+             Preanalyze (Iterator_Specification (N));
+ 
++         elsif Reverse_Present (N) then
++            Error_Msg_N ("REVERSE not allowed for a choice list", N);
++            return Failure;
++
+          --  Otherwise, analyze discrete choices and make the index visible
+ 
+          else
+@@ -2563,18 +2567,8 @@ package body Sem_Aggr is
+                      Choice : constant Node_Id :=
+                        First (Discrete_Choices (Assoc));
+                      Copy   : Node_Id;
+-                  begin
+-
+-                     --  A copy of Choice is made before it's analyzed,
+-                     --  to preserve prefixed calls in their original form,
+-                     --  because otherwise the analysis of Choice can transform
+-                     --  such calls to normal form, and the later analysis of
+-                     --  the iterator_specification created below may trigger
+-                     --  an error on the call (in the case where the function
+-                     --  is not directly visible).
+-
+-                     Copy := Copy_Separate_Tree (Choice);
+ 
++                  begin
+                      --  This is an association with a Defining_Identifier and
+                      --  Discrete_Choice_List, but if the latter has a single
+                      --  choice denoting an object (including a function call)
+@@ -2583,6 +2577,16 @@ package body Sem_Aggr is
+                      --  association accordingly.
+ 
+                      if No (Next (Choice)) then
++                        --  A copy of Choice is made before it's analyzed,
++                        --  to preserve prefixed calls in their original form,
++                        --  because otherwise the analysis can transform such
++                        --  calls to normal form, and the later analysis of the
++                        --  iterator_specification created below may trigger an
++                        --  error on the call (in the case where the function
++                        --  is not directly visible).
++
++                        Copy := Copy_Separate_Tree (Choice);
++
+                         Analyze (Choice);
+ 
+                         if Is_Object_Reference (Choice)
+diff --git a/gcc/ada/sinfo.ads b/gcc/ada/sinfo.ads
+index ff61c02b20bd..1359bb3f7ea4 100644
+--- a/gcc/ada/sinfo.ads
++++ b/gcc/ada/sinfo.ads
+@@ -4223,7 +4223,7 @@ package Sinfo is
+       --  At most one of (Defining_Identifier, Iterator_Specification)
+       --  is present at a time, in which case the other one is empty.
+       --  The Reverse_Present flag is present for cases where semantic analysis
+-      --  later changes the association to have an N_Iterator_Specification
++      --  later changes the association to have an Iterator_Specification
+       --  rather than a Defining_Identifier (due to the "discrete choice"
+       --  being resolved as an iterator name), and needs to set that flag on
+       --  the N_Iterator_Specification node.
+diff --git a/gcc/testsuite/gnat.dg/aggr37.adb b/gcc/testsuite/gnat.dg/aggr37.adb
+new file mode 100644
+index 000000000000..c81f9aee0e46
+--- /dev/null
++++ b/gcc/testsuite/gnat.dg/aggr37.adb
+@@ -0,0 +1,13 @@
++-- { dg-do compile }
++-- { dg-options "-gnat2022" }
++
++procedure Aggr37 is
++  
++  Values   : constant array (Positive range <>) of Integer :=
++    [for I in 4 .. 10 => I];  
++  Reversed : constant array (Positive range <>) of Integer :=
++    [for I in reverse 4 .. 10 => I]; -- { dg-error "not allowed for a choice list" }
++
++begin
++  null;
++end;
