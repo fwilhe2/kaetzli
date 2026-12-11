@@ -1,0 +1,113 @@
+From 97947edac2cc1c80423e64b113dc04967b40283f Mon Sep 17 00:00:00 2001
+From: Bob Beck <beck@obtuse.com>
+Date: Fri, 4 Dec 2026 11:46:10 -0600
+Subject: [PATCH] Enforce FIPS RSA public exponent checking
+
+Assisted-by: emacs, find, llvm-tools, and laibach
+Assisted-by: Claude
+Assisted-by: Gemini
+Assisted-by: GPT
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Reviewed-by: Andrew Dinh <andrewd@openssl.org>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Merge-date: Fri Dec 11 08:06:26 2026
+Merged-from: https://github.com/openssl/openssl/pull/34212
+(cherry picked from commit 28dc7c1c7cdbcb083d2d16b79f39f604ce66d902)
+---
+ crypto/rsa/rsa_local.h                |  1 -
+ crypto/rsa/rsa_sp800_56b_check.c      |  4 ++--
+ include/crypto/rsa.h                  |  9 +++++++++
+ providers/common/securitycheck_fips.c | 12 ++++++++++++
+ 4 files changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/crypto/rsa/rsa_local.h b/crypto/rsa/rsa_local.h
+index 924d125ff51b..d083cb6abc20 100644
+--- a/crypto/rsa/rsa_local.h
++++ b/crypto/rsa/rsa_local.h
+@@ -173,7 +173,6 @@ int ossl_rsa_get_lcm(BN_CTX *ctx, const BIGNUM *p, const BIGNUM *q,
+     BIGNUM *lcm, BIGNUM *gcd, BIGNUM *p1, BIGNUM *q1,
+     BIGNUM *p1q1);
+ 
+-int ossl_rsa_check_public_exponent(const BIGNUM *e);
+ int ossl_rsa_check_private_exponent(const RSA *rsa, int nbits, BN_CTX *ctx);
+ int ossl_rsa_check_prime_factor(BIGNUM *p, BIGNUM *e, int nbits, BN_CTX *ctx);
+ int ossl_rsa_check_prime_factor_range(const BIGNUM *p, int nbits, BN_CTX *ctx);
+diff --git a/crypto/rsa/rsa_sp800_56b_check.c b/crypto/rsa/rsa_sp800_56b_check.c
+index 603398893397..0580fb06e1db 100644
+--- a/crypto/rsa/rsa_sp800_56b_check.c
++++ b/crypto/rsa/rsa_sp800_56b_check.c
+@@ -221,7 +221,7 @@ int ossl_rsa_check_private_exponent(const RSA *rsa, int nbits, BN_CTX *ctx)
+ 
+ /*
+  * Check exponent is odd.
+- * For FIPS also check the bit length is in the range [17..256]
++ * For FIPS also check it is positive and the bit length is in the range [17..256]
+  */
+ int ossl_rsa_check_public_exponent(const BIGNUM *e)
+ {
+@@ -229,7 +229,7 @@ int ossl_rsa_check_public_exponent(const BIGNUM *e)
+     int bitlen;
+ 
+     bitlen = BN_num_bits(e);
+-    return (BN_is_odd(e) && bitlen > 16 && bitlen < 257);
++    return (!BN_is_negative(e) && BN_is_odd(e) && bitlen > 16 && bitlen < 257);
+ #else
+     /* Allow small exponents larger than 1 for legacy purposes */
+     return BN_is_odd(e) && BN_cmp(e, BN_value_one()) > 0;
+diff --git a/include/crypto/rsa.h b/include/crypto/rsa.h
+index 98423bc85fa8..7aa0c5b63be0 100644
+--- a/include/crypto/rsa.h
++++ b/include/crypto/rsa.h
+@@ -109,6 +109,15 @@ int ossl_rsa_validate_public(const RSA *key);
+ int ossl_rsa_validate_private(const RSA *key);
+ int ossl_rsa_validate_pairwise(const RSA *key);
+ 
++/**
++ * @brief Check that an RSA public exponent is in range.
++ * In the FIPS module @p e must be odd with 2^16 < e < 2^256 (FIPS 186-5
++ * section 5.4); outside it @p e must be odd and greater than 1.
++ * @param e the public exponent
++ * @returns 1 if @p e is in range, 0 otherwise
++ */
++int ossl_rsa_check_public_exponent(const BIGNUM *e);
++
+ int ossl_rsa_verify(int dtype, const unsigned char *m,
+     unsigned int m_len, unsigned char *rm,
+     size_t *prm_len, const unsigned char *sigbuf,
+diff --git a/providers/common/securitycheck_fips.c b/providers/common/securitycheck_fips.c
+index e67641702282..a722e41064a1 100644
+--- a/providers/common/securitycheck_fips.c
++++ b/providers/common/securitycheck_fips.c
+@@ -18,6 +18,7 @@
+ #include <openssl/core_names.h>
+ #include <openssl/obj_mac.h>
+ #include "prov/securitycheck.h"
++#include "crypto/rsa.h"
+ 
+ int ossl_fips_config_securitycheck_enabled(OSSL_LIB_CTX *libctx)
+ {
+@@ -37,6 +38,7 @@ int ossl_fips_ind_rsa_key_check(OSSL_FIPS_IND *ind, int id,
+     OSSL_LIB_CTX *libctx,
+     const RSA *rsa, const char *desc, int protect)
+ {
++    const BIGNUM *e = NULL;
+     int key_approved = ossl_rsa_check_key_size(rsa, protect);
+ 
+     if (!key_approved) {
+@@ -47,6 +49,16 @@ int ossl_fips_ind_rsa_key_check(OSSL_FIPS_IND *ind, int id,
+             return 0;
+         }
+     }
++
++    RSA_get0_key(rsa, NULL, &e, NULL);
++    if (e == NULL || !ossl_rsa_check_public_exponent(e)) {
++        if (!ossl_FIPS_IND_on_unapproved(ind, id, libctx, desc,
++                "Public exponent", ossl_fips_config_securitycheck_enabled)) {
++            ERR_raise_data(ERR_LIB_PROV, PROV_R_INVALID_KEY,
++                "operation: %s", desc);
++            return 0;
++        }
++    }
+     return 1;
+ }
+ 
