@@ -1,0 +1,71 @@
+From f08bd5876787c3b2d84c03df15a1898b551f2763 Mon Sep 17 00:00:00 2001
+From: John David Anglin <danglin@gcc.gnu.org>
+Date: Fri, 11 Dec 2026 12:17:53 -0500
+Subject: [PATCH] hppa: Disallow register %r1 in call delay slots
+
+Register %r1 is clobbered by call sequences on PA-RISC (e.g., during PLT
+stubs, long branch/call sequences, and sibcall setup).  If an instruction
+referencing %r1 is placed in the delay slot of a call or sibcall, %r1 can
+be corrupted before the delay slot instruction executes.
+
+Prevent instructions that mention %r1 from being scheduled into call delay
+slots via the `in_call_delay` attribute in pa.md, and ensure any remaining
+delay slot instructions referencing %r1 are emitted before the call sequence
+in pa_output_call.
+
+The issue was introduced in commit 50e2a7df756c1cd89b37ff6882e1bdb6ebe3697f.
+It removed all the %r1 clobbers from the call patterns breaking the delay
+branch scheduling.
+
+Fixes Linux kernel build for PA-RISC.
+
+Reported-by: Helge Deller <deller@gmx.de>
+Signed-off-by: John David Anglin <danglin@gcc.gnu.org>
+
+gcc/ChangeLog:
+
+	PR target/127142
+	* config/pa/pa.cc (pa_output_call): Emit delay slot instruction
+	before the call sequence if it mentions register %r1.
+	* config/pa/pa.md (in_call_delay): Disallow instructions that
+	mention register %r1.
+---
+ gcc/config/pa/pa.cc | 10 ++++++----
+ gcc/config/pa/pa.md |  3 ++-
+ 2 files changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/gcc/config/pa/pa.cc b/gcc/config/pa/pa.cc
+index 7bc9a70108c8..a36257c96794 100644
+--- a/gcc/config/pa/pa.cc
++++ b/gcc/config/pa/pa.cc
+@@ -8423,10 +8423,12 @@ pa_output_call (rtx_insn *insn, rtx call_dest, int sibcall)
+ 	    indirect_call = 1;
+ 
+ 	  if (seq_length != 0
+-	      && !sibcall
+-	      && (!TARGET_PA_20
+-		  || indirect_call
+-		  || ((TARGET_LONG_ABS_CALL || local_call) && !flag_pic)))
++	      && ((!sibcall
++		   && (!TARGET_PA_20
++		       || indirect_call
++		       || ((TARGET_LONG_ABS_CALL || local_call) && !flag_pic)))
++		  || reg_mentioned_p (gen_rtx_REG (word_mode, 1),
++						   NEXT_INSN (insn))))
+ 	    {
+ 	      /* A non-jump insn in the delay slot.  By definition we can
+ 		 emit this insn before the call (and in fact before argument
+diff --git a/gcc/config/pa/pa.md b/gcc/config/pa/pa.md
+index 54a547115e06..e43b5fdf98cc 100644
+--- a/gcc/config/pa/pa.md
++++ b/gcc/config/pa/pa.md
+@@ -196,7 +196,8 @@
+ (define_attr "in_call_delay" "false,true"
+   (if_then_else (and (eq_attr "type" "!uncond_branch,branch,cbranch,fbranch,call,sibcall,dyncall,multi,milli,sh_func_adrs,parallel_branch,trap")
+ 		     (eq_attr "length" "4")
+-		     (not (match_test "RTX_FRAME_RELATED_P (insn)")))
++		     (not (match_test "RTX_FRAME_RELATED_P (insn)"))
++		     (not (match_test "reg_mentioned_p (gen_rtx_REG (Pmode, 1), insn)")))
+ 		(const_string "true")
+ 		(const_string "false")))
+ 
