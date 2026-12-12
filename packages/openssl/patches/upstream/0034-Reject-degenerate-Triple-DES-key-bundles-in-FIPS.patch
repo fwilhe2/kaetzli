@@ -1,0 +1,75 @@
+From 8687f787bf8f5837c9e5770d0ee29c3ade8858f3 Mon Sep 17 00:00:00 2001
+From: Bob Beck <beck@obtuse.com>
+Date: Fri, 4 Dec 2026 13:07:57 -0600
+Subject: [PATCH] Reject degenerate Triple-DES key bundles in FIPS
+
+SP 800-67r2 requires Key1 != Key2 and Key2 != Key3 for both keying
+options. The FIPS provider accepted any 24-byte key, so a bundle that
+reduces to single DES was used for approved Triple-DES decryption.
+
+Check the key bundle in tdes_init(), ignoring the parity bits and in
+constant time.
+
+Assisted-by: emacs, openbsd, tsan, and nine inch nails
+Assisted-by: Claude
+Assisted-by: Gemini
+Assisted-by: GPT
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Reviewed-by: Andrew Dinh <andrewd@openssl.org>
+Merge-date: Fri Dec 11 18:13:27 2026
+Merged-from: https://github.com/openssl/openssl/pull/34218
+(cherry picked from commit da41929ba00006215589c27836f5510e1d659f83)
+---
+ .../ciphers/cipher_tdes_common.c              | 25 +++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/providers/implementations/ciphers/cipher_tdes_common.c b/providers/implementations/ciphers/cipher_tdes_common.c
+index 80c38d9d325b..fd4b8a8bee55 100644
+--- a/providers/implementations/ciphers/cipher_tdes_common.c
++++ b/providers/implementations/ciphers/cipher_tdes_common.c
+@@ -15,6 +15,7 @@
+ 
+ #include <openssl/rand.h>
+ #include <openssl/proverr.h>
++#include "internal/constant_time.h"
+ #include "prov/ciphercommon.h"
+ #include "cipher_tdes.h"
+ #include "prov/implementations.h"
+@@ -70,6 +71,24 @@ static int tdes_encrypt_check_approved(PROV_TDES_CTX *ctx, int enc)
+         return 0;
+     return 1;
+ }
++
++/*
++ * SP 800-67r2 section 3.1: Key1 != Key2 and Key2 != Key3, ignoring the DES
++ * parity bits. Constant time in the key bytes.
++ */
++static int tdes_key_bundle_valid(const unsigned char *key)
++{
++    unsigned int diff12 = 0, diff23 = 0;
++    size_t i;
++
++    for (i = 0; i < DES_KEY_SZ; i++) {
++        diff12 |= (key[i] ^ key[i + DES_KEY_SZ]) & 0xFE;
++        diff23 |= (key[i + DES_KEY_SZ] ^ key[i + 2 * DES_KEY_SZ]) & 0xFE;
++    }
++    return (~constant_time_is_zero_8(diff12)
++               & ~constant_time_is_zero_8(diff23))
++        & 1;
++}
+ #endif
+ 
+ static int tdes_init(void *vctx, const unsigned char *key, size_t keylen,
+@@ -101,6 +120,12 @@ static int tdes_init(void *vctx, const unsigned char *key, size_t keylen,
+             ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_KEY_LENGTH);
+             return 0;
+         }
++#ifdef FIPS_MODULE
++        if (!tdes_key_bundle_valid(key)) {
++            ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_KEY);
++            return 0;
++        }
++#endif
+         if (!ctx->hw->init(ctx, key, ctx->keylen))
+             return 0;
+         ctx->key_set = 1;
