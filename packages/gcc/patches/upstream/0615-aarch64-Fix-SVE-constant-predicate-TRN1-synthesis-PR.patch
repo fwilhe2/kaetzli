@@ -1,0 +1,158 @@
+From 115bc6b7182b35170ebd4da7c395e89d4850692f Mon Sep 17 00:00:00 2001
+From: Kyrylo Tkachov <ktkachov@nvidia.com>
+Date: Tue, 24 Nov 2026 02:59:58 -0800
+Subject: [PATCH] aarch64: Fix SVE constant predicate TRN1 synthesis [PR128913]
+
+aarch64_expand_sve_const_pred_trn splits a constant predicate into A and
+B and merges them with a TRN1 of size PERMUTE_SIZE.  It reuses the
+pattern count of the input constant for A and B, and fills in the
+elements that the TRN1 discards with filler values.  That is only valid
+if every pattern has a fixed value of (I & PERMUTE_SIZE), that is, if
+the pattern count is a multiple of 2 * PERMUTE_SIZE.
+
+For the VNx4BI constant {1, 0, 1, 1, 1, 1, 1, 1} at -msve-vector-bits=256
+the VNx16BI builder has 4 patterns and PERMUTE_SIZE is 8.  Encoded
+elements 8-11 were treated as discarded and given filler values, but
+the extrapolation of A to bytes 16-23 repeats that filler while the
+TRN1 reads those bytes.  GCC generated:
+
+	ptrue	p15.s, vl8
+	ptrue	p7.d, vl4
+	trn1	p7.d, p7.d, p15.d
+
+which loses lane 5.
+
+Encode A and B with at least 2 * PERMUTE_SIZE patterns.  The constant
+for this case is then no longer synthesised with a TRN1 and is loaded
+from the constant pool:
+
+	adrp	x2, .LANCHOR0
+	add	x2, x2, :lo12:.LANCHOR0
+	ldr	p7, [x2]
+
+Bootstrapped and tested on aarch64-none-linux-gnu.
+
+gcc/ChangeLog:
+
+	PR target/128913
+	* config/aarch64/aarch64.cc (aarch64_expand_sve_const_pred_trn):
+	Encode A and B with at least 2 * PERMUTE_SIZE patterns.
+
+gcc/testsuite/ChangeLog:
+
+	PR target/128913
+	* gcc.target/aarch64/sve/pr128913.c: New test.
+	* gcc.target/aarch64/sve/pr128913_2.c: Likewise.
+
+Signed-off-by: Kyrylo Tkachov <ktkachov@nvidia.com>
+(cherry picked from commit f4c71f7ce94f96ade39dca65b39178943243cdb4)
+---
+ gcc/config/aarch64/aarch64.cc                 | 21 ++++++----
+ .../gcc.target/aarch64/sve/pr128913.c         | 38 +++++++++++++++++++
+ .../gcc.target/aarch64/sve/pr128913_2.c       |  9 +++++
+ 3 files changed, 61 insertions(+), 7 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.target/aarch64/sve/pr128913.c
+ create mode 100644 gcc/testsuite/gcc.target/aarch64/sve/pr128913_2.c
+
+diff --git a/gcc/config/aarch64/aarch64.cc b/gcc/config/aarch64/aarch64.cc
+index 249000864c31..7eeaf9e1f7f9 100644
+--- a/gcc/config/aarch64/aarch64.cc
++++ b/gcc/config/aarch64/aarch64.cc
+@@ -6497,12 +6497,20 @@ aarch64_expand_sve_const_pred_trn (rtx target, rtx_vector_builder &builder,
+      A: { 0, 1, 2, 3, _, _, _, _, 8, 9, 10, 11, _, _, _, _ }
+      B: { 4, 5, 6, 7, _, _, _, _, 12, 13, 14, 15, _, _, _, _ }
+ 
+-     where _ indicates elements that will be discarded by the permute.
+-
+-     First calculate the ELT_SIZEs for A and B.  */
++     where _ indicates elements that will be discarded by the permute.  */
++  gcc_checking_assert (pow2p_hwi (builder.npatterns ())
++		       && pow2p_hwi (permute_size));
++  /* Each pattern of A and B must have a fixed value of (I & PERMUTE_SIZE),
++     so encode them with at least 2 * PERMUTE_SIZE patterns.  Both counts
++     are powers of 2, so the result is a multiple of BUILDER's pattern
++     count.  */
++  unsigned int npatterns = MAX (builder.npatterns (), 2 * permute_size);
++  unsigned int nelts = npatterns * builder.nelts_per_pattern ();
++
++  /* First calculate the ELT_SIZEs for A and B.  */
+   unsigned int a_elt_size = GET_MODE_SIZE (DImode);
+   unsigned int b_elt_size = GET_MODE_SIZE (DImode);
+-  for (unsigned int i = 0; i < builder.encoded_nelts (); i += elt_size)
++  for (unsigned int i = 0; i < nelts; i += elt_size)
+     if (INTVAL (builder.elt (i)) != 0)
+       {
+ 	if (i & permute_size)
+@@ -6514,11 +6522,10 @@ aarch64_expand_sve_const_pred_trn (rtx target, rtx_vector_builder &builder,
+   b_elt_size &= -b_elt_size;
+ 
+   /* Now construct the vectors themselves.  */
+-  rtx_vector_builder a_builder (VNx16BImode, builder.npatterns (),
++  rtx_vector_builder a_builder (VNx16BImode, npatterns,
+ 				builder.nelts_per_pattern ());
+-  rtx_vector_builder b_builder (VNx16BImode, builder.npatterns (),
++  rtx_vector_builder b_builder (VNx16BImode, npatterns,
+ 				builder.nelts_per_pattern ());
+-  unsigned int nelts = builder.encoded_nelts ();
+   for (unsigned int i = 0; i < nelts; ++i)
+     if (i & (elt_size - 1))
+       {
+diff --git a/gcc/testsuite/gcc.target/aarch64/sve/pr128913.c b/gcc/testsuite/gcc.target/aarch64/sve/pr128913.c
+new file mode 100644
+index 000000000000..59695da3e76d
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/aarch64/sve/pr128913.c
+@@ -0,0 +1,38 @@
++/* { dg-do run { target aarch64_sve256_hw } } */
++/* { dg-options "-O3 -msve-vector-bits=256" } */
++
++#define N 8
++
++#define TEST(MASK)						\
++  __attribute__((noipa)) void					\
++  f_##MASK (int *restrict dst, int *restrict src)		\
++  {								\
++    for (int i = 0; i < N; i++)					\
++      if ((MASK >> i) & 1)					\
++	dst[i] = src[i];					\
++  }								\
++  static void							\
++  check_##MASK (void)						\
++  {								\
++    int src[N], dst[N];						\
++    for (int i = 0; i < N; i++)					\
++      {								\
++	src[i] = i + 1;						\
++	dst[i] = -1;						\
++      }								\
++    f_##MASK (dst, src);					\
++    for (int i = 0; i < N; i++)					\
++      if (dst[i] != (((MASK >> i) & 1) ? src[i] : -1))		\
++	__builtin_abort ();					\
++  }
++
++TEST (2)
++TEST (253)
++
++int
++main (void)
++{
++  check_2 ();
++  check_253 ();
++  return 0;
++}
+diff --git a/gcc/testsuite/gcc.target/aarch64/sve/pr128913_2.c b/gcc/testsuite/gcc.target/aarch64/sve/pr128913_2.c
+new file mode 100644
+index 000000000000..e8282a7bb157
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/aarch64/sve/pr128913_2.c
+@@ -0,0 +1,9 @@
++/* { dg-do compile } */
++/* { dg-options "-O3 -msve-vector-bits=256" } */
++
++/* Check that the constant predicates are not built with a TRN1 of
++   doubleword elements and that f_253 loads its predicate from memory.  */
++#include "pr128913.c"
++
++/* { dg-final { scan-assembler-not {\ttrn1\tp[0-9]+\.d,} } } */
++/* { dg-final { scan-assembler {\tldr\tp[0-9]+, \[} } } */
