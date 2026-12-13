@@ -1,0 +1,117 @@
+From 6dbd6be5f3040201659ec2f8e61a09d73e2bb550 Mon Sep 17 00:00:00 2001
+From: Andrew Dinh <andrewd@openssl.org>
+Date: Wed, 9 Dec 2026 00:42:23 +0800
+Subject: [PATCH] Use KECCAK-KMAC only inside the FIPS provider.
+
+Move the KECCAK_KMAC_128/256 entries to an internal digest table
+since they are only used by KMAC.
+
+Backport the KECCAK-KMAC changes from
+1c2fc7c3e04cc1334fa7a88454e5614e3b13dd6d.
+
+Assisted-by: Codex:gpt-6
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Reviewed-by: Simo Sorce <simo@redhat.com>
+Merge-date: Sat Dec 12 21:07:51 2026
+Merged-from: https://github.com/openssl/openssl/pull/34310
+---
+ doc/man7/OSSL_PROVIDER-FIPS.pod |  4 ++-
+ providers/fips/fipsprov.c       | 57 ++++++++++++++++++++-------------
+ 2 files changed, 37 insertions(+), 24 deletions(-)
+
+diff --git a/doc/man7/OSSL_PROVIDER-FIPS.pod b/doc/man7/OSSL_PROVIDER-FIPS.pod
+index eb762fb72b8b..5741a65c801b 100644
+--- a/doc/man7/OSSL_PROVIDER-FIPS.pod
++++ b/doc/man7/OSSL_PROVIDER-FIPS.pod
+@@ -70,9 +70,11 @@ The OpenSSL FIPS provider supports these operations and algorithms:
+ 
+ =item SHA3, see L<EVP_MD-SHA3(7)>
+ 
++=item SHAKE, see L<EVP_MD-SHAKE(7)>
++
+ =item KECCAK-KMAC, see L<EVP_MD-KECCAK-KMAC(7)>
+ 
+-=item SHAKE, see L<EVP_MD-SHAKE(7)>
++KECCAK-KMAC is only used internally as a sub algorithm of KMAC.
+ 
+ =back
+ 
+diff --git a/providers/fips/fipsprov.c b/providers/fips/fipsprov.c
+index 3c749018bcfc..1ed2bce75362 100644
+--- a/providers/fips/fipsprov.c
++++ b/providers/fips/fipsprov.c
+@@ -268,27 +268,32 @@ static int fips_self_test(void *provctx)
+  * NIST uses, or that are used for ASN.1 OBJECT IDENTIFIERs, or names
+  * we have used historically.
+  */
++#define FIPS_DIGESTS_COMMON()                                                        \
++    { PROV_NAMES_SHA1, FIPS_DEFAULT_PROPERTIES, ossl_sha1_functions },               \
++        { PROV_NAMES_SHA2_224, FIPS_DEFAULT_PROPERTIES, ossl_sha224_functions },     \
++        { PROV_NAMES_SHA2_256, FIPS_DEFAULT_PROPERTIES, ossl_sha256_functions },     \
++        { PROV_NAMES_SHA2_384, FIPS_DEFAULT_PROPERTIES, ossl_sha384_functions },     \
++        { PROV_NAMES_SHA2_512, FIPS_DEFAULT_PROPERTIES, ossl_sha512_functions },     \
++        { PROV_NAMES_SHA2_512_224, FIPS_DEFAULT_PROPERTIES,                          \
++            ossl_sha512_224_functions },                                             \
++        { PROV_NAMES_SHA2_512_256, FIPS_DEFAULT_PROPERTIES,                          \
++            ossl_sha512_256_functions },                                             \
++        { PROV_NAMES_SHA3_224, FIPS_DEFAULT_PROPERTIES, ossl_sha3_224_functions },   \
++        { PROV_NAMES_SHA3_256, FIPS_DEFAULT_PROPERTIES, ossl_sha3_256_functions },   \
++        { PROV_NAMES_SHA3_384, FIPS_DEFAULT_PROPERTIES, ossl_sha3_384_functions },   \
++        { PROV_NAMES_SHA3_512, FIPS_DEFAULT_PROPERTIES, ossl_sha3_512_functions },   \
++        { PROV_NAMES_SHAKE_128, FIPS_DEFAULT_PROPERTIES, ossl_shake_128_functions }, \
++    {                                                                                \
++        PROV_NAMES_SHAKE_256, FIPS_DEFAULT_PROPERTIES, ossl_shake_256_functions      \
++    }
++
+ static const OSSL_ALGORITHM fips_digests[] = {
+-    /* Our primary name:NiST name[:our older names] */
+-    { PROV_NAMES_SHA1, FIPS_DEFAULT_PROPERTIES, ossl_sha1_functions },
+-    { PROV_NAMES_SHA2_224, FIPS_DEFAULT_PROPERTIES, ossl_sha224_functions },
+-    { PROV_NAMES_SHA2_256, FIPS_DEFAULT_PROPERTIES, ossl_sha256_functions },
+-    { PROV_NAMES_SHA2_384, FIPS_DEFAULT_PROPERTIES, ossl_sha384_functions },
+-    { PROV_NAMES_SHA2_512, FIPS_DEFAULT_PROPERTIES, ossl_sha512_functions },
+-    { PROV_NAMES_SHA2_512_224, FIPS_DEFAULT_PROPERTIES,
+-        ossl_sha512_224_functions },
+-    { PROV_NAMES_SHA2_512_256, FIPS_DEFAULT_PROPERTIES,
+-        ossl_sha512_256_functions },
+-
+-    /* We agree with NIST here, so one name only */
+-    { PROV_NAMES_SHA3_224, FIPS_DEFAULT_PROPERTIES, ossl_sha3_224_functions },
+-    { PROV_NAMES_SHA3_256, FIPS_DEFAULT_PROPERTIES, ossl_sha3_256_functions },
+-    { PROV_NAMES_SHA3_384, FIPS_DEFAULT_PROPERTIES, ossl_sha3_384_functions },
+-    { PROV_NAMES_SHA3_512, FIPS_DEFAULT_PROPERTIES, ossl_sha3_512_functions },
+-
+-    { PROV_NAMES_SHAKE_128, FIPS_DEFAULT_PROPERTIES, ossl_shake_128_functions },
+-    { PROV_NAMES_SHAKE_256, FIPS_DEFAULT_PROPERTIES, ossl_shake_256_functions },
++    FIPS_DIGESTS_COMMON(),
++    { NULL, NULL, NULL }
++};
+ 
++static const OSSL_ALGORITHM fips_digests_internal[] = {
++    FIPS_DIGESTS_COMMON(),
+     /*
+      * KECCAK-KMAC-128 and KECCAK-KMAC-256 as hashes are mostly useful for
+      * KMAC128 and KMAC256.
+@@ -682,12 +687,18 @@ static const OSSL_ALGORITHM *fips_query(void *provctx, int operation_id,
+ static const OSSL_ALGORITHM *fips_query_internal(void *provctx, int operation_id,
+     int *no_cache)
+ {
+-    if (operation_id == OSSL_OP_MAC) {
+-        *no_cache = 0;
+-        if (!ossl_prov_is_running())
+-            return NULL;
++    *no_cache = 0;
++
++    if (!ossl_prov_is_running())
++        return NULL;
++
++    switch (operation_id) {
++    case OSSL_OP_DIGEST:
++        return fips_digests_internal;
++    case OSSL_OP_MAC:
+         return fips_macs_internal;
+     }
++
+     return fips_query(provctx, operation_id, no_cache);
+ }
+ 

@@ -1,0 +1,191 @@
+From 7b2ec2d9b7a0e1b0b6121ce483fb279e69515d51 Mon Sep 17 00:00:00 2001
+From: Alexandre Laroche <larochealexandre@hotmail.com>
+Date: Thu, 12 Nov 2026 16:15:09 -0500
+Subject: [PATCH] QUIC: treat -1 from RAND_bytes_ex()/RAND_priv_bytes_ex() as
+ failure
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+RAND_bytes_ex() and RAND_priv_bytes_ex() return -1 when a RAND_METHOD
+installed with RAND_set_rand_method() has no bytes() function
+or returns -1, and for oversized requests.  Four QUIC call sites tested
+the result with !, so -1 was taken as success and the output buffer
+was used without being filled:
+ - port_init(): the address validation token key
+ - encrypt_validation_token(): the token IV
+ - generate_new_token(): the RSCID of NEW_TOKEN tokens
+ - ossl_quic_lcidm_new(): the LCID table hash key
+
+Compare with <= 0, as the other RAND callers in libssl do, and add
+a test where the RAND method fails the token key request.
+
+Fixes: 3e3942b42fe4 "Add random hash key value to lcidm struct"
+Fixes: c266322bd1e2 "Don't reserve an unused cid for NEW_TOKENS"
+Fixes: f851d8dfccf6 "Encrypt the address validation token"
+Assisted-by: Claude Code:claude-opus-5-5
+Reviewed-by: Jakub Zelenka <jakub.zelenka@openssl.foundation>
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Merge-date: Sat Dec 12 12:22:13 2026
+Merged-from: https://github.com/openssl/openssl/pull/33708
+(cherry picked from commit 170c90a991587f28dbe518709c9bd57876647099)
+---
+ ssl/quic/quic_lcidm.c |  5 +--
+ ssl/quic/quic_port.c  |  6 ++--
+ test/quicapitest.c    | 81 +++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 87 insertions(+), 5 deletions(-)
+
+diff --git a/ssl/quic/quic_lcidm.c b/ssl/quic/quic_lcidm.c
+index 89ee95055dc1..25a549977a10 100644
+--- a/ssl/quic/quic_lcidm.c
++++ b/ssl/quic/quic_lcidm.c
+@@ -119,8 +119,9 @@ QUIC_LCIDM *ossl_quic_lcidm_new(OSSL_LIB_CTX *libctx, size_t lcid_len)
+         goto err;
+ 
+     /* generate a random key for the hash tables hash function */
+-    if (!RAND_bytes_ex(libctx, (unsigned char *)&lcidm->hash_key,
+-            sizeof(uint64_t) * 2, 0))
++    if (RAND_bytes_ex(libctx, (unsigned char *)&lcidm->hash_key,
++            sizeof(uint64_t) * 2, 0)
++        <= 0)
+         goto err;
+ 
+     if ((lcidm->lcids = lh_QUIC_LCID_new(lcid_hash, lcid_comp)) == NULL)
+diff --git a/ssl/quic/quic_port.c b/ssl/quic/quic_port.c
+index a36b242e5001..72dcc2c42f7f 100644
+--- a/ssl/quic/quic_port.c
++++ b/ssl/quic/quic_port.c
+@@ -181,7 +181,7 @@ static int port_init(QUIC_PORT *port)
+         || !EVP_EncryptInit_ex(port->token_ctx, cipher, NULL, NULL, NULL)
+         || (key_len = EVP_CIPHER_CTX_get_key_length(port->token_ctx)) <= 0
+         || (token_key = OPENSSL_malloc(key_len)) == NULL
+-        || !RAND_bytes_ex(port->engine->libctx, token_key, key_len, 0)
++        || RAND_bytes_ex(port->engine->libctx, token_key, key_len, 0) <= 0
+         || !EVP_EncryptInit_ex(port->token_ctx, NULL, NULL, token_key, NULL))
+         goto err;
+ 
+@@ -971,7 +971,7 @@ static int encrypt_validation_token(const QUIC_PORT *port,
+     data = ciphertext + iv_len;
+     tag = data + pt_len;
+ 
+-    if (!RAND_bytes_ex(port->engine->libctx, ciphertext, iv_len, 0)
++    if (RAND_bytes_ex(port->engine->libctx, ciphertext, iv_len, 0) <= 0
+         || !EVP_EncryptInit_ex(port->token_ctx, NULL, NULL, NULL, iv)
+         || !EVP_EncryptUpdate(port->token_ctx, data, &len, plaintext, pt_len)
+         || !EVP_EncryptFinal_ex(port->token_ctx, data + pt_len, &len)
+@@ -1466,7 +1466,7 @@ static void generate_new_token(QUIC_CHANNEL *ch, BIO_ADDR *peer)
+      * data, as we won't use it anyway
+      */
+     rscid.id_len = 8;
+-    if (!RAND_bytes_ex(ch->port->engine->libctx, rscid.id, 8, 0)) {
++    if (RAND_bytes_ex(ch->port->engine->libctx, rscid.id, 8, 0) <= 0) {
+         OPENSSL_free(ct_buf);
+         return;
+     }
+diff --git a/test/quicapitest.c b/test/quicapitest.c
+index d6dbfa3c5aa9..a3b96d3029d7 100644
+--- a/test/quicapitest.c
++++ b/test/quicapitest.c
+@@ -7,6 +7,9 @@
+  * https://www.openssl.org/source/license.html
+  */
+ 
++/* We need RAND_set_rand_method() to make RAND_bytes() fail */
++#define OPENSSL_SUPPRESS_DEPRECATED
++
+ #include <stdio.h>
+ #include <string.h>
+ #include <fcntl.h>
+@@ -2624,6 +2627,81 @@ static int qc_init(SSL *qconn, BIO_ADDR *dst_addr)
+     return 1;
+ }
+ 
++#if !defined(OPENSSL_NO_DEPRECATED_3_0)
++/** @brief Set until rand_fail_bytes() has failed the 32-byte key request */
++static int rand_fail_key_once;
++
++/**
++ * @brief RAND_METHOD bytes() callback that fails the token key request once.
++ * RAND_bytes() returns -1 when a RAND_METHOD fails it.
++ * @param buf buffer to fill with random bytes
++ * @param num number of bytes requested
++ * @returns -1 for the first 32-byte request while rand_fail_key_once is set,
++ * otherwise the result of EVP_RAND_generate() on the test's library context
++ */
++static int rand_fail_bytes(unsigned char *buf, int num)
++{
++    if (num == 32 && rand_fail_key_once) {
++        rand_fail_key_once = 0;
++        return -1;
++    }
++    /* The test's library context, not the global one (null provider) */
++    return EVP_RAND_generate(RAND_get0_public(libctx), buf, num, 0, 0, NULL, 0);
++}
++
++static int rand_fail_status(void)
++{
++    return 1;
++}
++
++/**
++ * @brief Check that a listener fails when its token key cannot be generated.
++ * A listener must not come up when the random key encrypting its address
++ * validation tokens could not be generated: RAND_priv_bytes_ex() failing
++ * with -1 left the key as uninitialised memory, so anyone able to guess it
++ * could forge tokens.
++ * @returns 1 if the test passed, 0 otherwise
++ */
++static int test_listener_token_key_rand_failure(void)
++{
++    RAND_METHOD meth = { NULL, rand_fail_bytes, NULL, NULL, rand_fail_bytes,
++        rand_fail_status };
++    const RAND_METHOD *saved = RAND_get_rand_method();
++    SSL_CTX *sctx = NULL;
++    SSL *qlistener = NULL;
++    BIO *lbio = NULL, *pbio = NULL;
++    int testresult = 0, listened = 0;
++
++    if (!TEST_ptr(saved)
++        || !TEST_ptr(sctx = create_server_ctx())
++        || !TEST_true(BIO_new_bio_dgram_pair(&lbio, 0, &pbio, 0))
++        || !TEST_true(RAND_set_rand_method(&meth)))
++        goto err;
++
++    rand_fail_key_once = 1;
++    qlistener = SSL_new_listener(sctx, 0);
++    if (qlistener != NULL) {
++        SSL_set_bio(qlistener, lbio, lbio);
++        lbio = NULL;
++        listened = SSL_listen(qlistener);
++    }
++    /* The key request failed, and so did the listener */
++    if (!TEST_false(rand_fail_key_once)
++        || !TEST_false(listened))
++        goto err;
++
++    testresult = 1;
++err:
++    RAND_set_rand_method(saved);
++    ERR_clear_error();
++    SSL_free(qlistener);
++    BIO_free(lbio);
++    BIO_free(pbio);
++    SSL_CTX_free(sctx);
++    return testresult;
++}
++#endif /* !defined(OPENSSL_NO_DEPRECATED_3_0) */
++
+ static int test_ssl_new_from_listener(void)
+ {
+     SSL_CTX *lctx = NULL, *sctx = NULL;
+@@ -4373,6 +4451,9 @@ int setup_tests(void)
+     ADD_TEST(test_early_ticks);
+     ADD_TEST(test_ssl_new_from_listener);
+     ADD_TEST(test_ssl_new_from_listener_user_ssl);
++#if !defined(OPENSSL_NO_DEPRECATED_3_0)
++    ADD_TEST(test_listener_token_key_rand_failure);
++#endif /* !defined(OPENSSL_NO_DEPRECATED_3_0) */
+ #ifndef OPENSSL_NO_SSL_TRACE
+     ADD_TEST(test_new_token);
+ #endif
