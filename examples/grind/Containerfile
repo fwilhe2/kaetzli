@@ -1,0 +1,30 @@
+# syntax=docker/dockerfile:1.7
+#
+# grind on kaetzli: a finished binary from another image, and nothing to compile.
+#
+# grind (https://github.com/fwilhe2/grind) reads, writes and calculates OpenDocument files.
+# Its binary needs only glibc and libgcc_s, both of which kaetzli ships, and is built against
+# Debian bookworm's glibc (2.36), older than kaetzli's. examples/nginx is the template for
+# software that has to be compiled or brings libraries of its own.
+
+ARG KAETZLI=ghcr.io/fwilhe2/kaetzli/kaetzli:latest
+ARG GRIND=ghcr.io/fwilhe2/grind:latest
+# Pin both by digest in real use: KAETZLI=…/kaetzli:<commit>@sha256:…, GRIND=…:<version>@sha256:…
+
+FROM ${GRIND} AS grind
+
+FROM ${KAETZLI}
+
+COPY --from=grind /grind /usr/bin/grind
+
+# Fail here rather than at `podman run`: start grind on kaetzli's loader and libraries, with
+# every symbol resolved at load, and have it write a document and a PDF.
+RUN set -e; export LD_BIND_NOW=1; dir=$(mktemp -d); \
+    grind --version; \
+    grind text new "$dir/check.fodt"; \
+    grind text export-pdf "$dir/check.fodt" "$dir/check.pdf"; \
+    test -s "$dir/check.pdf"; \
+    rm -r "$dir"
+
+WORKDIR /work
+ENTRYPOINT ["/usr/bin/grind"]

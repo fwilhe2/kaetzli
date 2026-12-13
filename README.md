@@ -86,7 +86,8 @@ The VM keeps its `/var` data when stopped. Exit the shell and stop it with
 downloaded images before installing them. See [Machines](#machines) to manage more VMs.
 
 The published OCI image can also run under Podman or Docker. It has no package manager;
-see [`examples/nginx`](examples/nginx/README.md) for an image built on top of kaetzli.
+see [`examples/nginx`](examples/nginx/README.md) for software compiled for an image built on
+top of kaetzli, and [`examples/grind`](examples/grind/README.md) for a finished binary.
 
 ## Host requirements
 
