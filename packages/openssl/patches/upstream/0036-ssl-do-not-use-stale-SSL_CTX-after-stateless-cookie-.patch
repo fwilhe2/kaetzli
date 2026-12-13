@@ -1,0 +1,161 @@
+From 40e7fd9d61594a24aa546d4b25033aabbcff3d58 Mon Sep 17 00:00:00 2001
+From: Sato Yusaku <moonandstar118@gmail.com>
+Date: Wed, 2 Dec 2026 22:28:52 +0900
+Subject: [PATCH] ssl: do not use stale SSL_CTX after stateless cookie
+ callbacks
+
+tls_construct_stoc_cookie() caches the connection SSL_CTX on entry,
+invokes the application stateless cookie generation callback,
+and afterwards reads sctx->libctx / sctx->propq from the cached context
+to create the HMAC key that protects the generated cookie.  A callback
+that replaces the context with SSL_set_SSL_CTX() can leave the cached
+pointer stale, the same pattern commit 8e317e44e103 "ssl: fix use after
+free of cached SSL_CTX after callbacks" fixed for the SNI, PSK,
+and ClientHello callbacks.
+
+Re-fetch the current context after the generation callback returns,
+mirroring that fix.  Add a regression test to sslapitest where
+the cookie generation callback switches the connection to a new context
+while the connection holds the only reference to the original one.
+
+Fixes: 38b051a1fedc "SSL object refactoring using SSL_CONNECTION object"
+References: 8e317e44e103 "ssl: fix use after free of cached SSL_CTX after callbacks"
+Assisted-by: Muse:muse-spark-1.3
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+Reviewed-by: Jakub Zelenka <jakub.zelenka@openssl.foundation>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Merge-date: Sat Dec 12 11:44:02 2026
+Merged-from: https://github.com/openssl/openssl/pull/34148
+(cherry picked from commit aed986f07b583c58870d1a1218cafaf9ebd7962a)
+---
+ ssl/statem/extensions_srvr.c |  6 +++
+ test/sslapitest.c            | 92 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 98 insertions(+)
+
+diff --git a/ssl/statem/extensions_srvr.c b/ssl/statem/extensions_srvr.c
+index 31497651a61c..903f1cdc98f1 100644
+--- a/ssl/statem/extensions_srvr.c
++++ b/ssl/statem/extensions_srvr.c
+@@ -2156,6 +2156,12 @@ EXT_RETURN tls_construct_stoc_cookie(SSL_CONNECTION *s, WPACKET *pkt,
+         return EXT_RETURN_FAIL;
+     }
+ 
++    /*
++     * The callback may have called SSL_set_SSL_CTX(), which can free the
++     * context we started with. Use the current one from here on.
++     */
++    sctx = SSL_CONNECTION_GET_CTX(s);
++
+     if (!WPACKET_allocate_bytes(pkt, appcookielen, &appcookie2)
+         || !ossl_assert(appcookie1 == appcookie2)
+         || !WPACKET_close(pkt)
+diff --git a/test/sslapitest.c b/test/sslapitest.c
+index b44df5a080a1..691498836324 100644
+--- a/test/sslapitest.c
++++ b/test/sslapitest.c
+@@ -6364,6 +6364,97 @@ end:
+     SSL_CTX_free(cctx);
+     return testresult;
+ }
++
++static SSL_CTX *cookie_switch_target = NULL;
++
++static int generate_stateless_cookie_switch_callback(SSL *ssl,
++    unsigned char *cookie, size_t *cookie_len)
++{
++    /*
++     * Switch the connection to a different context, as an application
++     * performing per-connection context selection might. If the connection
++     * held the last reference to the original context, this frees it.
++     */
++    if (cookie_switch_target != NULL
++        && SSL_set_SSL_CTX(ssl, cookie_switch_target) == NULL)
++        return 0;
++
++    return generate_stateless_cookie_callback(ssl, cookie, cookie_len);
++}
++
++/*
++ * The stateless cookie generation callback switches the connection's
++ * SSL_CTX (and frees the original context, whose last reference is held
++ * by the connection). tls_construct_stoc_cookie() must not use the
++ * original context after the callback returns.
++ */
++static int test_stateless_cookie_ctx_switch(void)
++{
++    SSL_CTX *sctx = NULL, *oldsctx = NULL, *newsctx = NULL, *cctx = NULL;
++    SSL *serverssl = NULL, *clientssl = NULL;
++    int testresult = 0;
++
++    if (!TEST_true(create_ssl_ctx_pair(libctx, TLS_server_method(),
++            TLS_client_method(), TLS1_VERSION, 0,
++            &sctx, &cctx, cert, privkey))
++        || !TEST_true(create_ssl_ctx_pair(libctx, TLS_server_method(), NULL,
++            TLS1_VERSION, 0, &oldsctx, NULL, cert, privkey))
++        || !TEST_true(create_ssl_ctx_pair(libctx, TLS_server_method(), NULL,
++            TLS1_VERSION, 0, &newsctx, NULL, cert, privkey)))
++        goto end;
++
++    /* The arrival of CCS messages can confuse the test */
++    SSL_CTX_clear_options(cctx, SSL_OP_ENABLE_MIDDLEBOX_COMPAT);
++
++    SSL_CTX_set_stateless_cookie_generate_cb(oldsctx,
++        generate_stateless_cookie_switch_callback);
++    SSL_CTX_set_stateless_cookie_verify_cb(sctx,
++        verify_stateless_cookie_callback);
++    SSL_CTX_set_stateless_cookie_verify_cb(oldsctx,
++        verify_stateless_cookie_callback);
++    SSL_CTX_set_stateless_cookie_verify_cb(newsctx,
++        verify_stateless_cookie_callback);
++
++    cookie_switch_target = newsctx;
++
++    if (!TEST_true(create_ssl_objects(sctx, cctx, &serverssl, &clientssl,
++            NULL, NULL))
++        || !TEST_ptr(SSL_set_SSL_CTX(serverssl, oldsctx)))
++        goto end;
++
++    /* Leave the connection holding the only reference to oldsctx */
++    SSL_CTX_free(oldsctx);
++    oldsctx = NULL;
++
++    if (/* Send the first ClientHello */
++        !TEST_false(create_ssl_connection(serverssl, clientssl,
++            SSL_ERROR_WANT_READ))
++        /* Cookie generation switches (and frees) the starting context */
++        || !TEST_int_eq(SSL_stateless(serverssl), 0)
++        /* Send the second ClientHello */
++        || !TEST_false(create_ssl_connection(serverssl, clientssl,
++            SSL_ERROR_WANT_READ))
++        /* This should succeed because a cookie is now present */
++        || !TEST_int_eq(SSL_stateless(serverssl), 1)
++        /* Complete the connection */
++        || !TEST_true(create_ssl_connection(serverssl, clientssl,
++            SSL_ERROR_NONE)))
++        goto end;
++
++    shutdown_ssl_connection(serverssl, clientssl);
++    serverssl = clientssl = NULL;
++    testresult = 1;
++
++end:
++    cookie_switch_target = NULL;
++    SSL_free(serverssl);
++    SSL_free(clientssl);
++    SSL_CTX_free(sctx);
++    SSL_CTX_free(oldsctx);
++    SSL_CTX_free(newsctx);
++    SSL_CTX_free(cctx);
++    return testresult;
++}
+ #endif /* OSSL_NO_USABLE_TLS1_3 */
+ 
+ /*
+@@ -15592,6 +15683,7 @@ int setup_tests(void)
+     ADD_ALL_TESTS(test_custom_exts, 6);
+     ADD_TEST(test_stateless);
+     ADD_TEST(test_pha_key_update);
++    ADD_TEST(test_stateless_cookie_ctx_switch);
+ #else
+     ADD_ALL_TESTS(test_custom_exts, 3);
+ #endif

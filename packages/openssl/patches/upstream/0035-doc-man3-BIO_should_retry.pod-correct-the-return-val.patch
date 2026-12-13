@@ -1,0 +1,73 @@
+From 81f9b1018e62e6699c0b7db50a8847431f0ff694 Mon Sep 17 00:00:00 2001
+From: Christian Sagstetter <christian.sagstetter@gmail.com>
+Date: Sun, 6 Dec 2026 19:52:50 +0000
+Subject: [PATCH] doc/man3/BIO_should_retry.pod: correct the return values of
+ the BIO retry macros
+
+The BIO_should_* macros return the corresponding BIO flag bit when
+it is set.  For example, a write to a full BIO pair yields 2
+from BIO_should_write() and 8 from BIO_should_retry().  An application
+that compares either result to 1 can give up on a retryable write.
+
+Document the zero/nonzero return convention and show how to test
+for a retry.  Correct the BIO pointer type in the BIO_should_io_special()
+synopsis.
+
+Resolves: https://github.com/openssl/openssl/issues/14641
+Fixes: 1f13ad311367 "Add missing 'RETURN VALUES' sections in doc"
+Assisted-by: Codex:gpt-6.2-astra
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Sat Dec 12 10:23:59 2026
+Merged-from: https://github.com/openssl/openssl/pull/34250
+(cherry picked from commit 5a2f10a9d639870e57599056e5e2ae3c8a2f19fa)
+---
+ doc/man3/BIO_should_retry.pod | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/doc/man3/BIO_should_retry.pod b/doc/man3/BIO_should_retry.pod
+index 25d3f2e23072..dfaaff4c0c94 100644
+--- a/doc/man3/BIO_should_retry.pod
++++ b/doc/man3/BIO_should_retry.pod
+@@ -13,7 +13,7 @@ functions
+ 
+  int BIO_should_read(BIO *b);
+  int BIO_should_write(BIO *b);
+- int BIO_should_io_special(iBIO *b);
++ int BIO_should_io_special(BIO *b);
+  int BIO_retry_type(BIO *b);
+  int BIO_should_retry(BIO *b);
+ 
+@@ -116,8 +116,12 @@ the entire structure can be read or written.
+ =head1 RETURN VALUES
+ 
+ BIO_should_read(), BIO_should_write(), BIO_should_io_special(), and
+-BIO_should_retry() return either 1 or 0 based on the actual conditions
+-of the B<BIO>.
++BIO_should_retry() return B<BIO_FLAGS_READ>, B<BIO_FLAGS_WRITE>,
++B<BIO_FLAGS_IO_SPECIAL>, and B<BIO_FLAGS_SHOULD_RETRY>, respectively,
++if the corresponding condition holds, or 0 otherwise.
++These flags are described in L<BIO_set_flags(3)>.
++Test the return value as a boolean, for example C<if (BIO_should_retry(b))>.
++Comparing it to 1 can miss a retry condition.
+ 
+ BIO_retry_type() returns a flag combination presenting the cause of a retry
+ condition or false if there is no retry condition.
+@@ -128,7 +132,7 @@ BIO_get_retry_reason() returns the reason for a special condition.
+ 
+ =head1 SEE ALSO
+ 
+-L<bio(7)>
++L<BIO_set_flags(3)>, L<bio(7)>
+ 
+ =head1 HISTORY
+ 
+@@ -137,7 +141,7 @@ OpenSSL 1.1.0.
+ 
+ =head1 COPYRIGHT
+ 
+-Copyright 2000-2018 The OpenSSL Project Authors. All Rights Reserved.
++Copyright 2000-2026 The OpenSSL Project Authors. All Rights Reserved.
+ 
+ Licensed under the Apache License 2.0 (the "License").  You may not use
+ this file except in compliance with the License.  You can obtain a copy

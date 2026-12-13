@@ -1,0 +1,127 @@
+From d36a450d5dd54191435211cb067d710d327386c9 Mon Sep 17 00:00:00 2001
+From: Neil Horman <nhorman@openssl.org>
+Date: Wed, 25 Nov 2026 16:12:00 -0500
+Subject: [PATCH] Fix fips version test boundary
+
+PR #33318 introduced some extra checks for fips version constraint
+parsing, which work well.  However, one of the tests checked that a less
+than operation worked in the following way:
+
+fips_version_test -config <config> '< 3.0.0'
+
+This test legitimatey encounters an error because the tests are applied
+on the master/4.1/4.0 and 3.5 branches, where the fips provider version
+is greater than 3.0.0.  The test still passes, because its constructed
+to evaluate !run(...) in the perl test file, but the console still
+outputs messages like the following:
+
+nhorman@hmsbeagle:~/git/openssl$ make TESTS=test_fipsinstall test
+...
+All tests successful.
+Files=1, Tests=1,  0 wallclock secs ( 0.01 usr  0.00 sys +  0.12 cusr  0.01 csys =  0.14 CPU)
+Result: PASS
+03-test_fipsinstall.t .. 1/?
+        # ERROR: (int) 'fips_provider_version_match(libctx, version) == 1' failed @ test/fips_version_test.c:41
+        # [0] compared to [1]
+        # OPENSSL_TEST_RAND_SEED=1795641321
+        not ok 1 - iteration 1
+    # OPENSSL_TEST_RAND_SEED=1795641321
+    not ok 1 - test_fips_version
+03-test_fipsinstall.t .. ok     ------------------------------------------------
+All tests successful.
+Files=1, Tests=235,  6 wallclock secs ( 0.06 usr  0.00 sys +  5.22 cusr  0.56 csys =  5.84 CPU)
+Result: PASS
+
+Which has been reported by a few users.
+
+Fix it by changing the sense of the test to be a success return and bump
+the constraint version up to 5.0.0 to make the test true.
+
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Andrew Dinh <andrewd@openssl.org>
+Merge-date: Fri Dec 11 12:24:33 2026
+Merged-from: https://github.com/openssl/openssl/pull/34009
+(cherry picked from commit b8dfcaa1f89e1e68d244717fc72b6add3a80f37a)
+---
+ test/fips_version_test.c           | 11 +++++++++--
+ test/recipes/03-test_fipsinstall.t | 10 +++++++---
+ 2 files changed, 16 insertions(+), 5 deletions(-)
+
+diff --git a/test/fips_version_test.c b/test/fips_version_test.c
+index e732b3ad8a1e..4f5a84675409 100644
+--- a/test/fips_version_test.c
++++ b/test/fips_version_test.c
+@@ -13,11 +13,13 @@
+ 
+ static OSSL_LIB_CTX *libctx = NULL;
+ static OSSL_PROVIDER *libprov = NULL;
++static int expect_errors = 0;
+ 
+ typedef enum OPTION_choice {
+     OPT_ERR = -1,
+     OPT_EOF = 0,
+     OPT_CONFIG_FILE,
++    OPT_EXPECT_ERR,
+     OPT_TEST_ENUM
+ } OPTION_CHOICE;
+ 
+@@ -27,6 +29,8 @@ const OPTIONS *test_get_options(void)
+         OPT_TEST_OPTIONS_DEFAULT_USAGE,
+         { "config", OPT_CONFIG_FILE, '<',
+             "The configuration file to use for the libctx" },
++        { "expecterr", OPT_EXPECT_ERR, '-',
++            "Silence errors in test" },
+         { NULL }
+     };
+     return test_options;
+@@ -35,10 +39,10 @@ const OPTIONS *test_get_options(void)
+ static int test_fips_version(int n)
+ {
+     const char *version = test_get_argument(n);
+-
++    int expect_rc = expect_errors ? 0 : 1;
+     if (!TEST_ptr(version))
+         return 0;
+-    return TEST_int_eq(fips_provider_version_match(libctx, version), 1);
++    return TEST_int_eq(fips_provider_version_match(libctx, version), expect_rc);
+ }
+ 
+ int setup_tests(void)
+@@ -54,6 +58,9 @@ int setup_tests(void)
+             break;
+         case OPT_TEST_CASES:
+             break;
++        case OPT_EXPECT_ERR:
++            expect_errors = 1;
++            break;
+         default:
+         case OPT_ERR:
+             return 0;
+diff --git a/test/recipes/03-test_fipsinstall.t b/test/recipes/03-test_fipsinstall.t
+index 3b4da3855c12..6712b0f7dffd 100644
+--- a/test/recipes/03-test_fipsinstall.t
++++ b/test/recipes/03-test_fipsinstall.t
+@@ -63,7 +63,7 @@ my @commandline =
+         ( 'x942kdf_key_check',              'x942kdf-key-check' )
+     );
+ 
+-plan tests => 43 + (scalar @pedantic_okay) + (scalar @pedantic_fail)
++plan tests => 45 + (scalar @pedantic_okay) + (scalar @pedantic_fail)
+               + 4 * (scalar @commandline);
+ 
+ my $infile = bldtop_file('providers', platform->dso('fips'));
+@@ -167,8 +167,12 @@ ok(run(app(['openssl', 'fipsinstall', '-in', 'fips.cnf', '-module', $infile,
+ # A spaced FIPSversion gate must mean the same as the no-space form
+ ok(run(test(["fips_version_test", "-config", $provconf, ">= 3.0.0"])),
+    "spaced '>= 3.0.0' gate matches like '>=3.0.0'");
+-ok(!run(test(["fips_version_test", "-config", $provconf, "< 3.0.0"])),
+-   "spaced '< 3.0.0' gate rejects like '<3.0.0'");
++ok(run(test(["fips_version_test", "-config", $provconf, "< 6.0.0"])),
++   "spaced '< 6.0.0' gate matches like '<6.0.0'");
++ok(run(test(["fips_version_test", "-config", $provconf, "-expecterr", "> 12.0.0"])),
++   "spaced '> 12.0.0' gate fails as expected");
++ok(run(test(["fips_version_test", "-config", $provconf, "-expecterr", "< 2.0.0"])),
++   "spaced '< 2.0.0' gate fails as expected");
+ 
+ # Test that default options for fipsinstall output the 'install-status' for
+ # FIPS 140-2 providers.
