@@ -1,0 +1,99 @@
+From 17df18211223e4263ad99c8102d3ef07a84513c9 Mon Sep 17 00:00:00 2001
+From: Keith Packard <keithp@keithp.com>
+Date: Sun, 6 Dec 2026 17:47:22 -0800
+Subject: [PATCH] AVR: target/129514 - Check for live reg before re-using in
+ avr_optimize_2ifelse
+
+This optimization may re-use a register from the insn2 which is live
+along the insn1 path. Check for that case by looking for the conditions
+under which it would get used inappropriately and then seeing if it
+happens to be live in insn1.
+
+Add a call to df_analyze in avr_pass_ifelse::execute to make sure the
+lifetime analysis is set up beforehand.
+
+	PR target/129514
+gcc/ChangeLog:
+
+	* config/avr/avr-passes.cc (avr_optimize_2ifelse): Check liveness
+	of a register that would be re-used and bail if it isn't available.
+	(avr_pass_ifelse::execute): Call df_analyze() in preparation for
+	the liveness test.
+
+gcc/testsuite/ChangeLog:
+
+	* gcc.target/avr/torture/ifelse-scratch-live.c: New test.
+
+Signed-off-by: Keith Packard <keithp@keithp.com>
+(cherry picked from commit f0f686135e0302195063a781f3cbad379e3dd10e)
+---
+ gcc/config/avr/avr-passes.cc                  | 15 +++++++++++
+ .../avr/torture/ifelse-scratch-live.c         | 26 +++++++++++++++++++
+ 2 files changed, 41 insertions(+)
+ create mode 100644 gcc/testsuite/gcc.target/avr/torture/ifelse-scratch-live.c
+
+diff --git a/gcc/config/avr/avr-passes.cc b/gcc/config/avr/avr-passes.cc
+index 240563028a34..5f545e08a0bc 100644
+--- a/gcc/config/avr/avr-passes.cc
++++ b/gcc/config/avr/avr-passes.cc
+@@ -3746,6 +3746,19 @@ avr_optimize_2ifelse (rtx_jump_insn *insn1,
+   if (follow_label1)
+     code1 = reverse_condition (code1);
+ 
++  // The fused comparison goes before insn1; if it borrows insn2's scratch,
++  // that reg must be dead on insn1's other edge too.
++  if (n_operands == 5
++      && GET_CODE (xop1[4]) == SCRATCH
++      && REG_P (xop2[4])
++      && REGNO_REG_SET_P (df_get_live_out (BLOCK_FOR_INSN (insn1)),
++			  REGNO (xop2[4])))
++    {
++      avr_dump (";; Scratch %r in jump_insn %d is live after jump_insn %d.\n",
++		xop2[4], INSN_UID (insn2), INSN_UID (insn1));
++      return nullptr;
++    }
++
+   //////////////////////////////////////////////////////
+   // Found a replacement.
+ 
+@@ -3854,6 +3867,8 @@ avr_pass_ifelse::execute (function *)
+ {
+   rtx_insn *next_insn;
+ 
++  df_analyze ();
++
+   for (rtx_insn *insn = get_insns (); insn; insn = next_insn)
+     {
+       next_insn = next_nonnote_nondebug_insn (insn);
+diff --git a/gcc/testsuite/gcc.target/avr/torture/ifelse-scratch-live.c b/gcc/testsuite/gcc.target/avr/torture/ifelse-scratch-live.c
+new file mode 100644
+index 000000000000..e4deb137255c
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/avr/torture/ifelse-scratch-live.c
+@@ -0,0 +1,26 @@
++/* { dg-do run } */
++
++/* avr-ifelse fused "e >= 0" and "e == -1" into one compare with -1
++   placed before the first branch.  The compare took the scratch of
++   the second cbranch, which is only free on the fallthrough path of
++   the first one; on the "e >= 0" path it still held w.  */
++
++typedef __INT32_TYPE__ int32_t;
++
++__attribute__((noipa))
++int32_t f (int32_t e, int32_t w)
++{
++  if (e < 0)
++    return e < -1 ? 0 : 7;
++  return w + e;
++}
++
++int main (void)
++{
++  if (f (0, 0x12345678) != 0x12345678
++      || f (-1, 0x12345678) != 7
++      || f (-2, 0x12345678) != 0
++      || f (3, 0x12345678) != 0x1234567b)
++    __builtin_abort ();
++  return 0;
++}

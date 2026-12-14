@@ -1,0 +1,97 @@
+From 1b7768cc4aec0e3ff230bd68f673d49793e36488 Mon Sep 17 00:00:00 2001
+From: Keith Packard <keithp@keithp.com>
+Date: Sun, 6 Dec 2026 17:47:20 -0800
+Subject: [PATCH] AVR: target/129512- Fix destination register order for LPM
+ read into REG_Z
+
+When an LPM read of 4 bytes overlaps the Z register, a temporary is used
+to hold the next-to-last byte destined for Z while we finish using the
+address. That's all fine, but it means those two registers are written
+out of order in the template, but the templated named them in order.
+
+The result is that the last two bytes of the value end up transposed.
+
+Fix that by swapping the destination register components %D0 and %C0.
+
+	PR target/129512
+gcc/ChangeLog:
+
+	* config/avr/avr.cc (avr_out_lpm): Unswap ZH/ZL writes when the
+	4-byte destination overlaps Z
+
+gcc/testsuite/ChangeLog:
+
+	* gcc.target/avr/torture/lpm-zreg-4.c: New test.
+
+Signed-off-by: Keith Packard <keithp@keithp.com>
+(cherry picked from commit d689efc9ba10b24920645eed381fb4bf7dce124a)
+---
+ gcc/config/avr/avr.cc                         |  5 ++-
+ .../gcc.target/avr/torture/lpm-zreg-4.c       | 41 +++++++++++++++++++
+ 2 files changed, 44 insertions(+), 2 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.target/avr/torture/lpm-zreg-4.c
+
+diff --git a/gcc/config/avr/avr.cc b/gcc/config/avr/avr.cc
+index 958cfae6ab98..76f01dc21374 100644
+--- a/gcc/config/avr/avr.cc
++++ b/gcc/config/avr/avr.cc
+@@ -3826,9 +3826,10 @@ avr_out_lpm (rtx_insn *insn, rtx *op, int *plen)
+ 		       "%4lpm %B0,%a2+", xop, plen, 2);
+ 
+ 	  if (REGNO (dest) == REG_Z - 2)
++	    // Save byte 2 in %5 before we smash Z.
+ 	    avr_asm_len ("%4lpm %5,%a2+" CR_TAB
+-			 "%4lpm %C0,%a2" CR_TAB
+-			 "mov %D0,%5", xop, plen, 3);
++			 "%4lpm %D0,%a2" CR_TAB
++			 "mov %C0,%5", xop, plen, 3);
+ 	  else
+ 	    {
+ 	      avr_asm_len ("%4lpm %C0,%a2+" CR_TAB
+diff --git a/gcc/testsuite/gcc.target/avr/torture/lpm-zreg-4.c b/gcc/testsuite/gcc.target/avr/torture/lpm-zreg-4.c
+new file mode 100644
+index 000000000000..5e4eb0821570
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/avr/torture/lpm-zreg-4.c
+@@ -0,0 +1,41 @@
++/* { dg-do run { target { ! avr_tiny } } } */
++/* { dg-additional-options "-std=gnu99" } */
++
++/* A 4-byte __flash load into r28..r31 got bytes 2 and 3 swapped.
++   The loop keeps enough values live across calls that the load of
++   c[0] lands in the call-saved registers that overlap Z.  */
++
++typedef __INT32_TYPE__ int32_t;
++
++const __flash int32_t tab[2][10] =
++{
++  { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
++  { 0x11223344, 0x01020304, 0x05060708, 0x090a0b0c, 0x0d0e0f10,
++    0x11121314, 0x15161718, 0x191a1b1c, 0x1d1e1f20, 0x21222324 }
++};
++
++__attribute__((noipa))
++int32_t g (int32_t a, int32_t b)
++{
++  return a ^ b;
++}
++
++__attribute__((noipa))
++int32_t f (int32_t x, int32_t *e, int i)
++{
++  const __flash int32_t *c = tab[i];
++  int32_t q = c[9];
++  for (int k = 8; k >= 1; k--)
++    q = g (c[k], g (x, q));
++  *e = c[0];
++  return q;
++}
++
++int main (void)
++{
++  int32_t e;
++  f (0x55aa55aa, &e, 1);
++  if (e != 0x11223344)
++    __builtin_abort ();
++  return 0;
++}
