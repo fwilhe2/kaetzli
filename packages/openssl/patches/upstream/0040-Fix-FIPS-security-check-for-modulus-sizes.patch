@@ -1,0 +1,35 @@
+From 0cf306700c5e8fa3e3ab775d0d5a8aa0d5051ef1 Mon Sep 17 00:00:00 2001
+From: Neil Horman <nhorman@openssl.org>
+Date: Sun, 13 Dec 2026 15:09:07 -0500
+Subject: [PATCH] Fix FIPS security check for modulus sizes
+
+I recently comitted https://github.com/openssl/openssl/pull/34217
+Which fixed a FIPS modulus check.  Unfortunately, while it works in
+master, and the cherry-pick to 3.5 applied cleanly, the change uses a
+macro that only exists in the master branch, breaking the build.
+
+Replace the SECUIRTY_CHECKS macro with the function that is used for the
+identical behavior in 3.5
+
+Reviewed-by: Bob Beck <beck@openssl.org>
+Reviewed-by: Milan Broz <gmazyland@gmail.com>
+Reviewed-by: Dmitry Belyavskiy <beldmit@gmail.com>
+Merge-date: Sun Dec 13 22:55:58 2026
+Merged-from: https://github.com/openssl/openssl/pull/34407
+---
+ providers/implementations/signature/rsa_sig.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/providers/implementations/signature/rsa_sig.c b/providers/implementations/signature/rsa_sig.c
+index 431c28bcaa58..53dc5df2c42e 100644
+--- a/providers/implementations/signature/rsa_sig.c
++++ b/providers/implementations/signature/rsa_sig.c
+@@ -918,7 +918,7 @@ static int rsa_verify_key_size_allowed(PROV_RSA_CTX *ctx, const char *desc)
+         return 1;
+     if (!OSSL_FIPS_IND_ON_UNAPPROVED(ctx, OSSL_FIPS_IND_SETTABLE0,
+             ctx->libctx, desc, "Key size",
+-            FIPS_CONFIG_SECURITY_CHECKS)) {
++            ossl_fips_config_securitycheck_enabled)) {
+         ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_KEY_LENGTH);
+         return 0;
+     }
