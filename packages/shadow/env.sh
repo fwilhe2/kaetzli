@@ -3,12 +3,12 @@
 # privileged step rootless containers need — an unprivileged process may only map its
 # own ID — and every rootless engine calls these two to take it. Nothing else of shadow
 # ships; accounts here are /etc/passwd and systemd-sysusers.
-VERSION="4.20.4"
+VERSION="4.20.5"
 PACKAGE="shadow-${VERSION}"
 TARBALL="$PACKAGE.tar.xz"
 URL="https://github.com/shadow-maint/shadow/releases/download/${VERSION}/${TARBALL}"
 SIG_URL="${URL}.asc"
-SHA256="639d03cd7821b4086deba50485a1b8041acbb0d1d3c33c20ebd4708e0eeb9bc7"
+SHA256="31bd734264278d49e6098282274a20f6bc2fe7224ccecd722a4d21cc45dc980b"
 LICENSE="BSD-3-Clause"
 # Two NVD products for one upstream: most advisories are shadow_project's, the newest
 # shadow-maint's. Not debian:shadow, which is Debian's packaging.
