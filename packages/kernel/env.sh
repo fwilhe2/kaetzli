@@ -1,8 +1,8 @@
-VERSION="7.3.8"
+VERSION="7.3.9"
 PACKAGE="linux-${VERSION}"
 TARBALL="$PACKAGE.tar.xz"
 URL="https://cdn.kernel.org/pub/linux/kernel/v${VERSION%%.*}.x/${TARBALL}"
-SHA256="92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec"
+SHA256="0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae"
 LICENSE="GPL-2.0-only WITH Linux-syscall-note"
 CPE="cpe:2.3:o:linux:linux_kernel:${VERSION}:*:*:*:*:*:*:*"
 # Debian's linux source package pulls in a whole distro kernel toolchain (and its
