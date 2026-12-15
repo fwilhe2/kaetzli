@@ -1,0 +1,38 @@
+From b8512b705971f83dc48bd6dac6776e174edd1e58 Mon Sep 17 00:00:00 2001
+From: Eran Markus <eran132@gmail.com>
+Date: Tue, 16 Jun 2026 01:45:28 +0300
+Subject: [PATCH] doc: Clarify EVP_CipherInit enc parameter handling of other
+ values
+
+The EVP_CipherInit_ex2()/EVP_CipherInit_ex() documentation states
+that the enc parameter should be 1, 0 or -1, but does not describe
+what happens for other values.  The implementation (evp_enc.c) treats
+any nonzero value other than -1 as 1 (encryption).  Document this,
+so the behaviour is not surprising,  while discouraging reliance
+on undocumented values.
+
+Resolves: https://github.com/openssl/openssl/issues/31357
+CLA: trivial
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Matt Caswell <matt@openssl.foundation>
+Merge-date: Mon Dec 14 12:24:34 2026
+Merged-from: https://github.com/openssl/openssl/pull/31535
+(cherry picked from commit dd2ebdc1075174d14841be5cd19c5aa01eb1612e)
+---
+ doc/man3/EVP_EncryptInit.pod | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/doc/man3/EVP_EncryptInit.pod b/doc/man3/EVP_EncryptInit.pod
+index e928661ad3ca..16aa2acbe703 100644
+--- a/doc/man3/EVP_EncryptInit.pod
++++ b/doc/man3/EVP_EncryptInit.pod
+@@ -449,6 +449,9 @@ These functions can be used for decryption or encryption. The operation
+ performed depends on the value of the I<enc> parameter. It should be set to 1
+ for encryption, 0 for decryption and -1 to leave the value unchanged
+ (the actual value of 'enc' being supplied in a previous call).
++For compatibility, any other nonzero value of I<enc> is currently treated as 1
++(encryption), but relying on this is discouraged: only 1, 0 and -1 should be
++used, as other values are undocumented and may be rejected in a future release.
+ 
+ =item EVP_CipherInit_SKEY()
+ 

@@ -1,0 +1,36 @@
+From d3fa2fc2aa168c4c8fff901b4a4ec71c536db122 Mon Sep 17 00:00:00 2001
+From: Viktor Dukhovni <viktor@openssl.org>
+Date: Fri, 25 Sep 2026 15:04:21 +1000
+Subject: [PATCH] providers: tdes: drop duplicate FIPS indicator gettable param
+
+CIPHER_DEFAULT_GETTABLE_CTX_PARAMS_START() now adds the FIPS
+indicator param for every cipher that uses it, but Triple-DES
+already listed its own copy, so the table ends up with two entries
+for the same key.
+
+Assisted-by: Claude:claude-sonnet-5
+Reviewed-by: Milan Broz <gmazyland@gmail.com>
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Merge-date: Mon Dec 14 07:37:41 2026
+Merged-from: https://github.com/openssl/openssl/pull/32981
+---
+ providers/implementations/ciphers/cipher_tdes_common.c | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/providers/implementations/ciphers/cipher_tdes_common.c b/providers/implementations/ciphers/cipher_tdes_common.c
+index fd4b8a8bee55..6d4ff9a28aad 100644
+--- a/providers/implementations/ciphers/cipher_tdes_common.c
++++ b/providers/implementations/ciphers/cipher_tdes_common.c
+@@ -155,10 +155,9 @@ int ossl_tdes_dinit(void *vctx, const unsigned char *key, size_t keylen,
+ 
+ CIPHER_DEFAULT_GETTABLE_CTX_PARAMS_START(ossl_tdes)
+ OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_RANDOM_KEY, NULL, 0),
+-    OSSL_FIPS_IND_GETTABLE_CTX_PARAM()
+-        CIPHER_DEFAULT_GETTABLE_CTX_PARAMS_END(ossl_tdes)
++    CIPHER_DEFAULT_GETTABLE_CTX_PARAMS_END(ossl_tdes)
+ 
+-            static int tdes_generatekey(PROV_CIPHER_CTX *ctx, void *ptr)
++        static int tdes_generatekey(PROV_CIPHER_CTX *ctx, void *ptr)
+ {
+     DES_cblock *deskey = ptr;
+     size_t kl = ctx->keylen;
