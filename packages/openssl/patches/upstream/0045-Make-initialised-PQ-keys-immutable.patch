@@ -1,0 +1,228 @@
+From 6ca15c7a58a499db010c45760a870b80652325be Mon Sep 17 00:00:00 2001
+From: Viktor Dukhovni <viktor@openssl.org>
+Date: Thu, 5 Nov 2026 20:00:34 +1100
+Subject: [PATCH] Make initialised PQ keys immutable
+
+This applies to SLH-DSA, matching existing behaviour in pure ML-KEM, ML-KEM
+hybrids and ML-DSA.
+
+Tests added.
+(cherry picked from commit dcbd1f1cf072876d7288e77ead9a433c2b8c3c6b)
+Reviewed-by: Shane Lontis <shane.lontis@oracle.com>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 15 06:51:44 2026
+Merged-from: https://github.com/openssl/openssl/pull/33559
+---
+ .../implementations/keymgmt/slh_dsa_kmgmt.c   |  9 +++
+ test/ml_kem_evp_extra_test.c                  | 48 +++++++++++
+ test/slh_dsa_test.c                           | 79 +++++++++++++++++++
+ 3 files changed, 136 insertions(+)
+
+diff --git a/providers/implementations/keymgmt/slh_dsa_kmgmt.c b/providers/implementations/keymgmt/slh_dsa_kmgmt.c
+index f35be0049879..9df3032a94bd 100644
+--- a/providers/implementations/keymgmt/slh_dsa_kmgmt.c
++++ b/providers/implementations/keymgmt/slh_dsa_kmgmt.c
+@@ -9,6 +9,7 @@
+ 
+ #include <openssl/core_dispatch.h>
+ #include <openssl/core_names.h>
++#include <openssl/err.h>
+ #include <openssl/param_build.h>
+ #include <openssl/self_test.h>
+ #include <openssl/proverr.h>
+@@ -116,6 +117,14 @@ static int slh_dsa_import(void *keydata, int selection, const OSSL_PARAM params[
+     if (!ossl_prov_is_running() || key == NULL)
+         return 0;
+ 
++    /* Once a key has a public component, it is no longer changed */
++    if (ossl_slh_dsa_key_has(key, OSSL_KEYMGMT_SELECT_PUBLIC_KEY)) {
++        ERR_raise_data(ERR_LIB_PROV,
++            PROV_R_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE,
++            "keys cannot be mutated");
++        return 0;
++    }
++
+     if ((selection & SLH_DSA_POSSIBLE_SELECTIONS) == 0)
+         return 0;
+ 
+diff --git a/test/ml_kem_evp_extra_test.c b/test/ml_kem_evp_extra_test.c
+index e3d7a4334f33..8dafc0f63ba8 100644
+--- a/test/ml_kem_evp_extra_test.c
++++ b/test/ml_kem_evp_extra_test.c
+@@ -18,6 +18,7 @@
+ #include <openssl/core_names.h>
+ #include <openssl/params.h>
+ #include <openssl/param_build.h>
++#include <openssl/proverr.h>
+ #include <openssl/rand.h>
+ #include <crypto/ml_kem.h>
+ #include "crypto/evp.h"
+@@ -471,6 +472,52 @@ err:
+     EVP_PKEY_CTX_free(genctx);
+     return ret;
+ }
++
++/*
++ * The public key of an MLX key can be set only until the key has one.
++ * Afterwards it is refused.
++ */
++static int test_mlx_kem_set_params_immutable(int idx)
++{
++    const char *alg = mlx_kem_algs[idx];
++    EVP_PKEY *keypair = NULL;
++    EVP_KEYMGMT *keymgmt = NULL;
++    void *keydata = NULL;
++    unsigned char *pub = NULL;
++    size_t publen = 0;
++    OSSL_PARAM pub_params[2];
++    int ret = 0;
++
++    /* A source of public key bytes of the right size */
++    if (!TEST_ptr(keypair = EVP_PKEY_Q_keygen(testctx, NULL, alg))
++        || !TEST_size_t_gt(publen = EVP_PKEY_get1_encoded_public_key(keypair,
++                               &pub),
++            0))
++        goto err;
++
++    pub_params[0] = OSSL_PARAM_construct_octet_string(
++        OSSL_PKEY_PARAM_ENCODED_PUBLIC_KEY, pub, publen);
++    pub_params[1] = OSSL_PARAM_construct_end();
++
++    /* An empty key accepts the public key, once */
++    if (!TEST_ptr(keymgmt = EVP_KEYMGMT_fetch(testctx, alg, NULL))
++        || !TEST_ptr(keydata = evp_keymgmt_newdata(keymgmt))
++        || !TEST_true(evp_keymgmt_set_params(keymgmt, keydata, pub_params))
++        || !TEST_false(evp_keymgmt_set_params(keymgmt, keydata, pub_params))
++        || !TEST_int_eq(ERR_GET_REASON(ERR_peek_last_error()),
++            PROV_R_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE))
++        goto err;
++
++    ret = 1;
++err:
++    ERR_clear_error();
++    if (keymgmt != NULL)
++        evp_keymgmt_freedata(keymgmt, keydata);
++    EVP_KEYMGMT_free(keymgmt);
++    OPENSSL_free(pub);
++    EVP_PKEY_free(keypair);
++    return ret;
++}
+ #endif /* OPENSSL_NO_EC */
+ 
+ int setup_tests(void)
+@@ -502,6 +549,7 @@ int setup_tests(void)
+     ADD_TEST(test_ml_kem);
+ #ifndef OPENSSL_NO_EC
+     ADD_ALL_TESTS(test_mlx_kem_dup_partial_selection, OSSL_NELEM(mlx_kem_algs));
++    ADD_ALL_TESTS(test_mlx_kem_set_params_immutable, OSSL_NELEM(mlx_kem_algs));
+ #endif
+     return 1;
+ }
+diff --git a/test/slh_dsa_test.c b/test/slh_dsa_test.c
+index 7c55a830e1e9..ce7f6faf9b95 100644
+--- a/test/slh_dsa_test.c
++++ b/test/slh_dsa_test.c
+@@ -8,10 +8,13 @@
+  */
+ 
+ #include <openssl/core_names.h>
++#include <openssl/err.h>
+ #include <openssl/evp.h>
+ #include <openssl/param_build.h>
+ #include <openssl/rand.h>
+ #include <openssl/pem.h>
++#include <openssl/proverr.h>
++#include "crypto/evp.h"
+ #include "crypto/slh_dsa.h"
+ #include "internal/nelem.h"
+ #include "testutil.h"
+@@ -116,6 +119,73 @@ end:
+     return ret == 1;
+ }
+ 
++/* An import into a key that already has a public component must fail */
++static int slh_dsa_import_must_fail(EVP_KEYMGMT *keymgmt, void *keydata,
++    int selection, const OSSL_PARAM params[])
++{
++    int ret = TEST_false(evp_keymgmt_import(keymgmt, keydata, selection, params))
++        && TEST_int_eq(ERR_GET_REASON(ERR_peek_last_error()),
++            PROV_R_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE);
++
++    ERR_clear_error();
++    return ret;
++}
++
++/*
++ * Keys are immutable once they have a public component, whether that came
++ * from a public key or from a key pair import.
++ */
++static int slh_dsa_key_immutable_test(void)
++{
++    int ret = 0;
++    EVP_KEYMGMT *keymgmt = NULL;
++    void *keydata = NULL;
++    const SLH_DSA_SIG_TEST_DATA *td = &slh_dsa_sig_testdata[0];
++    OSSL_PARAM pub_params[2], keypair_params[3];
++
++    pub_params[0] = OSSL_PARAM_construct_octet_string(
++        OSSL_PKEY_PARAM_PUB_KEY, (void *)td->pub, td->pub_len);
++    pub_params[1] = OSSL_PARAM_construct_end();
++
++    keypair_params[0] = OSSL_PARAM_construct_octet_string(
++        OSSL_PKEY_PARAM_PRIV_KEY, (void *)td->priv, td->priv_len);
++    keypair_params[1] = OSSL_PARAM_construct_octet_string(
++        OSSL_PKEY_PARAM_PUB_KEY, (void *)td->pub, td->pub_len);
++    keypair_params[2] = OSSL_PARAM_construct_end();
++
++    if (!TEST_ptr(keymgmt = EVP_KEYMGMT_fetch(lib_ctx, td->alg, NULL)))
++        goto end;
++
++    /* Public key only, then a second public key or a key pair */
++    if (!TEST_ptr(keydata = evp_keymgmt_newdata(keymgmt))
++        || !TEST_true(evp_keymgmt_import(keymgmt, keydata,
++            OSSL_KEYMGMT_SELECT_PUBLIC_KEY, pub_params))
++        || !slh_dsa_import_must_fail(keymgmt, keydata,
++            OSSL_KEYMGMT_SELECT_PUBLIC_KEY, pub_params)
++        || !slh_dsa_import_must_fail(keymgmt, keydata,
++            OSSL_KEYMGMT_SELECT_KEYPAIR, keypair_params))
++        goto end;
++    evp_keymgmt_freedata(keymgmt, keydata);
++    keydata = NULL;
++
++    /* Key pair, then a second key pair or a public key */
++    if (!TEST_ptr(keydata = evp_keymgmt_newdata(keymgmt))
++        || !TEST_true(evp_keymgmt_import(keymgmt, keydata,
++            OSSL_KEYMGMT_SELECT_KEYPAIR, keypair_params))
++        || !slh_dsa_import_must_fail(keymgmt, keydata,
++            OSSL_KEYMGMT_SELECT_KEYPAIR, keypair_params)
++        || !slh_dsa_import_must_fail(keymgmt, keydata,
++            OSSL_KEYMGMT_SELECT_PUBLIC_KEY, pub_params))
++        goto end;
++
++    ret = 1;
++end:
++    if (keymgmt != NULL)
++        evp_keymgmt_freedata(keymgmt, keydata);
++    EVP_KEYMGMT_free(keymgmt);
++    return ret;
++}
++
+ static int slh_dsa_key_eq_test(void)
+ {
+     int ret = 0;
+@@ -665,6 +735,15 @@ int setup_tests(void)
+     ADD_TEST(slh_dsa_key_validate_test);
+     ADD_TEST(slh_dsa_key_validate_failure_test);
+     ADD_TEST(slh_dsa_key_eq_test);
++    /*
++     * Older FIPS providers do not enforce the immutability checks, so only
++     * run this test where the provider (if any) has them: 3.5.11 and later
++     * 3.5 releases, 4.0.5 and later 4.0 releases, or 4.1.2 and later.
++     */
++    if (fips_provider_version_match(lib_ctx, ">=3.5.11 <3.6.0")
++        || fips_provider_version_match(lib_ctx, ">=4.0.5 <4.1.0")
++        || fips_provider_version_ge(lib_ctx, 4, 1, 2))
++        ADD_TEST(slh_dsa_key_immutable_test);
+     ADD_TEST(slh_dsa_usage_test);
+     ADD_TEST(slh_dsa_deterministic_usage_test);
+     ADD_ALL_TESTS(slh_dsa_sign_verify_test, OSSL_NELEM(slh_dsa_sig_testdata));
