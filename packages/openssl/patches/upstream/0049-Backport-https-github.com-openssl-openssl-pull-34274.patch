@@ -1,0 +1,66 @@
+From bd72ae4829f02df95b681f8ac1f72f4567f3deb8 Mon Sep 17 00:00:00 2001
+From: Bob Beck <beck@obtuse.com>
+Date: Mon, 14 Dec 2026 11:23:58 -0600
+Subject: [PATCH] Backport https://github.com/openssl/openssl/pull/34274 to 3.5
+
+The change is the same as on https://github.com/openssl/openssl/pull/34274, adapted to
+3.5's switch-based parameter handling.
+
+Assisted-by: emacs, scp, libfuzzer, and bach
+Assisted-by: Claude
+Assisted-by: Gemini
+Assisted-by: GPT
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Reviewed-by: Andrew Dinh <andrewd@openssl.org>
+Merge-date: Wed Dec 16 13:45:00 2026
+Merged-from: https://github.com/openssl/openssl/pull/34427
+---
+ providers/implementations/ciphers/ciphercommon_gcm.c      | 8 +++++++-
+ providers/implementations/include/prov/ciphercommon_gcm.h | 1 +
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/providers/implementations/ciphers/ciphercommon_gcm.c b/providers/implementations/ciphers/ciphercommon_gcm.c
+index dfddab870fe3..d3e14cb38ef5 100644
+--- a/providers/implementations/ciphers/ciphercommon_gcm.c
++++ b/providers/implementations/ciphers/ciphercommon_gcm.c
+@@ -65,6 +65,7 @@ static int gcm_init(void *vctx, const unsigned char *key, size_t keylen,
+         return 0;
+ 
+     ctx->enc = enc;
++    ctx->unapproved = 0;
+ 
+     if (iv != NULL) {
+         if (ivlen == 0 || ivlen > sizeof(ctx->iv)) {
+@@ -250,6 +251,10 @@ int ossl_gcm_get_ctx_params(void *vctx, OSSL_PARAM params[])
+                 ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER);
+                 return 0;
+             }
++#ifdef FIPS_MODULE
++            if (!gcm_fips_taglen_approved(sz))
++                ctx->unapproved = 1;
++#endif
+             break;
+ 
+         case PIDX_CIPHER_PARAM_AEAD_TLS1_GET_IV_GEN:
+@@ -267,7 +272,8 @@ int ossl_gcm_get_ctx_params(void *vctx, OSSL_PARAM params[])
+     /* Externally supplied IVs are permitted but not approved for encryption. */
+     return ossl_FIPS_IND_get_ctx_param_conditional(NULL, params,
+         (!ctx->enc || ctx->iv_gen_rand)
+-            && gcm_fips_taglen_approved(ctx->taglen));
++            && gcm_fips_taglen_approved(ctx->taglen)
++            && !ctx->unapproved);
+ #else
+     return 1;
+ #endif
+diff --git a/providers/implementations/include/prov/ciphercommon_gcm.h b/providers/implementations/include/prov/ciphercommon_gcm.h
+index 92eaa6814dba..0f380f9c1149 100644
+--- a/providers/implementations/include/prov/ciphercommon_gcm.h
++++ b/providers/implementations/include/prov/ciphercommon_gcm.h
+@@ -72,6 +72,7 @@ typedef struct prov_gcm_ctx_st {
+     unsigned int iv_gen_rand : 1; /* No IV was specified, so generate a rand IV */
+     unsigned int iv_gen : 1; /* It is OK to generate IVs */
+     unsigned int iv_advanced : 1; /* iv holds the next generated IV */
++    unsigned int unapproved : 1; /* All operations report unapproved until the next init */
+ 
+     unsigned char iv[GCM_IV_MAX_SIZE]; /* Buffer to use for IV's */
+     unsigned char buf[AES_BLOCK_SIZE]; /* Buffer of partial blocks processed via update calls */
