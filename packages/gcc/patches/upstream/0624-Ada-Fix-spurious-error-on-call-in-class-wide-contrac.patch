@@ -1,0 +1,82 @@
+From 75475022a90c7554e8584ceafe9dea2b2863c2a1 Mon Sep 17 00:00:00 2001
+From: Eric Botcazou <ebotcazou@adacore.com>
+Date: Mon, 14 Dec 2026 09:40:25 +0100
+Subject: [PATCH] Ada: Fix spurious error on call in class-wide contract with
+ interface type
+
+The problem is that the Map_Types.Map_Primitives routine gets confused by
+the internal primitives generated for covered interface primitives.
+
+gcc/ada/
+	PR ada/129494
+	* exp_util.adb (Map_Types.Map_Primitives): Skip internal primitives
+	generated for covered interface primitives.
+	* sem_ch3.adb (Add_Internal_Interface_Entities): Fix pasto.
+
+gcc/testsuite/
+	* gnat.dg/specs/class_wide2.ads: New test.
+---
+ gcc/ada/exp_util.adb                        |  7 ++++---
+ gcc/ada/sem_ch3.adb                         |  2 +-
+ gcc/testsuite/gnat.dg/specs/class_wide2.ads | 21 +++++++++++++++++++++
+ 3 files changed, 26 insertions(+), 4 deletions(-)
+ create mode 100644 gcc/testsuite/gnat.dg/specs/class_wide2.ads
+
+diff --git a/gcc/ada/exp_util.adb b/gcc/ada/exp_util.adb
+index d42f480fd0c8..346333ec3533 100644
+--- a/gcc/ada/exp_util.adb
++++ b/gcc/ada/exp_util.adb
+@@ -11757,9 +11757,10 @@ package body Exp_Util is
+             while Present (Prim_Elmt) loop
+                Deriv_Prim := Node (Prim_Elmt);
+ 
+-               if Is_Subprogram (Deriv_Prim)
+-                 and then Find_Dispatching_Type (Deriv_Prim) = Deriv_Typ
+-               then
++               --  Skip the internal primitives generated for covered interface
++               --  primitives by Add_Internal_Interface_Entities.
++
++               if No (Interface_Alias (Deriv_Prim)) then
+                   Add_Primitive (Deriv_Prim, Par_Typ);
+                end if;
+ 
+diff --git a/gcc/ada/sem_ch3.adb b/gcc/ada/sem_ch3.adb
+index 55a0a9a4bb17..d3d2e7cfd4f2 100644
+--- a/gcc/ada/sem_ch3.adb
++++ b/gcc/ada/sem_ch3.adb
+@@ -1905,7 +1905,7 @@ package body Sem_Ch3 is
+                   end if;
+                end;
+ 
+-               --  Ada 2005 (AI-251): Decorate internal entity Iface_Subp
++               --  Ada 2005 (AI-251): Decorate internal entity New_Subp
+                --  associated with interface types. These entities are
+                --  only registered in the list of primitives of its
+                --  corresponding tagged type because they are only used
+diff --git a/gcc/testsuite/gnat.dg/specs/class_wide2.ads b/gcc/testsuite/gnat.dg/specs/class_wide2.ads
+new file mode 100644
+index 000000000000..e21d0e5b4ead
+--- /dev/null
++++ b/gcc/testsuite/gnat.dg/specs/class_wide2.ads
+@@ -0,0 +1,21 @@
++-- { dg-do compile }
++
++package Class_Wide2 is
++
++   type Root is interface;
++   function Ready (X : Root) return Boolean is abstract;
++   procedure Act (X : Root) is abstract
++     -- with Pre'Class => X.Ready;  --  COMPILES
++     with Pre'Class => Ready (X);   --  DOES NOT COMPILE
++
++   type Base is new Root with null record;
++   overriding function Ready (X : Base) return Boolean is (True);
++   overriding procedure Act (X : Base) is null;
++
++   type Middle is new Base with null record;
++   overriding procedure Act (X : Middle) is null;
++
++   type Leaf is new Middle with null record;
++   overriding procedure Act (X : Leaf) is null;
++
++end Class_Wide2;
