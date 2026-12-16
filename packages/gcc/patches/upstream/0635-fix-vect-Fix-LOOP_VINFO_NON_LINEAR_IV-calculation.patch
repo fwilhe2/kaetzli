@@ -1,0 +1,31 @@
+From 13a7b5e671203cb7743c49e6b2fd6265b8464732 Mon Sep 17 00:00:00 2001
+From: Alfie Richards <alfie.richards@arm.com>
+Date: Tue, 15 Dec 2026 10:50:42 +0000
+Subject: [PATCH] fix: vect: Fix LOOP_VINFO_NON_LINEAR_IV calculation.
+
+Previously LOOP_VINFO_NON_LINEAR_IV was being overwritten with the last
+IV's linearity, rather than OR'ing with previous value.
+
+gcc/ChangeLog:
+
+	* tree-vect-loop.cc (vect_analyze_scalar_cycles_1): Fix
+	LOOP_VINFO_NON_LINEAR_IV calculation.
+
+(cherry picked from commit f53af1d35896250cf15bffd7043a3e5de4881f34)
+---
+ gcc/tree-vect-loop.cc | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/gcc/tree-vect-loop.cc b/gcc/tree-vect-loop.cc
+index 67b36d02adfe..4fc5a4ed51aa 100644
+--- a/gcc/tree-vect-loop.cc
++++ b/gcc/tree-vect-loop.cc
+@@ -407,7 +407,7 @@ vect_analyze_scalar_cycles_1 (loop_vec_info loop_vinfo, class loop *loop)
+ 
+       /* Mark if we have a non-linear IV.  */
+       LOOP_VINFO_NON_LINEAR_IV (loop_vinfo)
+-	= STMT_VINFO_LOOP_PHI_EVOLUTION_TYPE (stmt_vinfo) != vect_step_op_add;
++	|= STMT_VINFO_LOOP_PHI_EVOLUTION_TYPE (stmt_vinfo) != vect_step_op_add;
+     }
+ 
+ 
