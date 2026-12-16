@@ -1,0 +1,122 @@
+From 08ebed8c5e52de6384f0b721aa8b69b762cce5cc Mon Sep 17 00:00:00 2001
+From: 007bsd <007bsd@proton.me>
+Date: Tue, 1 Dec 2026 00:47:19 +0200
+Subject: [PATCH] Re-apply the IV on a key-only re-init of GCM and OCB
+
+Setting a new key resets the GCM128 and OCB contexts. If an IV had
+already been applied and no new IV is given, the old code continued
+without the stored IV (for GCM, from an all-zero counter block).
+Re-apply it.
+
+For GCM, an IV handed out by IV_GEN is not re-applied: ctx->iv then
+holds the next IV, not the one that was used, so re-applying it would
+encrypt with an IV the caller was never given, and the next IV_GEN
+would return it again. Track this case in iv_advanced and mark the IV
+as used instead, so a new one must be generated or set.
+
+Assisted-by: Claude:claude-opus-5-5
+Reviewed-by: Billy Bob Brumley <bbb@iki.fi>
+Reviewed-by: Bob Beck <beck@openssl.org>
+Merge-date: Tue Dec 15 15:06:59 2026
+Merged-from: https://github.com/openssl/openssl/pull/33892
+(cherry picked from commit 65ec03cb24109fdfe33e6eb7167c179cffa1aabb)
+---
+ .../implementations/ciphers/cipher_aes_ocb.c      |  3 +++
+ .../implementations/ciphers/ciphercommon_gcm.c    | 15 +++++++++++++++
+ .../include/prov/ciphercommon_gcm.h               |  1 +
+ 3 files changed, 19 insertions(+)
+
+diff --git a/providers/implementations/ciphers/cipher_aes_ocb.c b/providers/implementations/ciphers/cipher_aes_ocb.c
+index ec6d37ada623..9600ee46bf5b 100644
+--- a/providers/implementations/ciphers/cipher_aes_ocb.c
++++ b/providers/implementations/ciphers/cipher_aes_ocb.c
+@@ -132,6 +132,9 @@ static int aes_ocb_init(void *vctx, const unsigned char *key, size_t keylen,
+         }
+         if (!ctx->base.hw->init(&ctx->base, key, keylen))
+             return 0;
++        /* Re-apply an already applied nonce under the new key. */
++        if (iv == NULL && ctx->iv_state == IV_STATE_COPIED)
++            ctx->iv_state = IV_STATE_BUFFERED;
+     }
+     return aes_ocb_set_ctx_params(ctx, params);
+ }
+diff --git a/providers/implementations/ciphers/ciphercommon_gcm.c b/providers/implementations/ciphers/ciphercommon_gcm.c
+index b9a0c4cc6eb1..dfddab870fe3 100644
+--- a/providers/implementations/ciphers/ciphercommon_gcm.c
++++ b/providers/implementations/ciphers/ciphercommon_gcm.c
+@@ -75,6 +75,7 @@ static int gcm_init(void *vctx, const unsigned char *key, size_t keylen,
+         memcpy(ctx->iv, iv, ivlen);
+         ctx->iv_state = IV_STATE_BUFFERED;
+         ctx->iv_gen_rand = 0;
++        ctx->iv_advanced = 0;
+     }
+ 
+     if (key != NULL) {
+@@ -85,6 +86,15 @@ static int gcm_init(void *vctx, const unsigned char *key, size_t keylen,
+         if (!ctx->hw->setkey(ctx, key, ctx->keylen))
+             return 0;
+         ctx->tls_enc_records = 0;
++        /*
++         * A new key resets the GCM128 context (Yi, EK0, Xi), so an IV that
++         * was already applied is applied again. If the IV came from the IV
++         * generator, ctx->iv already holds the next IV, so the IV is marked
++         * as used and a new one must be generated or set.
++         */
++        if (iv == NULL && ctx->iv_state == IV_STATE_COPIED)
++            ctx->iv_state = ctx->iv_advanced ? IV_STATE_FINISHED
++                                             : IV_STATE_BUFFERED;
+     }
+     return ossl_gcm_set_ctx_params(ctx, params);
+ }
+@@ -134,6 +144,7 @@ static int getivgen(PROV_GCM_CTX *ctx, unsigned char *out, size_t olen)
+      */
+     ctr64_inc(ctx->iv + ctx->ivlen - 8);
+     ctx->iv_state = IV_STATE_COPIED;
++    ctx->iv_advanced = 1;
+     return 1;
+ }
+ 
+@@ -151,6 +162,7 @@ static int setivinv(PROV_GCM_CTX *ctx, unsigned char *in, size_t inl)
+     if (!ctx->hw->setiv(ctx, ctx->iv, ctx->ivlen))
+         return 0;
+     ctx->iv_state = IV_STATE_COPIED;
++    ctx->iv_advanced = 0;
+     return 1;
+ }
+ 
+@@ -424,6 +436,7 @@ static int gcm_iv_generate(PROV_GCM_CTX *ctx, int offset)
+     if (RAND_bytes_ex(ctx->libctx, ctx->iv + offset, sz, 0) <= 0)
+         return 0;
+     ctx->iv_state = IV_STATE_BUFFERED;
++    ctx->iv_advanced = 0;
+     ctx->iv_gen_rand = 1;
+     return 1;
+ }
+@@ -526,6 +539,7 @@ static int gcm_tls_iv_set_fixed(PROV_GCM_CTX *ctx, unsigned char *iv,
+         ctx->iv_gen_rand = 0;
+         ctx->iv_gen = 1;
+         ctx->iv_state = IV_STATE_BUFFERED;
++        ctx->iv_advanced = 0;
+         return 1;
+     }
+     /* Fixed field must be at least 4 bytes and invocation field at least 8 */
+@@ -541,6 +555,7 @@ static int gcm_tls_iv_set_fixed(PROV_GCM_CTX *ctx, unsigned char *iv,
+     }
+     ctx->iv_gen = 1;
+     ctx->iv_state = IV_STATE_BUFFERED;
++    ctx->iv_advanced = 0;
+     return 1;
+ }
+ 
+diff --git a/providers/implementations/include/prov/ciphercommon_gcm.h b/providers/implementations/include/prov/ciphercommon_gcm.h
+index 7c57e3cb7950..92eaa6814dba 100644
+--- a/providers/implementations/include/prov/ciphercommon_gcm.h
++++ b/providers/implementations/include/prov/ciphercommon_gcm.h
+@@ -71,6 +71,7 @@ typedef struct prov_gcm_ctx_st {
+     unsigned int key_set : 1; /* Set if key initialised */
+     unsigned int iv_gen_rand : 1; /* No IV was specified, so generate a rand IV */
+     unsigned int iv_gen : 1; /* It is OK to generate IVs */
++    unsigned int iv_advanced : 1; /* iv holds the next generated IV */
+ 
+     unsigned char iv[GCM_IV_MAX_SIZE]; /* Buffer to use for IV's */
+     unsigned char buf[AES_BLOCK_SIZE]; /* Buffer of partial blocks processed via update calls */

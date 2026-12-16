@@ -1,0 +1,59 @@
+From 7a08da840c0dc9946a5c8ad3559db17b02ca9f74 Mon Sep 17 00:00:00 2001
+From: Julian Zhu <julian.oerv@isrc.iscas.ac.cn>
+Date: Sat, 17 Oct 2026 00:33:05 +0800
+Subject: [PATCH] Fix RISC-V capability detection with older musl headers
+
+Older musl headers do not define __NR_riscv_hwprobe, causing OpenSSL
+to disable hardware probing even when asm/hwprobe.h is available.
+
+Provide the Linux RISC-V syscall number when missing so the existing
+runtime capability detection remains enabled.
+
+Fixes #28118
+
+Signed-off-by: Julian Zhu <julian.oerv@isrc.iscas.ac.cn>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Matt Caswell <matt@openssl.foundation>
+Merge-date: Tue Dec 15 15:23:05 2026
+Merged-from: https://github.com/openssl/openssl/pull/33234
+(cherry picked from commit 4b0866634b46229cd909f2fd63fee9338a1b3a62)
+---
+ include/crypto/riscv_arch.h | 16 ++++++++++------
+ 1 file changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/include/crypto/riscv_arch.h b/include/crypto/riscv_arch.h
+index 227160ca194f..772fddf945cf 100644
+--- a/include/crypto/riscv_arch.h
++++ b/include/crypto/riscv_arch.h
+@@ -16,13 +16,18 @@
+ #if defined(OPENSSL_SYS_LINUX) && !defined(FIPS_MODULE)
+ #if __has_include(<asm/hwprobe.h>)
+ #include <sys/syscall.h>
+-#/*
+-     * Some environments using musl are reported to have the hwprobe.h include
+-     * file but not have the __NR_riscv_hwprobe define.
+-     */
+-#ifdef __NR_riscv_hwprobe
++/*
++ * Some environments with old versions of musl missing the __NR_riscv_hwprobe
++ * define, so we define it manually.
++ */
++#ifndef __NR_riscv_hwprobe
++#define __NR_riscv_hwprobe 258
++#endif
+ #define OSSL_RISCV_HWPROBE
+ #include <asm/hwcap.h>
++#ifndef COMPAT_HWCAP_ISA_V
++#define COMPAT_HWCAP_ISA_V (1 << ('V' - 'A'))
++#endif
+ extern unsigned int OPENSSL_riscv_hwcap_P;
+ #define VECTOR_CAPABLE (OPENSSL_riscv_hwcap_P & COMPAT_HWCAP_ISA_V)
+ #define ZVX_MIN 14
+@@ -30,7 +35,6 @@ extern unsigned int OPENSSL_riscv_hwcap_P;
+ #define IS_IN_DEPEND_VECTOR(offset) ((ZVX_MIN <= offset) && (offset <= ZVX_MAX))
+ #endif
+ #endif
+-#endif
+ 
+ #define RISCV_DEFINE_CAP(NAME, INDEX, BIT_INDEX, \
+     HWPROBE_KEY, HWPROBE_VALUE) +1
