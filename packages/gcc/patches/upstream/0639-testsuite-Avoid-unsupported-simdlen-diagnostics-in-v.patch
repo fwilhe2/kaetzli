@@ -1,0 +1,31 @@
+From 643201f3111864d759c392d3f3fa32bbc749a731 Mon Sep 17 00:00:00 2001
+From: Daniel Fellows <daniel.fellows@arm.com>
+Date: Fri, 27 Nov 2026 14:59:47 +0000
+Subject: [PATCH] testsuite: Avoid unsupported simdlen diagnostics in
+ vect-simd-21.c
+
+AArch64 emits an unsupported simdlen warning for the signed char SIMD
+clone in this testcase, causing excess-errors failures both with and
+without LTO. Suppress warnings as in vect-simd-clone-22.c and
+vect-simd-clone-23.c.
+
+gcc/testsuite/ChangeLog:
+
+	* gcc.dg/vect/vect-simd-21.c: Add -w.
+
+(cherry picked from commit 30ae2ab43589ee33243cdc62abb68df5ab9a5888)
+---
+ gcc/testsuite/gcc.dg/vect/vect-simd-21.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/gcc/testsuite/gcc.dg/vect/vect-simd-21.c b/gcc/testsuite/gcc.dg/vect/vect-simd-21.c
+index 3a71e17de7b5..71235fb14a81 100644
+--- a/gcc/testsuite/gcc.dg/vect/vect-simd-21.c
++++ b/gcc/testsuite/gcc.dg/vect/vect-simd-21.c
+@@ -1,5 +1,5 @@
+ /* { dg-do compile } */
+-/* { dg-additional-options "-fopenmp-simd" } */
++/* { dg-additional-options "-fopenmp-simd -w" } */
+ /* { dg-additional-options "-mavx512vl -mavx512bw -mprefer-vector-width=512" { target { avx512bw && avx512vl } } } */
+ 
+ #pragma omp declare simd simdlen(32)

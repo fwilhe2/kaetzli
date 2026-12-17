@@ -1,0 +1,249 @@
+From 82930e736f3e846088c98c14eb4352680f40beaf Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Wed, 16 Dec 2026 08:55:33 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog           | 109 ++++++++++++++++++++++++++++++++++++++++
+ gcc/DATESTAMP           |   2 +-
+ gcc/ada/ChangeLog       |   7 +++
+ gcc/testsuite/ChangeLog |  90 +++++++++++++++++++++++++++++++++
+ 4 files changed, 207 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index f03aa1a547ef..f5e5fe5be0d4 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,112 @@
++2026-12-15  Alfie Richards  <alfie.richards@arm.com>
++
++	Backported from master:
++	2026-12-15  Alfie Richards  <alfie.richards@arm.com>
++
++	* tree-vect-loop.cc (vect_analyze_scalar_cycles_1): Fix
++	LOOP_VINFO_NON_LINEAR_IV calculation.
++
++2026-12-15  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-10-16  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR tree-optimization/127916
++	* match.pd (signed_integer_sat_add): Check the operand types
++	of the .ADD_OVERFLOW form and of the IMM = -1 form.
++	* tree-ssa-math-opts.cc (match_saturation_add_with_assign): Assert
++	that the first operand has the type of the result.
++	(match_saturation_add): Likewise.
++	* tree-vect-patterns.cc (vect_recog_sat_add_pattern): Likewise.
++
++2026-12-15  Eric Botcazou  <ebotcazou@adacore.com>
++
++	PR tree-optimization/127926
++	* tree-ssa-sccvn.cc (vn_reference_lookup_3): In the memset case,
++	flip the endianness test if the reference is in reverse order.
++	Fold a guard for the reverse order in a couple of other cases.
++	In the memcpy case, add guards for the reverse order.
++
++2026-12-14  Eric Botcazou  <ebotcazou@adacore.com>
++
++	PR tree-optimization/127925
++	* fold-const.cc (native_encode_initializer) <CONSTRUCTOR>: Return 0
++	if the constructor's type has the reverse storage order.
++
++2026-12-14  Uros Bizjak  <ubizjak@gmail.com>
++
++	Backported from master:
++	2026-12-11  Uros Bizjak  <ubizjak@gmail.com>
++
++	PR rtl-optimization/129422
++	* lra-constraints.cc (match_reload): Do not assign the same
++	value to the input pseudo and the reload pseudo when the input
++	pseudo is used in the output operand.
++
++2026-12-14  Uros Bizjak  <ubizjak@gmail.com>
++
++	Backported from master:
++	2026-11-11  Uros Bizjak  <ubizjak@gmail.com>
++
++	PR target/128625
++	* config/i386/i386.cc (classify_argument): Classify E_V1TImode
++	as X86_64_SSE_CLASS followed by X86_64_SSEUP_CLASS.
++
++2026-12-14  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-11-10  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR tree-optimization/129537
++	* gimple-fold.cc (same_bool_comparison_p): Test the code of the
++	outer comparison, not that of the definition of OP1.  Honour NaNs
++	when inverting the definition.
++
++2026-12-14  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-10-19  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR tree-optimization/128605
++	* tree-ssa-loop-niter.cc (number_of_iterations_popcount): Fail if
++	the exit test uses another header PHI than the recurrence.
++	(number_of_iterations_cltz): Likewise.
++	(number_of_iterations_cltz_complement): Likewise.
++
++2026-12-14  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-08-23  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR rtl-optimization/126501
++	PR rtl-optimization/126747
++	* ifcvt.cc (noce_cc_reg_set): New struct.
++	(noce_record_cc_reg_set): New function.
++	(noce_clobbers_live_cc_p): New function.
++	(end_ifcvt_sequence): Use it to reject sequences that clobber a
++	condition-code register that is live out of the test block.
++	(noce_convert_multiple_sets): Likewise.
++
++2026-12-14  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-07-07  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR target/124146
++	* config/aarch64/aarch64.cc (aarch64_function_arg_alignment):
++	Ignore user alignment left on a type's main variant; use the
++	mode's natural alignment instead.
++
++2026-12-14  Lili Cui  <lili.cui@intel.com>
++
++	Backported from master:
++	2026-12-04  Lili Cui  <lili.cui@intel.com>
++
++	PR target/129156
++	* config/i386/i386.cc (ix86_expand_prologue): Remove the frame
++	allocation for separate shrink wrapping from the red-zone
++	register save path.  Set red_zone_used there.
++
+ 2026-12-13  Keith Packard  <keithp@keithp.com>
+ 
+ 	Backported from master:
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 642c3084b5c0..b037020d9e8f 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261214
++20261216
+diff --git a/gcc/ada/ChangeLog b/gcc/ada/ChangeLog
+index 5d6b5ff84f1a..fa3899c1ec2a 100644
+--- a/gcc/ada/ChangeLog
++++ b/gcc/ada/ChangeLog
+@@ -1,3 +1,10 @@
++2026-12-14  Eric Botcazou  <ebotcazou@adacore.com>
++
++	PR ada/129494
++	* exp_util.adb (Map_Types.Map_Primitives): Skip internal primitives
++	generated for covered interface primitives.
++	* sem_ch3.adb (Add_Internal_Interface_Entities): Fix pasto.
++
+ 2026-12-10  Eric Botcazou  <ebotcazou@adacore.com>
+ 
+ 	PR ada/129397
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index d944f9c13220..0e87bd03065b 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,93 @@
++2026-12-15  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-10-16  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR tree-optimization/127916
++	* gcc.dg/torture/pr127916.c: New test.
++
++2026-12-15  Eric Botcazou  <ebotcazou@adacore.com>
++
++	* gcc.dg/sso-25.c: New test.
++	* gcc.dg/sso-26.c: Likewise.
++
++2026-12-14  Eric Botcazou  <ebotcazou@adacore.com>
++
++	* gcc.dg/sso-24.c: New test.
++
++2026-12-14  Uros Bizjak  <ubizjak@gmail.com>
++
++	Backported from master:
++	2026-12-11  Uros Bizjak  <ubizjak@gmail.com>
++
++	PR rtl-optimization/129422
++	* gcc.target/i386/pr129422.c: New test.
++
++2026-12-14  Uros Bizjak  <ubizjak@gmail.com>
++
++	Backported from master:
++	2026-11-11  Uros Bizjak  <ubizjak@gmail.com>
++
++	PR target/128625
++	* gcc.target/i386/pr128625.c: New test.
++
++2026-12-14  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-11-10  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	* gcc.dg/tree-ssa/reassoc-55.c: New test.
++	* gcc.dg/tree-ssa/ssa-ifcombine-nan-3.c: New test.
++
++2026-12-14  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-10-19  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR tree-optimization/128605
++	* gcc.dg/torture/niter-bitcount-1.c: New test.
++
++2026-12-14  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-08-23  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR rtl-optimization/126501
++	PR rtl-optimization/126747
++	* gcc.c-torture/execute/pr126501.c: New test.
++	* gcc.c-torture/execute/pr126747.c: New test.
++
++2026-12-14  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-07-13  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR target/124146
++	* g++.target/aarch64/pr124146.C: New test.
++
++2026-12-14  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-07-07  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR target/124146
++	* gcc.target/aarch64/pr124146.c: New test.
++	* gcc.target/aarch64/pr124146-2.c: New test.
++	* gcc.target/aarch64/pr124146-3.c: New test.
++	* gcc.target/aarch64/pr124146-4.c: New test.
++
++2026-12-14  Eric Botcazou  <ebotcazou@adacore.com>
++
++	* gnat.dg/specs/class_wide2.ads: New test.
++
++2026-12-14  Lili Cui  <lili.cui@intel.com>
++
++	Backported from master:
++	2026-12-04  Lili Cui  <lili.cui@intel.com>
++
++	PR target/129156
++	* gcc.target/i386/pr129156.c: New test.
++
+ 2026-12-13  Keith Packard  <keithp@keithp.com>
+ 
+ 	Backported from master:
