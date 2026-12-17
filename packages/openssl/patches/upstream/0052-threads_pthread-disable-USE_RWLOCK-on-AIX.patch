@@ -1,0 +1,39 @@
+From a80097b8611b7b92bed1eb61a0cd5dd4e3d26065 Mon Sep 17 00:00:00 2001
+From: Abel Thomas <abeltom.kernel@gmail.com>
+Date: Mon, 6 Jul 2026 07:56:21 +0200
+Subject: [PATCH] threads_pthread: disable `USE_RWLOCK` on AIX
+
+AIX's `pthread_rwlock_t` is reader-preferring per POSIX, and AIX has no
+`pthread_rwlockattr_setkind_np` to request writer-preference like glibc
+does. This starves writer threads under contention, causing
+test_threads' `torture_rw_low` to fail reliably on AIX (32- and 64-bit).
+
+Exclude `OPENSSL_SYS_AIX` from the `USE_RWLOCK` guard, alongside the
+existing NonStop KLT/PUT and RISC-V exclusions, so AIX falls back to
+the mutex-emulated `CRYPTO_RWLOCK` implementation instead.
+
+Fixes #31365
+
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Reviewed-by: Andrew Dinh <andrewd@openssl.org>
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Merge-date: Thu Dec 17 14:00:37 2026
+Merged-from: https://github.com/openssl/openssl/pull/31866
+(cherry picked from commit 1339f5ef14d83d19cca35a5a1c52ce7553f5c612)
+---
+ crypto/threads_pthread.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/crypto/threads_pthread.c b/crypto/threads_pthread.c
+index 70e09b75586a..08ca25e4d845 100644
+--- a/crypto/threads_pthread.c
++++ b/crypto/threads_pthread.c
+@@ -67,7 +67,7 @@
+  * Likewise is there a problem with the glibc implementation on riscv.
+  */
+ #if defined(PTHREAD_RWLOCK_INITIALIZER) && !defined(_KLT_MODEL_) \
+-    && !defined(__riscv)
++    && !defined(__riscv) && !defined(OPENSSL_SYS_AIX)
+ #define USE_RWLOCK
+ #endif
+ 

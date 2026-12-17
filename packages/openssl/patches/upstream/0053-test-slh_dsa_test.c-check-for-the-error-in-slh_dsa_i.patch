@@ -1,0 +1,40 @@
+From 3013d8284ff421e16bfaa0884dd77c6fff908b76 Mon Sep 17 00:00:00 2001
+From: Eugene Syromiatnikov <esyr@openssl.org>
+Date: Wed, 16 Dec 2026 16:23:14 +0100
+Subject: [PATCH] test/slh_dsa_test.c: check for the error in
+ slh_dsa_import_must_fail only on 3.5
+
+openssl-4.0 and newer branches return
+not PROV_R_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE,
+but PROV_R_KEY_IMMUTABLE_ONCE_SET (that is not present
+in openssl-3.5) on failed import, so the error code check
+is not applicable to those branches.
+
+Fixes: 6ca15c7a58a4 "Make initialised PQ keys immutable"
+Signed-off-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+Reviewed-by: Milan Broz <gmazyland@gmail.com>
+Merge-date: Thu Dec 17 16:48:06 2026
+Merged-from: https://github.com/openssl/openssl/pull/34498
+---
+ test/slh_dsa_test.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/test/slh_dsa_test.c b/test/slh_dsa_test.c
+index ce7f6faf9b95..5799164d7f1b 100644
+--- a/test/slh_dsa_test.c
++++ b/test/slh_dsa_test.c
+@@ -123,9 +123,11 @@ end:
+ static int slh_dsa_import_must_fail(EVP_KEYMGMT *keymgmt, void *keydata,
+     int selection, const OSSL_PARAM params[])
+ {
++    const int check_error = fips_provider_version_match(lib_ctx, ">=3.5.11 <3.6.0");
+     int ret = TEST_false(evp_keymgmt_import(keymgmt, keydata, selection, params))
+-        && TEST_int_eq(ERR_GET_REASON(ERR_peek_last_error()),
+-            PROV_R_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE);
++        && (!check_error
++            || TEST_int_eq(ERR_GET_REASON(ERR_peek_last_error()),
++                PROV_R_OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE));
+ 
+     ERR_clear_error();
+     return ret;
