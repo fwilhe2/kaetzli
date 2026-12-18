@@ -923,7 +923,7 @@ jobs:
       # grind, which turns the CVE reports into a workbook (test/cve-workbook.sh): its
       # released binary, checked against the release's SHA-256, on the PATH. Without it the
       # workbook step ends in a note.
-      - uses: fwilhe2/grind@1e7b4cf0ec3de27ab946275cc10500cf60ed056c # main, its setup action
+      - uses: fwilhe2/grind@289da66ad5a5bb92a0413a4519b1ec9a0075c8ea # main, its setup action
         continue-on-error: true
         with:
           version: v0.2.0
