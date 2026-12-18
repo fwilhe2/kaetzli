@@ -1,0 +1,121 @@
+From b47ec2d0e58df2b6ae94e08604f9835361eca3c4 Mon Sep 17 00:00:00 2001
+From: Jake Huneau <jakehuneau@yahoo.com>
+Date: Sat, 5 Dec 2026 13:08:38 +0000
+Subject: [PATCH] Check the last error when skipping PEM blocks in
+ PEM_read_bio_PrivateKey()
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+pem_read_bio_key_decoder() moves on to the next PEM block only when
+the reason of ERR_peek_error() is ERR_R_UNSUPPORTED. ERR_peek_error()
+returns the oldest error in the queue, so an unrelated error that the
+caller left there made it give up on a key that follows another PEM
+block, such as a certificate. pem_read_bio_key() then fell back to the
+legacy reader, which returns NULL for key types with no legacy
+implementation, such as ML-DSA. Check ERR_peek_last_error() instead,
+which is the error that the decoder has just raised.
+
+Fixes #34209
+
+Assisted-by: Claude Code:claude-opus-5-5
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Matt Caswell <matt@openssl.foundation>
+Merge-date: Fri Dec 18 10:38:05 2026
+Merged-from: https://github.com/openssl/openssl/pull/34228
+(cherry picked from commit 362578b1e19dc7bbe8d57b638c2c3f7db2e2f9e1)
+---
+ crypto/pem/pem_pkey.c |  6 +++++-
+ test/pemtest.c        | 48 +++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 53 insertions(+), 1 deletion(-)
+
+diff --git a/crypto/pem/pem_pkey.c b/crypto/pem/pem_pkey.c
+index e68df7f5f6ed..6a104f78b1c1 100644
+--- a/crypto/pem/pem_pkey.c
++++ b/crypto/pem/pem_pkey.c
+@@ -62,7 +62,11 @@ static EVP_PKEY *pem_read_bio_key_decoder(BIO *bp, EVP_PKEY **x,
+             ERR_clear_last_mark();
+             goto err;
+         } else {
+-            if (ERR_GET_REASON(ERR_peek_error()) == ERR_R_UNSUPPORTED) {
++            /*
++             * Look at the last error: the queue may also hold older
++             * errors that the caller left there.
++             */
++            if (ERR_GET_REASON(ERR_peek_last_error()) == ERR_R_UNSUPPORTED) {
+                 /* unsupported PEM data, try again */
+                 ERR_pop_to_mark();
+                 ERR_set_mark();
+diff --git a/test/pemtest.c b/test/pemtest.c
+index fdfd38c01ba8..76217164405d 100644
+--- a/test/pemtest.c
++++ b/test/pemtest.c
+@@ -9,6 +9,8 @@
+ 
+ #include <string.h>
+ #include <openssl/bio.h>
++#include <openssl/err.h>
++#include <openssl/evp.h>
+ #include <openssl/pem.h>
+ 
+ #include "testutil.h"
+@@ -96,6 +98,49 @@ static int test_cert_key_cert(void)
+     return 1;
+ }
+ 
++#ifndef OPENSSL_NO_ML_DSA
++/*
++ * The key follows a PEM block that is not a key, and an unrelated error
++ * is already on the error queue.  ML-DSA has no legacy implementation,
++ * so the key can only be read by skipping the first block with the
++ * decoders.
++ */
++static int test_key_after_other_block_stale_error(void)
++{
++    BIO *b = NULL;
++    EVP_PKEY *key = NULL, *readkey = NULL;
++    int ret = 0;
++
++    ERR_clear_error();
++    if (!TEST_ptr(key = EVP_PKEY_Q_keygen(NULL, NULL, "ML-DSA-44"))
++        || !TEST_ptr(b = BIO_new(BIO_s_mem()))
++        || !TEST_true(PEM_write_bio(b, pemtype, "",
++            (const unsigned char *)b64_pem_data[0].raw,
++            (long)strlen(b64_pem_data[0].raw)))
++        || !TEST_true(PEM_write_bio_PrivateKey(b, key, NULL, NULL, 0,
++            NULL, NULL)))
++        goto err;
++
++    ERR_raise(ERR_LIB_USER, ERR_R_PASSED_INVALID_ARGUMENT);
++    if (!TEST_ptr(readkey = PEM_read_bio_PrivateKey(b, NULL, NULL, NULL))
++        || !TEST_true(EVP_PKEY_is_a(readkey, "ML-DSA-44"))
++        || !TEST_int_eq(EVP_PKEY_eq(key, readkey), 1)
++        /* The unrelated error is left as it was */
++        || !TEST_int_eq(ERR_GET_REASON(ERR_peek_error()),
++            ERR_R_PASSED_INVALID_ARGUMENT)
++        || !TEST_ulong_eq(ERR_peek_error(), ERR_peek_last_error()))
++        goto err;
++
++    ret = 1;
++err:
++    ERR_clear_error();
++    EVP_PKEY_free(readkey);
++    EVP_PKEY_free(key);
++    BIO_free(b);
++    return ret;
++}
++#endif
++
+ static int test_empty_payload(void)
+ {
+     BIO *b;
+@@ -159,6 +204,9 @@ int setup_tests(void)
+     ADD_ALL_TESTS(test_b64, OSSL_NELEM(b64_pem_data));
+     ADD_TEST(test_invalid);
+     ADD_TEST(test_cert_key_cert);
++#ifndef OPENSSL_NO_ML_DSA
++    ADD_TEST(test_key_after_other_block_stale_error);
++#endif
+     ADD_TEST(test_empty_payload);
+     ADD_TEST(test_protected_params);
+     return 1;
