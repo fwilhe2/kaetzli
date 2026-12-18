@@ -8,11 +8,11 @@
 #
 # The stable series is the even minor; odd minors are development snapshots, which
 # UPSTREAM_IGNORE keeps tools/check-updates.py from proposing.
-VERSION="2.90.2"
+VERSION="2.90.3"
 PACKAGE="glib-${VERSION}"
 TARBALL="$PACKAGE.tar.xz"
 URL="https://download.gnome.org/sources/glib/${VERSION%.*}/${TARBALL}"
-SHA256="edf473b4f5ee70a31d2410622ee605dc4a2c8c46dbc0ec53c9abbaf3960232fd"
+SHA256="03210c169b2e5f122fd7e12070c7423f4fbf9139cecdeb9c6a11ef4d46773574"
 LICENSE="LGPL-2.1-or-later"
 CPE="cpe:2.3:a:gnome:glib:${VERSION}:*:*:*:*:*:*:*"
 UPSTREAM_INDEX="https://download.gnome.org/sources/glib/"
