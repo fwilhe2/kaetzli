@@ -1,0 +1,96 @@
+From f30df7e5b5eae9fa79a00992096aff03395d8417 Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Fri, 18 Dec 2026 00:22:05 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog           | 29 +++++++++++++++++++++++++++++
+ gcc/DATESTAMP           |  2 +-
+ gcc/testsuite/ChangeLog | 33 +++++++++++++++++++++++++++++++++
+ 3 files changed, 63 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index f5e5fe5be0d4..5a2a484344cc 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,32 @@
++2026-12-17  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-12-08  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR middle-end/129570
++	* profile.cc (compute_branch_probabilities): Move the flow of the
++	fake edges of a computed goto back to its abnormal edges.
++
++2026-12-17  Stefan Schulze Frielinghaus  <stefansf@gcc.gnu.org>
++
++	Backported from master:
++	2026-10-16  Stefan Schulze Frielinghaus  <stefansf@gcc.gnu.org>
++
++	PR middle-end/114432
++	* explow.cc (allocate_dynamic_stack_space): Save and restore
++	stack_pointer_delta also if expander allocate_stack is
++	available.
++
++2026-12-17  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-17  liuhongt  <hongtao.liu@intel.com>
++
++	PR tree-optimization/129557
++	* tree-vect-stmts.cc (vectorizable_conversion): Check the range
++	of an unsigned operand as unsigned when narrowing a FLOAT_EXPR.
++	(supportable_indirect_convert_operation): Likewise.
++
+ 2026-12-15  Alfie Richards  <alfie.richards@arm.com>
+ 
+ 	Backported from master:
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 925a29e769d3..ad3c749cee61 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261217
++20261218
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index 0e87bd03065b..3386cbad31a7 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,36 @@
++2026-12-17  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	Backported from master:
++	2026-12-08  Kyrylo Tkachov  <ktkachov@nvidia.com>
++
++	PR middle-end/129570
++	* gcc.dg/tree-prof/comp-goto-2.c: New test.
++	* gcc.dg/tree-prof/comp-goto-3.c: New test.
++
++2026-12-17  Stefan Schulze Frielinghaus  <stefansf@gcc.gnu.org>
++
++	Backported from master:
++	2026-10-16  Stefan Schulze Frielinghaus  <stefansf@gcc.gnu.org>
++
++	PR middle-end/114432
++	* gcc.target/s390/pr114432-1.c: New test.
++
++2026-12-17  Daniel Fellows  <daniel.fellows@arm.com>
++
++	Backported from master:
++	2026-12-17  Daniel Fellows  <daniel.fellows@arm.com>
++
++	* gcc.dg/vect/vect-simd-21.c: Add -w.
++
++2026-12-17  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-17  liuhongt  <hongtao.liu@intel.com>
++
++	PR tree-optimization/129557
++	* gcc.dg/vect/pr129557.c: New test.
++	* gcc.target/i386/pr129557.c: New test.
++
+ 2026-12-15  Kyrylo Tkachov  <ktkachov@nvidia.com>
+ 
+ 	Backported from master:
