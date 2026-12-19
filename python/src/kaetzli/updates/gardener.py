@@ -4,7 +4,7 @@ latest, does what is committed match it, and moving it.
     ./tools/check-gardener.py                 # pinned vs Gardener's latest release
     ./tools/check-gardener.py --json          # the shape update-packages.yml consumes
     ./tools/check-gardener.py verify          # test/gardener-init.sh and the digest vs upstream
-    ./tools/check-gardener.py bump <version>  # VERSION, NODE_AGENT_DIGEST, KUBERNETES_MINORS, init.sh
+    ./tools/check-gardener.py bump <version>  # all four pins below, from upstream
     ./tools/check-gardener.py lock            # packages/kubernetes is a minor the pin supports
 
 Four things move together and only `bump` writes them: VERSION; NODE_AGENT_DIGEST, the
