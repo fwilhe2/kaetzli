@@ -15,6 +15,7 @@ systemd-journald.service 4.9
 systemd-logind.service 2.8
 systemd-networkd.service 2.9
 systemd-resolved.service 2.2
+systemd-timedated.service 2.3
 systemd-timesyncd.service 2.1
 systemd-udevd.service 7.0
 systemd-userdbd.service 2.3
