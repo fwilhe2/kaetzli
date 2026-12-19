@@ -5,11 +5,11 @@
 # Held to a minor the pinned Gardener release supports (test/gardener.env's
 # KUBERNETES_MINORS): its node-agent refuses any other kubelet. check-updates proposes
 # nothing beyond them, and CI's sources job fails a pin outside (check-gardener.py lock).
-VERSION="1.38.0"
+VERSION="1.37.4"
 PACKAGE="kubernetes-${VERSION}"
 TARBALL="$PACKAGE.tar.gz"
 URL="https://github.com/kubernetes/kubernetes/archive/refs/tags/v${VERSION}.tar.gz"
-SHA256="830b964b2f7a2c940c4f04dca24e15f2b47de40190f76d6a5be0e09dc8f949ac"
+SHA256="d60674e847e545c45746bbb87cff08136254af81485319ba14093c94e73abeea"
 LICENSE="Apache-2.0"
 CPE="cpe:2.3:a:kubernetes:kubernetes:${VERSION}:*:*:*:*:*:*:*"
 EXTENSION=kubernetes
