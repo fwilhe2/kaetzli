@@ -1,14 +1,14 @@
 # Our own toolchain
 
-**Status: proposal, partly implemented.** Implemented: phase 1 (`builder/toolchains/`,
-[build inputs](../guides/build-container.md)). Phases 2 and 3 would reverse a stated aim,
-that the Debian builder image is the C toolchain (`CLAUDE.md`,
-[what-kaetzli-is.md](../what-kaetzli-is.md)); adopting either is a decision to change that
-aim, and both files change with it. None of the six project constraints is affected.
+**Status: partly implemented.** Phase 1, which adds pinned upstream Go and Rust toolchains,
+is complete ([build inputs](../guides/build-container.md)). Phases 2 and 3 would change the
+project's stated choice to use the Debian builder as its C toolchain. Any decision to adopt
+those phases should update both `CLAUDE.md` and the [design overview](../what-kaetzli-is.md).
+The proposal does not affect the project's six constraints.
 
-The goal: take the latest gcc, Go, Rust and libraries when upstream releases them, not
-when Debian uploads them to sid. The phases below are independent enough to stop after any
-of them.
+The goal is to use current GCC, Go, Rust, and library releases soon after upstream publishes
+them, rather than waiting for Debian to upload them to sid. The phases are independent, so
+the project could stop after any phase.
 
 ## What couples us to sid today
 

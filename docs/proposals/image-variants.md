@@ -3,8 +3,8 @@
 **Status: proposal.** The build currently assembles one userspace tree into two formats:
 EROFS for VMs and OCI for containers. It does not select different package sets.
 
-This document outlines a way to add smaller or specialized images without compiling every
-package again. It is not an implementation guide; the current build is described in
+This proposal outlines how to add smaller or specialized images without recompiling every
+package. For a description of the current build, see
 [How the build works](../guides/how-it-works.md).
 
 ## Separate image content from output format
@@ -57,9 +57,9 @@ them.
 - Choose and validate a line-oriented configuration format.
 - Decide how `/etc` overlays and `extra/` files interact with package selection.
 - Set per-variant size budgets and tests before adding variants to CI.
-- Consider a self-bootable disk platform separately; it requires a partition table and
-  bootloader, unlike the current EROFS filesystem image ([cloud VPS](cloud-vps.md) is
-  one use).
+- The project now supports self-bootable UEFI disks; see the
+  [bootable disk guide](../guides/disk.md). Consider how those disks fit into the variant
+  model if variants are implemented.
 
 ## An appliance variant: exec only from dm-verity (IPE)
 

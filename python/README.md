@@ -1,7 +1,8 @@
 # python/
 
-The `kaetzli` package: the code behind the Python scripts in `test/` and `tools/`, its
-tests, and the one lock file for all of them. None of it ever reaches an image.
+The `kaetzli` package contains the shared code used by Python scripts in `test/` and
+`tools/`, along with their tests and dependency lock file. The package is used only by the
+build and test tooling; it is not included in the images.
 
 ```
 launch.py            what each entry point calls: stdlib only, keeps .venv equal to the
@@ -56,12 +57,12 @@ and the lint covers it as `../image/*.py`.
 
 ## Running
 
-The host's `python3`, 3.12 or newer, with `venv` (on Debian and Ubuntu, the
-`python3-venv` package; Fedora has it already). Nothing else: on first use `launch.py`
-makes `python/.venv` with `python3 -m venv` and installs `requirements.txt` into it with
-`pip install --require-hashes --no-deps`, which takes about fifteen seconds. When the
-lock or the interpreter changes it makes the venv again from scratch. `src/` is on the
-venv's path through a `.pth` file; the package itself is never built or installed.
+Use the host's Python 3.12 or newer with `venv`. On Debian and Ubuntu, install the
+`python3-venv` package if needed; Fedora includes it by default. On first use,
+`launch.py` creates `python/.venv` and installs `requirements.txt` with
+`pip install --require-hashes --no-deps` (about fifteen seconds). It recreates the
+environment when the lock file or Python interpreter changes. A `.pth` file adds `src/`
+to the environment's import path; the package itself is not built or installed.
 
 ```sh
 ./test/cve-scan.py output                  # an entry point, from any directory
@@ -70,27 +71,25 @@ python3 launch.py pytest                   # the tests, or any module, in the ve
 python3 launch.py ruff check . ../image/*.py && python3 launch.py ruff format --check . ../image/*.py
 ```
 
-**No uv**, here or in CI: it is one company's tool, and venv, pip and pip-tools do
-the job (CLAUDE.md, *Host-side code*). **3.12 is the baseline**, in `pyproject.toml`,
-ruff's target and `.python-version`; the Python workflow tests it and the newest
-release.
+The project uses the standard `venv` and `pip` tools, with `pip-tools` to manage the lock
+file. Python 3.12 is the minimum version declared in `pyproject.toml`, Ruff's target, and
+`.python-version`; CI tests it and the newest Python release.
 
 ## Dependencies
 
-Never `pip install` anything by hand, into the venv or elsewhere. A dependency is a line
-in `requirements.in`, argued there and in the pull request like a package (CLAUDE.md,
-*Host-side code*), and a run of `./lock.sh`, which compiles `requirements.txt` with
-pip-tools: every version pinned, every file hashed, on Python 3.12 in a `python:3.12`
-container, with the pip-tools pinned in the lock. Existing pins are kept;
-`./lock.sh --upgrade-package NAME` moves one. The Python workflow recompiles and fails
-on any difference. Dependabot proposes updates to the lock once a release is two weeks
-old; the Python workflow tests them.
+Add dependencies to `requirements.in`; do not install them manually into the virtual
+environment. Explain the dependency in the file and pull request, following the guidance in
+`CLAUDE.md` under *Host-side code*. Run `./lock.sh` to compile the hashed
+`requirements.txt` lock with pip-tools inside a Python 3.12 container. Existing pins are
+preserved. Use `./lock.sh --upgrade-package NAME` to update one dependency. The Python
+workflow recompiles the lock and fails if it differs. Dependabot proposes lock updates
+after a release has been available for two weeks, and CI tests those updates.
 
 ## Adding a script
 
-1. The code is a module under `src/kaetzli/` with a `main(argv)`, run through
-   `kaetzli.report.run`, so a `Note` ends the report with exit 0.
-2. The entry point in `test/` or `tools/` is the five lines `test/cve-scan.py` is.
-3. Tests first: they fail, then the module makes them pass. A port of a bash script
-   also gets a golden test: the bash version's output on fixtures, committed, which the
-   Python must reproduce byte for byte, deliberate fixes excepted and said so.
+1. Implement a module under `src/kaetzli/` with a `main(argv)` function and run it through
+   `kaetzli.report.run`. A `Note` ends the report with exit status 0.
+2. Add a short entry point under `test/` or `tools/`, following `test/cve-scan.py`.
+3. Add tests for the module. When porting a Bash script, include a golden test containing
+   the original script's output on fixtures. The Python version should reproduce that
+   output byte for byte, except for intentional changes documented in the test.

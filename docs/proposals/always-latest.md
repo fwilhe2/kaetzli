@@ -1,11 +1,11 @@
 # Always running the latest build
 
-**Status: proposal, partly implemented.** Implemented: a release for every green build
-of `main` ([release.md](release.md)), nightly upstream updates merged when green,
-verified fetching, and replacing a VM's root while its `/var` stays (`tools/vm.sh
-update`/`restart`, the launcher's `update`). Not yet: everything under *Gaps*, in
-particular a Kubernetes node upgrade that works without a person running it, and a way
-back when a new build fails to boot.
+**Status: partly implemented.** The project publishes each successful `main` build
+([release model](release.md)), merges upstream updates when CI passes, verifies downloaded
+images, and can replace a VM's root while preserving `/var` (`tools/vm.sh update` and
+`restart`, or the launcher's `update`). The remaining gaps are described below. In
+particular, Kubernetes nodes still need an automated replacement workflow, and machine
+rollback does not detect application failures after a snapshot has booted.
 
 ## The idea
 
@@ -44,9 +44,9 @@ file under `~/.config/containers/systemd/`, which lives on `/var` (`/home` →
 workload uses can follow the same model through `podman auto-update` (`AutoUpdate=registry`
 in the Quadlet file).
 
-What it takes for that to be "exceptionally easy" is listed under *Gaps*: nothing
-updates without a command, nothing goes back by itself, and a rootful Quadlet has no
-place that survives a reboot.
+The remaining work is listed under *Gaps*: updates still require a command, rollback does
+not monitor application health, and rootful Quadlet configuration has no documented
+persistent location.
 
 ## A Kubernetes cluster
 
@@ -76,12 +76,12 @@ Version skew is the largest of them.
    Needed: a host-side timer, or a `--watch` mode in the launcher, that fetches, verifies
    and restarts in a maintenance window. A guest cannot update itself, since the host
    owns the image files.
-2. **No way back.** When a new snapshot does not boot, or boots without the workload,
-   the machine stays broken until someone notices. `vm.sh` deletes the previous pinned
-   image as soon as it copies the new one. Needed: keep the previous image, boot the new
-   one, wait for ssh and `systemctl is-system-running`, and boot the old one again when
-   that fails. systemd's boot assessment (boot counting, `systemd-bless-boot`) does this
-   for systemd-boot and UKIs; with direct kernel boot it has to be the host's job.
+2. **Rollback after an application failure.** The launcher returns to the previous
+   snapshot if the new one fails to boot or SSH does not become available before the
+   timeout. It does not check whether the workload is healthy after boot. An
+   application-level health check could detect that case and trigger rollback. Restoring
+   the old image may not be sufficient if the new image has already migrated `/var`; see
+   the next item.
 3. **`/var` only moves forward.** Software on the image may migrate its state in `/var`
    on first start (podman's database, etcd, the kubelet's checkpoints), and an older
    image may not read it afterwards. A rollback is only safe with a snapshot of `/var`
@@ -99,10 +99,10 @@ Version skew is the largest of them.
    *Risk* for why some users want a lag. Snapshots are kept long enough that `update
    --min-age 3d` (the newest snapshot that is at least three days old) would be a
    flag, not a channel.
-7. **Authenticity is checked only where `gh` exists** — in `fetch-image.sh`. The
-   launcher checks it itself (`kaetzli update` refuses a snapshot whose `SHA256SUMS` has
-   no attestation by `ci.yml` on main; `go/internal/attest`), so an updater built on it
-   needs nothing else.
+7. **Image authenticity must be preserved by future updaters.** `tools/fetch-image.sh`
+   checks bundle signatures and can require attestations with `REQUIRE_ATTESTATION=1`.
+   The standalone launcher verifies snapshot attestations without requiring `gh`. Any
+   future updater should perform these checks before installing an image.
 
 ### For Kubernetes
 

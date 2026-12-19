@@ -1,7 +1,8 @@
 # Build reproduction
 
-**Status: partly implemented.** Implemented: an independent end-to-end rebuild of a
-release, `tools/rebuild-release.py` (below), run weekly with an attestation of the result. Not yet: a recipe artifact.
+**Status: partly implemented.** The project independently rebuilds a release each week
+with `tools/rebuild-release.py` and attests the result. An artifact containing the complete
+build recipe has not been implemented.
 
 Archiving the full build recipe as an artifact remains a proposal. Package source patches
 and upstream patch series are implemented; see the [patches guide](../guides/patches.md).

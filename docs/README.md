@@ -1,12 +1,13 @@
 # Documentation
 
-Guides describe current behavior. Proposals track design work and its implementation
-status; some are now partly or fully implemented.
+The guides explain behavior that is currently implemented. The proposals describe design
+work and state how much of each proposal has been implemented; some are now partly or
+fully complete.
 
 ## Guides
 
-- [What kaetzli is](what-kaetzli-is.md): the design choices and how each is enforced, for
-  people who already build images.
+- [What kaetzli is](what-kaetzli-is.md): the project's design choices and how they are
+  enforced, for readers familiar with Linux image building.
 - [How the build works](guides/how-it-works.md): package builds, assembly, and CI.
 - [Build inputs](guides/build-container.md): builder and sources images.
 - [Patches](guides/patches.md): package patches, upstream patch series, and CVE fixes.
@@ -24,14 +25,15 @@ status; some are now partly or fully implemented.
 - [Own toolchain](proposals/own-toolchain.md): gcc, binutils, Go, Rust and library headers
   of our own instead of sid's; effort, build time and what each phase removes.
 - [Image variants](proposals/image-variants.md): select package sets at assembly time.
-- [Cloud VPS](proposals/cloud-vps.md): kaetzli as the system a VPS provider boots; which
-  providers fit, and the disk image that is missing.
+- [Cloud VPS](proposals/cloud-vps.md): using kaetzli as the operating system booted by a
+  VPS provider, including provider requirements and remaining integration work.
 - [macOS container host](proposals/container-host.md): use the image as a Podman VM.
-- [Releases](proposals/release.md): rolling, expiring snapshots as GitHub releases; no supported versions.
+- [Releases](proposals/release.md): the implemented rolling-release model, snapshot
+  retention, and lack of long-term supported versions.
 - [Always latest](proposals/always-latest.md): moving machines and Kubernetes nodes to
   every new snapshot by replacement, and what is missing for that.
-- [Launcher](proposals/launcher.md): one downloaded binary that runs machines on Linux,
-  macOS and Windows, without a checkout.
+- [Launcher](proposals/launcher.md): the Linux launcher that runs without a checkout, and
+  proposed support for additional platforms and VM-management features.
 - [Build reproduction](proposals/reproducing-a-build.md): archive the recipe as a future
   improvement; package patches are already supported ([guide](guides/patches.md)).
 - [Ideas from other builders](proposals/ideas-from-other-builders.md): checks, hardening
@@ -46,4 +48,5 @@ status; some are now partly or fully implemented.
 - [Auditability](proposals/compliance.md): what a corporate audit would find, and what
   would make one easier (change control, evidence, security policy).
 
-Host architecture and tool requirements are summarized in the [project README](../README.md#host-requirements).
+See the [project README](../README.md#host-requirements) for host architecture and tool
+requirements.

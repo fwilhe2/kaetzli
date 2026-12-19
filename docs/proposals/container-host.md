@@ -1,19 +1,18 @@
 # Linux VM as a macOS container host
 
-**Status: proposal.** This project does not currently provide a macOS container-host
-launcher or Podman machine integration. The idea is to run this Linux image in a VM on
-Apple silicon and connect host container tools to the guest's Podman service.
+**Status: proposal.** The project does not yet include a macOS container-host launcher or
+Podman machine integration. This proposal describes running kaetzli in a VM on Apple
+silicon and connecting macOS container tools to the guest's Podman service.
 
 ## Existing pieces
 
-The image already has a read-only dm-verity root, persistent `/var` support, Podman and
-rootless container support in extensions, and SSH access through boot credentials. The
-kernel includes the virtiofs, vsock, balloon, RNG, and virtio-console features needed for
-the proposed VM path.
+The image already provides a read-only dm-verity root, persistent `/var`, Podman and
+rootless container support in extensions, and SSH access through boot credentials. Its
+kernel includes virtiofs, vsock, balloon, RNG, and virtio-console support for this VM path.
 
-`tools/boot-vz.sh` is a manual vfkit boot path for Apple silicon. It is not a lifecycle
-manager and does not provide the host socket, port forwarding, or file-sharing experience
-expected from a container host.
+`tools/boot-vz.sh` provides a manual vfkit boot path for Apple silicon. It does not manage
+VM lifecycles or provide the host socket, port forwarding, and file sharing expected of a
+container host.
 
 ## Work required
 

@@ -1,7 +1,8 @@
 # How the build works
 
-The build has three stages: prepare pinned inputs, compile packages offline, and assemble
-images. CI runs package builds in parallel; a local full build compiles them sequentially.
+The build follows three stages: prepare pinned inputs, compile packages offline, and
+assemble the images. CI compiles packages in parallel. A local full build compiles them
+sequentially.
 
 ```text
 packages/*/env.sh + builder/deps.txt
@@ -21,10 +22,10 @@ packages/*/env.sh + builder/deps.txt
 
 ## Prepare inputs
 
-`tools/prep.sh` ensures the builder and sources images are available. Their tags are
-content-addressed by `tools/image-tags.sh`. The builder contains a pinned Debian snapshot
-and the reviewed dependencies in `builder/deps.txt`. The sources image contains package
-archives pinned by SHA256 in `packages/<name>/env.sh`.
+`tools/prep.sh` makes the builder and sources images available. The tags are derived from
+their inputs by `tools/image-tags.sh`. The builder uses a pinned Debian snapshot and the
+reviewed dependencies listed in `builder/deps.txt`. The sources image contains the package
+archives whose SHA-256 values are recorded in `packages/<name>/env.sh`.
 
 Preparation may use the network. `tools/fetch-sources.sh` verifies each archive before
 accepting it. `FRESH=1 ./tools/prep.sh` rebuilds the inputs instead of reusing cached
@@ -32,44 +33,47 @@ images.
 
 ## Build packages
 
-Run `./build.sh <package>` to build one package. The script loads its `env.sh`, prepares
-inputs, extracts the source if needed, and runs `packages/<name>/build.sh` in the builder
-with networking disabled. `builder/build-package.sh` provides compiler and install helpers
-and records package metadata for the SBOM.
+Run `./build.sh <package>` to build an individual package. The script reads its `env.sh`,
+prepares the required inputs, extracts the source if needed, and runs
+`packages/<name>/build.sh` in the builder with networking disabled. The
+`builder/build-package.sh` helper provides compiler and install functions and records
+package metadata for the SBOM.
 
-Each package installs into its own tree under `staging/`. Packages normally target
-`staging/<name>/rootfs`; packages with `EXTENSION=<name>` target
+Each package installs into its own tree under `staging/`. Most packages install into
+`staging/<name>/rootfs`; packages with `EXTENSION=<name>` install into
 `staging/<name>/extensions/<name>`. The glibc staging tree is the sysroot. Other libraries
 come from the builder's development packages and are checked against the runtime image.
 See [Linking](linking.md) for the ABI model and its limits.
 
-`tools/merge-staging.sh` rebuilds `rootfs/` and `extensions/` from the package trees. It
-fails if multiple packages install the same path. Do not edit these merged trees by hand;
-the next merge replaces them.
+`tools/merge-staging.sh` builds `rootfs/` and `extensions/` from the package trees. It
+reports an error if multiple packages install the same path. Avoid editing these merged
+trees directly because the next merge replaces them.
 
 ## Assemble images
 
-`tools/build-image.sh` builds packages, merges their staging trees, and runs
-`image/build-rootfs.sh` in the pinned image-assembly container. Use
+`tools/build-image.sh` builds packages, merges their staging trees, and invokes
+`image/build-rootfs.sh` inside the pinned image-assembly container. Use
 `./tools/build-image.sh --image-only` to skip package builds and reassemble the existing
-merged trees. Before assembling, it runs `test/check-rootfs-deps.py rootfs` and stops on an
-unresolved library, as CI's `rootfs` job does; `--allow-unresolved` downgrades that to a
-warning for exploring a partial tree, and is never used in CI.
+merged trees. Before assembly, the script runs `test/check-rootfs-deps.py rootfs` and stops
+if a library is unresolved, as the CI `rootfs` job does. The `--allow-unresolved` option
+changes this error to a warning, which can be useful when exploring an incomplete tree. CI
+does not use this option.
 
 Assembly copies `rootfs/`, adds files from `image/files/`, trims build-only files, generates
 configuration and SBOM data, then writes the requested image format:
 
-- `erofs`: `output/rootfs.erofs` and `output/rootfs.cmdline`. The EROFS root and dm-verity
-  tree share a file; the command line contains the root hash.
-- `oci`: `output/kaetzli-oci.tar`, an OCI archive of userspace without the kernel or systemd.
-  `./test/oci-trim.py` reports what it leaves out of the disk image, by area, and runs the
-  shared-library check on its layer to show nothing left behind needs what was removed.
+- `erofs`: writes `output/rootfs.erofs` and `output/rootfs.cmdline`. The EROFS root and
+  dm-verity tree share a file, and the command line contains the root hash.
+- `oci`: writes `output/kaetzli-oci.tar`, an OCI archive of userspace without the kernel or
+  systemd. `./test/oci-trim.py` reports which files are omitted from this image and checks
+  that the remaining files do not depend on removed shared libraries.
 
-Staged extensions are assembled into `output/extensions/` and `output/confexts/`.
-With `--extra DIR` (never in CI), files from that directory are added to both image formats
-after the trim. The overlay is additive only and refuses security-sensitive paths, setuid
-files and file capabilities; the paths it adds are printed, written to
-`output/extra-files-<flavour>.txt`, and recorded in the SBOM as `SPDXRef-LocalExtra`.
+Staged extensions are assembled under `output/extensions/` and `output/confexts/`. The
+`--extra DIR` option adds files from a filesystem-shaped directory to either image format
+after trimming; CI does not use this option. It only adds new files and rejects
+security-sensitive paths, setuid files, and file capabilities. Added paths are printed,
+listed in `output/extra-files-<flavour>.txt`, and recorded in the SBOM as
+`SPDXRef-LocalExtra`.
 
 ## Checks and CI
 

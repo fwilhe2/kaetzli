@@ -1,15 +1,15 @@
 # A GitHub Actions runner
 
-**Status: proposal.** Nothing here is implemented. It plans how kaetzli runs GitHub Actions
-jobs as a self-hosted runner, one job per VM, and where the runner itself lives.
+**Status: proposal.** This document describes a self-hosted GitHub Actions runner that runs
+each job in its own kaetzli VM, and considers where the runner service should live.
 
 ## Goal
 
-**One VM per job, thrown away afterwards.** The host asks GitHub for a just-in-time (JIT)
-runner configuration and boots kaetzli with it. The runner takes one job, then the VM
-powers off and its `/var` disk is deleted. Nothing from one job, whether a cache, a planted
-binary or a leaked token, reaches the next one. The verified read-only root means the job
-cannot change the machine the next job boots.
+Run each job in a separate VM and delete the VM after the job finishes. The host requests a
+just-in-time (JIT) runner configuration from GitHub and starts kaetzli with it. After the
+runner completes one job, the VM shuts down and its `/var` disk is removed. This prevents
+files, cached data, or credentials from one job carrying over to the next. The read-only,
+verified root also prevents a job from modifying the system image used for later jobs.
 
 This is the isolation that hosted runners give, on hardware you own. Container-per-job
 setups such as actions-runner-controller give less, because jobs share one kernel.

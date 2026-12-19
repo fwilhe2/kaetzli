@@ -1,6 +1,7 @@
 # kaetzli 🐱
 
-The name is Swiss German for a little cat (Kätzli), with the -li ending a nod to other open source projects.
+The name is Swiss German for “little cat” (Kätzli). The `-li` ending also nods to other
+open-source projects.
 
 kaetzli builds a small Linux system for virtual machines and containers. Packages
 are built from pinned source archives, assembled into a read-only EROFS disk image, and
@@ -9,13 +10,13 @@ tools without changing the base image.
 
 ![kaetzli logo](./kaetzli.jpeg)
 
-The project targets QEMU and Firecracker on Linux, and Apple's Virtualization.framework on
-Apple silicon. The EROFS image is a read-only filesystem, not a self-booting disk: a VM
-launcher supplies the matching kernel and command line. It is built from pinned source
-archives in a pinned Debian builder image, with separately pinned upstream Go and Rust
-toolchains; it is not a self-hosting Linux From Scratch build. The base includes systemd,
-glibc, bash, coreutils, networking tools, and the container-runtime components needed by
-`crun`. It has no package manager and does not target physical hardware.
+kaetzli runs in QEMU and Firecracker on Linux, and in Apple's Virtualization.framework on
+Apple silicon. Its EROFS root is read-only and needs a separate kernel and command line to
+boot. Builds use pinned source archives and a pinned Debian builder image, with Go and Rust
+toolchains pinned separately. kaetzli is not a self-hosting Linux From Scratch build. The
+base system includes systemd, glibc, bash, coreutils, networking tools, and the libraries
+and utilities required by `crun`. It has no package manager and is not intended for physical
+hardware.
 
 ## Images and extensions
 
@@ -27,19 +28,19 @@ glibc, bash, coreutils, networking tools, and the container-runtime components n
 | `output/extensions/*.raw` | Optional system extensions, including Podman, Kubernetes, and debugging tools. |
 | `output/confexts/*.raw` | Configuration extensions used with the corresponding system extension. |
 
-The disk root is verified by dm-verity at read time. `/var`, `/tmp`, and `/run` are
-temporary filesystems by default. `/home` and `/root` point into `/var`; attach a writable
-`/var` disk when state must survive reboot. The `vm.sh` workflow creates and manages one
-for each VM.
+At runtime, dm-verity verifies blocks from the disk root. By default, `/var`, `/tmp`, and
+`/run` are temporary filesystems. `/home` and `/root` point into `/var`, so attach a
+writable `/var` disk to preserve state across reboots. `vm.sh` creates and manages a
+separate `/var` disk for each VM.
 
-Green builds of `main` are published as [releases](https://github.com/fwilhe2/kaetzli/releases):
-rolling snapshots of these files for both architectures, with SBOMs and `SHA256SUMS`,
-kept for at least 37 days. Each release's notes show how to boot it with QEMU, either as
-root and kernel or as the disk (`disk-<arch>.qcow2`).
+Successful image builds of `main` are published as [rolling releases](https://github.com/fwilhe2/kaetzli/releases)
+for both architectures. Each release includes SBOMs and `SHA256SUMS` and is retained for
+at least 37 days. Its notes explain how to boot with QEMU using either the root image and
+kernel or the bootable disk (`disk-<arch>.qcow2`).
 
-System extensions are EROFS images merged by systemd-sysext at boot; configuration
-extensions use systemd-confext. Extensions attached by the VM tools are read-only and
-dm-verity verified. Extensions installed under `/var` are not verified.
+System extensions are EROFS images that systemd-sysext merges at boot. Configuration
+extensions use systemd-confext. Images attached by the VM tools are read-only and verified
+with dm-verity. Extensions loaded from `/var` are not verified.
 
 ## Quick start
 
@@ -53,21 +54,21 @@ kaetzli start --ext podman
 kaetzli ssh
 ```
 
-It downloads and verifies the latest snapshot, keeps each machine's `/var`, and has
-`vm.sh`'s commands (`start`, `ssh`, `console`, `stop`, `list`, `info`, `update`, `rm`).
+The launcher downloads and verifies the latest snapshot and keeps each machine's `/var`
+data. It supports `start`, `ssh`, `console`, `stop`, `list`, `info`, `update`, and `rm`.
 
-Updates roll back: `kaetzli update` fetches the newest snapshot, which each machine boots
-at its next start. A machine whose new snapshot does not come up (a kernel panic, or no ssh
-before the timeout) is restarted on the snapshot it last came up on, and skips the failed
-one from then on. `kaetzli rollback` pins a machine to the snapshot before;
-`kaetzli start --snapshot latest` follows the newest again.
+Run `kaetzli update` to fetch the newest snapshot. Machines use it at their next start. If
+the new snapshot fails to boot, or SSH does not become available before the timeout, the
+launcher restarts the machine with the last snapshot that booted successfully and skips the
+failed snapshot on future starts. Use `kaetzli rollback` to pin a machine to its previous
+snapshot, or `kaetzli start --snapshot latest` to follow the newest snapshot again.
 
-On amd64, `kaetzli start --secure-boot` boots under UEFI Secure Boot (needs OVMF:
-`ovmf` on Debian and Ubuntu, `edk2-ovmf` on Fedora): the firmware boots only the kernel,
-command line and extensions that start chose. See [Secure Boot](docs/guides/secure-boot.md).
+On amd64, `kaetzli start --secure-boot` enables UEFI Secure Boot. It requires OVMF
+(`ovmf` on Debian or Ubuntu, `edk2-ovmf` on Fedora). The firmware verifies the kernel,
+command line, and extensions selected at startup. See [Secure Boot](docs/guides/secure-boot.md).
 
-From a checkout, `tools/vm.sh` does the same and more. Fetch the latest snapshot and start
-the default VM with Podman:
+From a checkout, `tools/vm.sh` provides the same workflow and additional machine-management
+commands. Fetch the latest snapshot and start the default VM with Podman:
 
 ```sh
 ./tools/vm.sh update
@@ -81,9 +82,10 @@ Connect as the unprivileged `user` account, then run a rootless container:
 podman run --rm docker.io/library/alpine:latest echo hello from kaetzli
 ```
 
-The VM keeps its `/var` data when stopped. Exit the shell and stop it with
-`./tools/vm.sh stop`. Commands use the default machine automatically; `vm.sh` verifies
-downloaded images before installing them. See [Machines](#machines) to manage more VMs.
+The VM keeps its `/var` data when stopped. Exit the shell, then stop the VM with
+`./tools/vm.sh stop`. Commands use the default machine unless you specify another one.
+`vm.sh` verifies downloaded images before installing them. See [Machines](#machines) to
+manage multiple VMs.
 
 The published OCI image can also run under Podman or Docker. It has no package manager;
 see [`examples/nginx`](examples/nginx/README.md) for software compiled for an image built on
@@ -91,11 +93,11 @@ top of kaetzli, and [`examples/grind`](examples/grind/README.md) for a finished 
 
 ## Host requirements
 
-The project builds and publishes `amd64` and `arm64` OCI images. Building from source
-requires Podman. Fetching a snapshot needs only `curl`; a CI run's artifacts
-(`fetch-image.sh --run`) need an authenticated GitHub CLI (`gh`). QEMU runs
-with or without KVM, though KVM is recommended. Firecracker requires KVM on Linux;
-Virtualization.framework support is for Apple silicon. The Kubernetes demo requires KVM and
+The project builds and publishes OCI images for `amd64` and `arm64`. Building from source
+requires Podman. Fetching a release snapshot requires `curl`; fetching artifacts from a CI
+run with `fetch-image.sh --run` also requires an authenticated GitHub CLI (`gh`). QEMU can
+run with or without KVM, though KVM improves performance. Firecracker requires KVM on Linux.
+Virtualization.framework support is for Apple silicon. The Kubernetes demo needs KVM and
 about 8 GB of RAM.
 
 ## Build
@@ -106,11 +108,12 @@ Build all packages and assemble both image formats:
 ./tools/build-image.sh
 ```
 
-The build requires Podman and runs package builds in the repository's builder image. Each
-package is declared in `packages/<name>/env.sh` and built by `packages/<name>/build.sh`.
-Package archives are pinned by version and checksum. Package compilation runs without
-network access. See [How the build works](docs/guides/how-it-works.md) for the build flow
-and [Build inputs](docs/guides/build-container.md) for the builder and source images.
+The build requires Podman. It compiles each package in the repository's builder image.
+Package metadata lives in `packages/<name>/env.sh`, and `packages/<name>/build.sh` contains
+the build steps. Source archives are pinned by version and checksum; package compilation
+runs without network access. See [How the build works](docs/guides/how-it-works.md) for the
+build flow and [Build inputs](docs/guides/build-container.md) for details about the builder
+and source images.
 
 Useful variants:
 
@@ -157,10 +160,11 @@ See [Debugging](docs/guides/debugging.md) for console and log details.
 
 ## Bootable disk
 
-The root and kernel also come as one GPT disk for VMMs and clouds that boot disks through
-UEFI firmware: the unified kernel image on an EFI system partition, the verified root, and
-a blank `/var` that is formatted at first boot. `tools/build-image.sh` makes it with the
-defaults; releases publish it as `disk-<arch>.qcow2`.
+The root and kernel are also available together as a GPT disk for VMMs and clouds that boot
+UEFI disks. The disk contains a unified kernel image on an EFI system partition, the
+verified root, and a blank `/var` partition that is formatted on first boot.
+`tools/build-image.sh` creates this disk with the default settings; releases publish it as
+`disk-<arch>.qcow2`.
 
 ```sh
 ./tools/fetch-image.sh --disk               # the latest snapshot's, verified
@@ -173,9 +177,9 @@ See [Bootable disk](docs/guides/disk.md) for options and how to boot or upload i
 
 ## Machines
 
-`tools/vm.sh` manages QEMU machines under `output/vms/`. Each has its own `/var` disk,
-machine ID, SSH key, and image. The default machine is `kaetzli`; add a name when you want
-more than one. Image updates are picked up on the next start.
+`tools/vm.sh` manages QEMU machines under `output/vms/`. Each machine has its own `/var`
+disk, machine ID, SSH key, and image. The default name is `kaetzli`; supply a name to
+create or manage additional machines. Machines use image updates the next time they start.
 
 ```sh
 ./tools/vm.sh start dev --ext podman --mem 4096 --size 20G
@@ -187,19 +191,19 @@ more than one. Image updates are picked up on the next start.
 ./tools/vm.sh list
 ```
 
-`ssh` runs as the unprivileged `user` by default; use `--root` for administration. `stop`
-keeps the machine and its data. `snapshot`, `restore`, and `resize` manage its `/var` disk.
-Use `./tools/vm.sh --help` for commands.
+By default, `ssh` connects as the unprivileged `user`; pass `--root` for administrative
+access. `stop` preserves the machine and its data. Use `snapshot`, `restore`, and `resize`
+to manage its `/var` disk. Run `./tools/vm.sh --help` for the full command list.
 
 ## System extensions
 
-Extensions add software to a machine without rebuilding the base. The repository provides
-`podman`, `kubernetes`, and `debug` extensions. Attach one or more at boot with
-`--ext podman,debug` when starting a VM.
+Extensions add software without requiring a new base image. The repository provides
+`podman`, `kubernetes`, and `debug` extensions. Attach one or more when starting a VM, for
+example with `--ext podman,debug`.
 
-Podman includes Quadlet and rootless container support. The Kubernetes extension includes
-kubelet, kubeadm, kubectl, containerd, crictl, and CNI plugins. A Kubernetes node needs persistent
-storage for `/var`. To start the included three-node demo:
+The Podman extension includes Quadlet and rootless container support. The Kubernetes
+extension includes kubelet, kubeadm, kubectl, containerd, crictl, and CNI plugins. Each
+Kubernetes node needs persistent storage for `/var`. Start the included three-node demo with:
 
 ```sh
 ./tools/k8s-demo.py up
@@ -207,74 +211,70 @@ storage for `/var`. To start the included three-node demo:
 ./tools/k8s-demo.py down
 ```
 
-The demo requires KVM, about 8 GB of RAM, and access to `registry.k8s.io` and `ghcr.io`.
-[System extensions](docs/guides/sysext.md) explains how extensions are built, attached,
-and verified. The
-[documentation index](docs/README.md) links to build guides and design proposals.
+The demo requires KVM, about 8 GB of RAM, and network access to `registry.k8s.io` and
+`ghcr.io`. [System extensions](docs/guides/sysext.md) explains how to build, attach, and
+verify extensions. The [documentation index](docs/README.md) links to the guides and design
+proposals.
 
 ## Verification and maintenance
 
 CI builds both architectures and checks image contents, dependencies, licenses, symbols,
-kernel configuration, boot behavior, containers, extensions, and byte-for-byte image
-assembly reproducibility. It also reports known CVEs from the SBOMs; that scan is
-observational and does not gate the build. Kubernetes cluster and node-conformance jobs run
-separately and do not gate the required CI result. The main branch publishes a multi-arch
-OCI image as `latest` and by commit. Run an individual test with the image and kernel paths
-it requires, for example:
+kernel configuration, boot behavior, containers, extensions, and reproducibility of image
+assembly. The CVE scan reports findings from the SBOMs but does not gate the build.
+Kubernetes cluster and node-conformance jobs also run separately from the required CI
+result. The main branch publishes a multi-architecture OCI image tagged `latest` and with
+its commit. Run an individual test with the image and kernel paths it needs, for example:
 
 ```sh
 ./test/podman.py output/rootfs.erofs rootfs/boot/bzImage
 ```
 
-The complete source of any build, for a GPL source request, is one command: the
-repository at that commit plus every upstream tarball and patch from its sources image
-(each release tags it `ghcr.io/fwilhe2/kaetzli/sources:<release>`), each checked against
-the commit's pins, in `output/source/<commit>/`:
+To assemble the complete source corresponding to a build for a GPL source request, run:
 
 ```sh
 ./tools/corresponding-source.py 20261107.094545-751   # a release name, or a commit (BUILD_ID)
 ```
 
-Every build on main signs what it publishes: the OCI images get a SLSA provenance and
-their SBOM, and each boot bundle file gets a provenance (disk image, command line,
-kernel, extensions). To check that a file or image came from this repository's CI and
-which commit built it:
+Each main-branch build publishes attestations for its OCI images and their SBOMs, as well
+as for each boot-bundle file (disk image, command line, kernel, and extensions). Use
+`gh attestation verify` to check that an asset came from this repository's CI and identify
+the commit that produced it:
 
 ```sh
 gh attestation verify oci://ghcr.io/fwilhe2/kaetzli/kaetzli:latest -R fwilhe2/kaetzli
 gh attestation verify output/boot-image/rootfs.erofs -R fwilhe2/kaetzli
 ```
 
-`tools/fetch-image.sh` checks the bundle's signature itself; `REQUIRE_ATTESTATION=1`
-makes it refuse a run that has none. The launcher verifies every snapshot's attestation
-without `gh` before it downloads anything else.
+`tools/fetch-image.sh` checks the bundle signature. Set `REQUIRE_ATTESTATION=1` to make it
+reject bundles without an attestation. The launcher verifies each snapshot's attestation
+without requiring `gh` before downloading the remaining files.
 
-You need not trust CI either: a release rebuilds from its commit on your machine, and the
-tool says whether every asset is byte-identical to the published one (hours the first time;
-see [Build reproduction](docs/proposals/reproducing-a-build.md)):
+You can also rebuild a release locally and compare each asset byte for byte with the
+published version. The first build may take several hours; see [Build reproduction](docs/proposals/reproducing-a-build.md):
 
 ```sh
 ./tools/rebuild-release.py 20261107.171105-764
 ```
 
-`./tools/check-updates.py` checks pinned package versions, vendored second tarballs and
+`./tools/check-updates.py` checks package versions, additional vendored archives, and
 upstream patch series. `./tools/bump-version.sh <package> <version>` updates a package pin
-and checksum. The update workflow opens pull requests for available updates at 17:00 UTC,
-and those whose CI is green are merged between 20:00 and 05:00 UTC. Label one `hold` to
-keep it out; closing it only skips that night.
+and checksum. The update workflow opens pull requests for available updates at 17:00 UTC.
+Pull requests with green CI are merged between 20:00 and 05:00 UTC. Add the `hold` label to
+keep a pull request out of the merge window; closing it only skips that night's run.
 
-A package can carry patches in `packages/<name>/patches/`; `./tools/check-patches.sh`
-tests in seconds whether they apply. See [Patches](docs/guides/patches.md).
+A package can carry patches in `packages/<name>/patches/`. Run
+`./tools/check-patches.sh` to check that they apply. See [Patches](docs/guides/patches.md).
 
-To add a package, create `packages/<name>/env.sh` and `packages/<name>/build.sh`; declare
-its version, source URL, checksum, and license in `env.sh`. See `CLAUDE.md` for build-system
-constraints and common pitfalls.
+To add a package, create `packages/<name>/env.sh` and `packages/<name>/build.sh`. In
+`env.sh`, declare its version, source URL, checksum, and license. See `CLAUDE.md` for
+build-system constraints and common pitfalls.
 
 ## License
 
-This repository is under the [MIT License](LICENSE). The images are free software built
-from other projects, each under its own license: the texts ship in
-`/usr/share/licenses/<package>/`, the SBOM (`/usr/share/kaetzli/sbom.json`, and each
-release's assets) lists every package's license and source, and each release names the
-sources image with every tarball and patch the build used. The images come with
-ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law.
+This repository is available under the [MIT License](LICENSE). The images contain free
+software from other projects, each distributed under its own license. License texts are
+installed under `/usr/share/licenses/<package>/`. The SBOM
+(`/usr/share/kaetzli/sbom.json`, also included with each release) lists each package's
+license and source. Each release identifies the sources image containing the tarballs and
+patches used for the build. The images come with ABSOLUTELY NO WARRANTY, to the extent
+permitted by applicable law.

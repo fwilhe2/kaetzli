@@ -1,9 +1,9 @@
 # Linking: build-time libraries and runtime compatibility
 
-Packages compile in the Debian builder but run against libraries in the image. The build
-uses the staged glibc sysroot; other headers and libraries usually come from the builder's
-development packages. This keeps package builds independent, but it requires checking ABI
-compatibility between the builder libraries and the versions shipped in the image.
+Packages compile in the Debian builder and run against the libraries shipped in the image.
+They use the staged glibc sysroot; headers and other libraries usually come from the
+builder's development packages. This keeps package builds independent, but means the build
+must check that the runtime libraries provide the ABI each package uses.
 
 ## What the binary records
 
@@ -26,10 +26,10 @@ and inline functions are compiled into the executable and cannot be checked by t
 
 ## The compatibility rule
 
-Building against Debian's library headers and running against this image's libraries works
-when the shipped library provides the ABI used by the binary. A newer header can declare
-symbols absent from the older runtime library. It can also change structures or constants,
-which static symbol checks cannot detect.
+Building with Debian's headers and running against the image's libraries is safe only when
+those libraries provide the ABI used by the binary. Newer headers may declare symbols
+missing from an older runtime library. They may also change structures or constants in ways
+that static symbol checks cannot detect.
 
 glibc is built into the sysroot so packages compile against the same glibc shipped in the
 image. For other libraries, the repository checks:
@@ -40,15 +40,15 @@ image. For other libraries, the repository checks:
 | `test/check-symbol-versions.py` | Required symbol versions not provided by the runtime libraries. |
 | `test/check-symbol-resolution.py` | Unresolved non-weak symbols in the dependency closure. |
 
-These checks catch many ABI mismatches, but cannot prove compatibility of data layouts,
-constants, or behavior. Keep shipped libraries at or newer than the builder headers where
-possible, and configure optional dependencies out rather than linking against libraries
-that are absent from the image.
+These checks catch many ABI mismatches, but they cannot prove compatibility of data layouts,
+constants, or behavior. Where possible, build against headers that match the shipped
+libraries. Configure optional dependencies out rather than linking against libraries that
+are absent from the image.
 
 ## Investigate a mismatch
 
-Compare the builder and shipped versions with `./tools/header-skew.py`. In a booted guest,
-inspect library resolution with `LD_DEBUG`:
+Use `./tools/header-skew.py` to compare builder and runtime library versions. In a booted
+guest, use `LD_DEBUG` to inspect how the dynamic loader resolves libraries and symbols:
 
 ```sh
 LD_DEBUG=libs,bindings <program>

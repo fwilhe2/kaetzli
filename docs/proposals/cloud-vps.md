@@ -1,12 +1,12 @@
 # Kaetzli as a cloud VPS's own system
 
-**Status: proposal; the disk exists** ([bootable disk](../guides/disk.md):
-`tools/build-disk.sh`, virtio-blk or virtio-scsi, a key by `--ssh-key`, OpenStack's
-user data by `--cloud openstack`), booted under OVMF by `test/disk.py`; no provider
-has been tried. The
-provider notes are from the providers' documentation and community reports as of November
-2026; no provider has booted kaetzli yet. Firmware modes in particular change (Hetzner moved new x86 types to UEFI in 2023), so
-a test boot on the chosen provider settles each row.
+**Status: proposal.** The project can build a UEFI bootable disk with `tools/build-disk.sh`
+and test it under OVMF with `test/disk.py`. It supports virtio-blk and virtio-scsi, an
+optional persistent `/var` partition, SSH keys supplied with `--ssh-key`, and OpenStack
+user data supplied with `--cloud openstack` ([bootable disk](../guides/disk.md)). No cloud
+provider has been tested. The provider notes below reflect documentation and community
+reports reviewed in November 2026; firmware and image-import support can change, so test
+the selected provider before relying on these notes.
 
 Running kaetzli *inside* a VPS works today: install qemu on any Linux VPS and use the
 launcher or `tools/vm.sh` (slow without `/dev/kvm`, which many VPS types do not offer).
@@ -14,24 +14,24 @@ This proposal is about the other way: kaetzli as the operating system the provid
 
 ## What exists, and what a provider needs
 
-Today an image is a root filesystem (`rootfs.erofs`, verity appended), a kernel and a
-command line, which a VMM starts directly (`-kernel`). The UKI (`kaetzli.efi`, both
-arches) already bundles the kernel, that command line and systemd's EFI stub, so UEFI
-firmware can start it with no bootloader. A provider instead boots *a disk* through its
-firmware, and starts it without anything kaetzli reads today.
+The bootable disk is a GPT image containing a UEFI system partition with the UKI, an
+EROFS-and-verity root partition, and an optional `/var` partition. UEFI firmware starts the
+UKI directly; the disk does not need a separate bootloader. Provider-specific work remains
+around validating the disk format, firmware configuration, networking, and instance
+credentials.
 
-| Need | Today | What it would take |
+| Need | Current support | Remaining provider work |
 | --- | --- | --- |
-| A bootable disk | None: no partition table, ESP or bootloader ([image variants](image-variants.md) leaves a self-bootable disk platform open) | A host tool writing a raw GPT disk: an ESP with the UKI as `EFI/BOOT/BOOTX64.EFI` (`BOOTAA64.EFI` on arm64), and the EROFS+verity root as a partition. Output raw, qcow2 or `disk.raw` in a `.tar.gz` as the provider wants. |
-| Firmware | The UKI is UEFI only | UEFI providers need nothing more. A BIOS-only provider needs a bootloader on the disk too; this proposal leaves BIOS out. |
-| The root device | The command line names `/dev/vda` (`image/build-rootfs.sh`: "the one thing a consumer may have to rewrite") | The partition, under the provider's disk name: `/dev/vda2` on virtio-blk, `/dev/sda2` on virtio-scsi (Hetzner). The launcher's Go code already rewrites a UKI's command line (`go/internal/uki`); the tool would reuse it. |
-| Drivers | virtio-blk, virtio-scsi (`sd`), virtio-net, the serial console, VGA text console | Enough for KVM providers. NVMe, ENA, gVNIC and Hyper-V are absent, and adding them goes against constraint 2 (VMs, and only what a VM needs); a decision of its own if ever. |
-| Login | No passwords; ssh keys only by systemd credential, over qemu's fw_cfg | Providers pass no credentials, and cloud-init is Python (constraint 5). Either the key goes into the UKI's command line as `systemd.set_credential=ssh.authorized_keys.root:…` when the disk is built (one key per image; not secret, and not under the Secure Boot model there anyway), or a small bash + curl unit reads the provider's metadata service. |
-| Network | networkd, DHCP on `en*`/`eth*` | Fine wherever the provider runs DHCP, which every provider below does for IPv4. IPv6 is often static, from metadata: the same unit, if wanted. |
-| Console | Kernel and getty on the serial port | Web consoles are often VGA: `console=tty0` as well, on the disk's command line. Google Cloud and some others offer the serial port. |
-| State | `/var` in RAM, lost at shutdown | A third partition, or an attached volume, by `systemd.mount-extra=` on the command line. |
-| Updates | No package manager; snapshots replace each other | Rebuild the disk from a new snapshot and replace the server. Two root partitions with a switch is later work ([always latest](always-latest.md)). |
-| Secure Boot | The launcher enrolls the UKI's digest in its own OVMF variables | No provider lets you enroll your own db, so the firmware does not check the UKI. The root is still held to the verity hash, but nothing holds the UKI that carries it. |
+| Bootable disk | `tools/build-disk.sh` writes a GPT disk with an EFI system partition, UKI, EROFS-and-verity root, and optional `/var`. It can produce raw and qcow2 images. | Confirm each provider's accepted format, import process, and minimum disk size. |
+| Firmware | The UKI boots through UEFI without a separate bootloader. | BIOS-only providers need a bootloader and are not supported. |
+| Root device | The disk builder creates a command line that points to the root partition. | Verify that the provider exposes the expected virtio-blk or virtio-scsi device. |
+| Drivers | The kernel includes virtio-blk, virtio-scsi, virtio-net, serial-console, and VGA-console support. | Providers that require NVMe, ENA, gVNIC, or Hyper-V drivers are unsupported unless the kernel configuration changes. |
+| Login | Accounts have no passwords. `--ssh-key` adds a key to the UKI command line; `--cloud openstack` enables the OpenStack metadata user-data service. | Validate key delivery and metadata access on each provider. |
+| Network | systemd-networkd configures DHCP on `en*` and `eth*` interfaces. | Confirm DHCP behavior. IPv6 may require provider-specific metadata configuration. |
+| Console | The disk command line enables serial and VGA consoles. | Check which console the provider exposes to users. |
+| State | The disk can include a persistent `/var` partition. | Verify provider disk sizing and attachment behavior. |
+| Updates | There is no package manager; snapshots replace one another. | Rebuild the disk from a new snapshot and replace the server. An in-place root switch is future work ([Always latest](always-latest.md)). |
+| Secure Boot | The UKI can be signed with a user-owned key. The launcher can enroll the digest in its OVMF variable store. | Confirm whether the provider supports custom Secure Boot keys. The root's verity hash does not authenticate the UKI by itself. |
 
 ## Providers
 

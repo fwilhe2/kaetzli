@@ -1,18 +1,19 @@
 # Build dependencies between packages
 
-**Status: proposal.** Package builds do not currently consume other packages' outputs,
-except for glibc. This design describes how to add explicit build-time dependencies if an
+**Status: proposal.** Package builds do not consume the outputs of other packages, except
+for glibc. This proposal describes how to add explicit build-time dependencies if an
 extension needs a library built in this repository.
 
 ## Current model
 
 Each package builds independently against the glibc sysroot and development libraries in
-the pinned builder image. At runtime, it uses libraries from the base image or from its
-own extension. Extension packages cannot rely on a different extension: users may attach
-them independently.
+the pinned builder image. At runtime, packages use libraries from the base image or their
+own extension. They cannot rely on another extension because users may attach extensions
+independently.
 
-Libraries with a single consumer can be vendored and built statically. This works for leaf
-dependencies, but not for larger stacks with shared libraries built in this repository.
+Libraries with a single consumer can be vendored and built statically. That works for leaf
+dependencies, but not for larger dependency stacks that need shared libraries built in
+this repository.
 
 ## Proposed model
 

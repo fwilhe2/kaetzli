@@ -1,14 +1,14 @@
 # System extensions
 
-System extensions add software to the immutable base at boot. The project uses systemd
-system extensions (sysexts) for `/usr` and configuration extensions (confexts) for `/etc`.
-systemd merges their read-only filesystems over the base; removing an extension restores
-the base view.
+System extensions add software to the immutable base at boot. kaetzli uses systemd system
+extensions (sysexts) to add files under `/usr`, and configuration extensions (confexts) to
+add files under `/etc`. systemd merges their read-only filesystems with the base image.
+Removing an extension restores the original base view.
 
-The base declares `SYSEXT_LEVEL=1` and `CONFEXT_LEVEL=1` in `os-release`. Extension release
-metadata must match the corresponding level and `ID=kaetzli`. These levels represent the
-interfaces extensions may rely on; bump them when an incompatible base change requires
-rebuilding extensions.
+The base image declares `SYSEXT_LEVEL=1` and `CONFEXT_LEVEL=1` in `os-release`. An
+extension's release metadata must use the matching level and `ID=kaetzli`. These level
+numbers describe the interfaces available to extensions. Increase a level when an
+incompatible base change requires extensions to be rebuilt.
 
 ## Available extensions
 
@@ -20,12 +20,13 @@ rebuilding extensions.
   boot, before a cloud's [user data](user-data.md) runs.
 - **`debug`**: strace, perf, bpftool, tcpdump, gdbserver, socat, and jq.
 
-The base provides the kernel, `crun`, `conmon`, and libraries used by the extensions.
-Extensions can be combined if they do not install conflicting paths.
+The base provides the kernel, `crun`, `conmon`, and the libraries used by these extensions.
+You can attach multiple extensions together as long as they do not install conflicting
+paths.
 
 ## Attach an extension
 
-For QEMU, attach extensions at boot with `SYSEXTS`, a space-separated list:
+For QEMU, set `SYSEXTS` to a space-separated list of extensions to attach at boot:
 
 ```sh
 SYSEXTS="podman debug" ./tools/boot-qemu.py
@@ -38,17 +39,17 @@ For a persistent QEMU machine, use `--ext` with `tools/vm.sh`:
 ./tools/vm.sh start dev --ext podman,debug
 ```
 
-The VM tools attach each extension as a read-only disk. Its dm-verity table is passed to
-the kernel alongside the root table, so the kernel verifies the extension before systemd
-merges it. This attachment method is also used by the Kubernetes demo.
+The VM tools attach each extension as a read-only disk. They pass its dm-verity table to
+the kernel along with the root table, so the kernel verifies the extension before systemd
+merges it. The Kubernetes demo uses the same method.
 
-An extension may instead be placed on a persistent `/var` disk under
-`/var/lib/extensions/` or `/var/lib/confexts/`. systemd can merge it from there, but this
-loading path does not verify the image with dm-verity. The base image and attached
-extensions remain verified. Under Secure Boot this path is closed: nothing on `/var` is
-merged ([secure-boot.md](secure-boot.md)).
+You can also place extensions on a persistent `/var` disk under `/var/lib/extensions/` or
+`/var/lib/confexts/`. systemd can merge them from these locations, but this loading method
+does not verify the image with dm-verity. Under Secure Boot, systemd does not merge
+extensions from `/var` ([Secure Boot](secure-boot.md)).
 
-`systemd-sysext status` and `systemd-confext status` show the active merges in the guest.
+Run `systemd-sysext status` and `systemd-confext status` in the guest to see which
+extensions are active.
 
 ## Build extensions
 

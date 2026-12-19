@@ -1,14 +1,16 @@
 # A launcher without a checkout
 
-**Status: partly implemented.** Step 2 of *Order* below: the launcher for Linux
-(`go/cmd/kaetzli`: `start`, `ssh`, `console`, `stop`, `list`, `info`, `update`, `rollback`,
-`rm`; updates roll back, `go/internal/rollout`; `start --secure-boot` enrolls the digest of
-the one UKI each start boots, [secure-boot.md](../guides/secure-boot.md)),
-`print-argv` held to the harness by `python/tests/test_launcher.py`, and its binaries in
-every snapshot. Not yet: `run`, `restart`, `snapshot`, `restore`, `resize`; macOS and
-Windows; `/var` as qcow2 (raw, as `vm.sh`'s, until Windows needs sparse files); `vm.sh` as
-a wrapper around it. Before it, running kaetzli meant cloning the repository and using
-`tools/vm.sh`, which needs bash and `socat`, and does not run on Windows.
+**Status: partly implemented.** The Linux launcher is available as `go/cmd/kaetzli` and
+included in each snapshot. It supports `start`, `ssh`, `console`, `stop`, `list`, `info`,
+`update`, `rollback`, and `rm`. Updates can roll back after a failed boot, and
+`start --secure-boot` enrolls the digest of the UKI used for that start; see the
+[Secure Boot guide](../guides/secure-boot.md). The launcher also provides `print-argv`,
+which `python/tests/test_launcher.py` checks against the test harness.
+
+The remaining work includes `run`, `restart`, `snapshot`, `restore`, and `resize`; support
+for macOS and Windows; qcow2 storage for `/var`; and a `vm.sh` wrapper around the launcher.
+Before the standalone launcher, users had to clone the repository and run `tools/vm.sh`,
+which requires Bash and `socat` and does not run on Windows.
 
 ## Goal
 

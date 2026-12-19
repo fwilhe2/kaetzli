@@ -1,12 +1,13 @@
 # Auditability
 
-**Status: not implemented.** A review, as of 2026-11-27, of what a corporate audit of
-kaetzli would find, and what would make one easier. Nothing below has been changed yet.
+**Status: proposal.** This review, last updated on 2026-11-27, summarizes the evidence a
+corporate audit of kaetzli would examine and identifies work that could make an audit
+easier. The proposed changes below have not been implemented.
 
-The frame is what corporate standards usually end up citing for software they build or
-adopt: change management (ISO 27001 A.8.32, SOC 2 CC8), NIST's Secure Software Development
-Framework (SP 800-218), SLSA for build provenance and, where the product is sold in the EU,
-the Cyber Resilience Act's vulnerability reporting (from September 2026).
+The review focuses on standards commonly used to assess software that an organization
+builds or adopts: change management (ISO 27001 A.8.32 and SOC 2 CC8), NIST's Secure
+Software Development Framework (SP 800-218), SLSA for build provenance, and the EU Cyber
+Resilience Act's vulnerability-reporting requirements.
 
 ## What already holds up
 

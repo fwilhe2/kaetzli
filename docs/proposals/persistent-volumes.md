@@ -1,10 +1,10 @@
 # Persistent volumes for Kubernetes nodes
 
-**Status: proposal.** A cluster from the kubernetes extension, the demo
-(`tools/k8s-demo.py`) included, has no StorageClass and no PersistentVolumes. A workload
-that asks for storage with a PersistentVolumeClaim stays `Pending` ("no persistent volumes
-available for this claim and no storage class is set"), and so does every pod that
-mounts it.
+**Status: proposal.** Clusters built with the Kubernetes extension, including the demo
+(`tools/k8s-demo.py`), do not provide a StorageClass or PersistentVolumes. A workload that
+requests storage with a PersistentVolumeClaim remains `Pending` with the message "no
+persistent volumes available for this claim and no storage class is set". Pods that depend
+on the claim also remain pending.
 
 ## Where this came up
 

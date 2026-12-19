@@ -1,9 +1,9 @@
 # Ideas from other image builders
 
-**Status: proposal, partly implemented.** Implemented: sections 1–6, 8 and 9; 7 as a report. This page collects features found
-in other immutable or minimal Linux image builders that fit this project's constraints
-(see `CLAUDE.md`), with enough detail to implement each one. Each section names where the
-idea came from, what the gap is today, how to close it, and how to verify the change.
+**Status: partly implemented.** Sections 1–6, 8, and 9 have been implemented; section 7 is
+available as a report. This proposal collects ideas from other immutable and minimal Linux
+image builders that fit kaetzli's constraints (see `CLAUDE.md`). Each section describes
+the source of an idea, the current gap, a possible implementation, and how to verify it.
 
 The sources were reviewed at these commits:
 

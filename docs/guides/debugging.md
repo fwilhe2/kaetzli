@@ -1,8 +1,8 @@
 # Debugging a running machine
 
-The base includes systemd, process, networking, and container inspection tools. The
-`debug` system extension adds tracing, profiling, packet capture, and JSON tools without
-changing the base image.
+The base image includes tools for inspecting systemd, processes, networking, and
+containers. The optional `debug` system extension adds tracing, profiling, packet capture,
+and JSON utilities.
 
 Attach it when booting QEMU:
 
@@ -12,9 +12,10 @@ SYSEXTS="podman debug" ./tools/boot-qemu.py
 ./tools/ssh.sh --root
 ```
 
-`tools/vm.sh start <name> --ext debug` attaches it to a persistent QEMU machine. Attached
-extension images are dm-verity verified. The extension can also be stored under
-`/var/lib/extensions`, but that loading path is not verified.
+Use `tools/vm.sh start <name> --ext debug` to attach it to a persistent QEMU machine. The
+VM tools attach extension images as read-only dm-verity devices. You can also install an
+extension under `/var/lib/extensions`; images loaded from that directory are not verified
+with dm-verity.
 
 QEMU can pass extra systemd credentials through fw_cfg without placing them on the kernel
 command line:
@@ -23,8 +24,8 @@ command line:
 QEMU_FWCFG_CREDENTIALS="example=value" ./tools/boot-qemu.py
 ```
 
-The guest reads the credential at `/run/credentials/@system/example`. This variable applies
-to QEMU boots; Firecracker and vfkit do not provide fw_cfg.
+The guest reads the credential from `/run/credentials/@system/example`. This setting
+applies to QEMU boots. Firecracker and vfkit do not provide fw_cfg.
 
 ## Start with the base tools
 
@@ -43,13 +44,14 @@ crun list
 podman inspect <container>  # with the podman extension
 ```
 
-`/proc/<pid>/` exposes process status, limits, cgroups, mounts, file descriptors, and
-namespaces. `nsenter -t <pid> -a` enters a process's namespaces.
+`/proc/<pid>/` exposes a process's status, limits, cgroups, mounts, file descriptors, and
+namespaces. Use `nsenter -t <pid> -a` to enter its namespaces.
 
 ## Expected boot messages
 
-A healthy boot is `running` with nothing at `err` in the journal, in about 3 seconds.
-These console lines appear on every QEMU boot and are harmless:
+On a typical QEMU boot, the system reaches `running` in about three seconds, and the
+journal has no entries at `err` priority. The following console messages are expected and
+harmless:
 
 | Message | Why |
 | --- | --- |
@@ -58,16 +60,17 @@ These console lines appear on every QEMU boot and are harmless:
 | `fail to add MMCONFIG information` | qemu's default `pc` (i440fx) machine has no PCIe extended config space. Every device is conventional PCI or virtio. |
 | `tmp.mount: x-systemd.graceful-option=usrquota … suppressing` | systemd asks for `/tmp` quotas only if the kernel has them; `CONFIG_QUOTA` is off. `/tmp` is still `1777,nosuid,nodev`, capped at half of RAM. |
 
-To check the root rather than trust the log: `/sys/block/dm-*/dm/name` and `ro` show
-`root` and each extension as read-only verity devices, `systemd-sysext status` shows what
-is merged into `/usr`, and `test/verity.py` shows a tampered image is refused. The image
-has no `dmsetup` or `veritysetup`.
+Inspect `/sys/block/dm-*/dm/name` and `ro` to confirm that the root and each extension are
+read-only verity devices. `systemd-sysext status` lists the extensions merged into `/usr`,
+and `test/verity.py` checks that a tampered image is rejected. The image does not include
+`dmsetup` or `veritysetup`.
 
-**Open:** in a guest, `spectre_v2` reports `BHI: Vulnerable` where the host reports `Not
-affected`. A guest kernel assumes it is affected by Branch History Injection, because a
-hypervisor can hide the hardware feature it would check. A bare `Vulnerable` means the
-software mitigation is not in effect; whether `CONFIG_MITIGATION_SPECTRE_BHI` is built in,
-and whether `spectre_bhi=on` changes the result, is still to be checked.
+One known discrepancy remains under investigation: in a guest, `spectre_v2` may report
+`BHI: Vulnerable` even when the host reports `Not affected`. The guest kernel assumes the
+CPU may be affected because a hypervisor can hide the hardware feature used to determine
+otherwise. A plain `Vulnerable` status indicates that the software mitigation is inactive.
+The project has not yet confirmed whether `CONFIG_MITIGATION_SPECTRE_BHI` is enabled or
+whether the `spectre_bhi=on` command-line option changes the guest report.
 
 ## Login and SSH
 

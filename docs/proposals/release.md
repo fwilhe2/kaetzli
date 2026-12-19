@@ -1,15 +1,16 @@
 # Releases
 
-**Status: implemented**: publishing (`tools/release.py`, the `release` job in `ci.yml`)
-and fetching (`tools/fetch-image.sh`, `--snapshot`, `--run`). Immutable releases are on (every
-release since `20261107.094545-751` says `"immutable": true`).
+**Status: implemented.** Releases are published by `tools/release.py` and the `release` job
+in `ci.yml`. `tools/fetch-image.sh` downloads releases and CI artifacts with `--snapshot`
+and `--run`. Releases created since `20261107.094545-751` are immutable on GitHub.
 
 ## The model is rolling
 
-kaetzli has no stable releases and no backported fixes. The only fix for anything is a
-newer build. There will be no `1.0`: a version number would promise support that does not
-exist. If you cannot always run the latest build, kaetzli is not for you. How to keep a machine
-or a cluster on it: [always-latest.md](always-latest.md).
+kaetzli does not publish stable releases or backported fixes; fixes arrive in newer builds.
+The project does not use a `1.0` version number because it does not promise a supported
+release branch. Users should plan to keep machines and clusters on current snapshots. The
+[Always latest](always-latest.md) proposal describes the remaining work for keeping them
+updated.
 
 Releases exist for distribution, not support: a stable URL that needs no authentication,
 a page that lists what was built, and files that outlive CI's artifact retention.

@@ -1,9 +1,9 @@
 # Air-gapped instances
 
-**Status: proposal.** Nothing here is implemented. It plans what kaetzli needs to run with
-no route to the internet. There are two use cases: a podman host running a fixed set of
-containers, and a kubeadm Kubernetes cluster. It also covers how images and updates
-cross the gap without losing the verification they have when connected.
+**Status: proposal.** This document describes the work needed to run kaetzli without
+network access. It covers two use cases: a Podman host running a fixed set of containers,
+and a kubeadm Kubernetes cluster. It also considers how to transfer images and updates
+while preserving the verification available on connected systems.
 
 ## What reaches the internet today
 
