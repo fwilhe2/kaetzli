@@ -24,9 +24,8 @@ CGO_ENABLED=0 go build -buildmode=exe -tags "$tags no_grpc" -ldflags "$ldflags" 
 # overlayfs is built in). Started by Upholds=, since a .wants link merged during sysinit
 # would start nothing (docs/guides/sysext.md) — from basic.target rather than
 # multi-user.target, so it is up before anything ordered ahead of multi-user.target needs
-# it: kaetzli-user-data.service, whose user data on a Gardener node pulls the node agent
-# with ctr (the drop-in below), and kubelet. Gardener's OperatingSystemConfig names
-# containerd.service with drop-ins only and expects the OS to have it.
+# it: kaetzli-user-data.service, whose user data may pull a node agent with ctr (the
+# drop-in below), and kubelet.
 install -d "$ROOTFS/usr/lib/systemd/system/basic.target.d" \
     "$ROOTFS/usr/lib/systemd/system/kaetzli-user-data.service.d"
 cat > "$ROOTFS/usr/lib/systemd/system/containerd.service" <<'UNIT'
@@ -73,10 +72,6 @@ UNIT
 # directory in /var rather than the read-only /opt/containerd, and the CNI plugins
 # cni-plugins ships in /usr/libexec/cni ahead of /opt/cni/bin, where a cluster's CNI
 # DaemonSet copies its own. Goes to the extension's confext.
-# Gardener's node agent keeps a config.toml it finds and patches only the sandbox image,
-# CNI directories, SystemdCgroup and the OSC's plugin entries into it (pkg/nodeagent/
-# controller/operatingsystemconfig/containerd_config.go), so BinaryName survives; without
-# this file it writes `containerd config default`, whose shim looks for runc.
 install -d "$ROOTFS/etc/containerd"
 "$ROOTFS/usr/bin/containerd" config default > /tmp/containerd-config.toml
 

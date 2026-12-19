@@ -35,7 +35,7 @@ The pod network and kube-proxy's mode are the DATAPATH, one of two:
   flannel-nftables  (the default) flannel, from its pinned release manifest, unmodified
                     but for one line: VXLAN between the nodes over the router's segment,
                     with its nftables backend; kube-proxy in nftables mode
-  calico-iptables   what a Gardener shoot gets by default: Calico, from its pinned
+  calico-iptables   Calico, the other common choice, from its pinned
                     manifest, with IPIP between the nodes and Felix's iptables dataplane
                     (iptables-nft, so NFT_COMPAT), and kube-proxy in iptables mode. Felix
                     makes ipsets of its own (the ipset in its image), so this is what
@@ -115,7 +115,7 @@ FLANNEL_SHA256 = "393bdbce53eb50c8eb97dd513b218518b7d6e7985dc7b889be956e112a7110
 # Calico's manifest (manifests/calico.yaml at the release's tag), kept in downloads/k8s/
 # likewise. Two edits, each checked: the default pool is POD_CIDR (the manifest leaves it
 # commented out), and Felix is told its dataplane rather than left to detect one, the
-# iptables dataplane through iptables-nft, as Gardener's networking-calico runs it.
+# iptables dataplane through iptables-nft.
 CALICO_VERSION = "v3.32.4"
 CALICO_SHA256 = "9c85665dd77049c4dcb43f02a71d3b96e6fbf4b2e1a24fe7d9ff81ac491b076b"
 
@@ -251,7 +251,6 @@ class Cluster:
     ca_hash: str = ""
     k8s_version: str = ""
     datapath: str = "flannel-nftables"
-    cert_sans: tuple[str, ...] = ()  # the API server's, beyond the host's forward
 
     @classmethod
     def from_env(cls, base: Machine, env=os.environ) -> Cluster:
@@ -405,7 +404,7 @@ networking:
   podSubnet: {POD_CIDR}
   serviceSubnet: {SVC_CIDR}
 apiServer:
-  certSANs: [{", ".join(["127.0.0.1", "localhost", *self.cert_sans])}]
+  certSANs: [127.0.0.1, localhost]
 ---
 apiVersion: kubeproxy.config.k8s.io/v1alpha1
 kind: KubeProxyConfiguration
@@ -536,10 +535,7 @@ nodeRegistration:
             )
             raise Failed(1)
 
-    def boot(self) -> None:
-        """The router and every node booted, reachable over ssh, containerd answering:
-        what kubeadm starts from. Also for test/gardener-join.py, which wants a control
-        plane and nothing else."""
+    def up(self) -> None:
         down()
         STATE.mkdir(parents=True)
         b = self.base
@@ -562,9 +558,6 @@ nodeRegistration:
         containerd = ([*out(1, "containerd", "--version").split("\n")[0].split(), "", "", ""])[2]
         crun = out(1, "crun", "--version").split("\n")[0]
         print(f"   kubelet {self.k8s_version}, containerd {containerd}, {crun}", flush=True)
-
-    def up(self) -> None:
-        self.boot()
 
         say(f"kubeadm init on {node_name(1)}")
         self.init_control_plane()

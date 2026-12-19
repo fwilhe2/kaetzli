@@ -1,4 +1,4 @@
-"""kaetzli.boot.checks, and the lines test/gardener.py and test/etc-upgrade.py type with it."""
+"""kaetzli.boot.checks, and the lines test/etc-upgrade.py types with it."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from kaetzli.boot import checks, etc_upgrade, gardener
+from kaetzli.boot import checks, etc_upgrade
 
 
 def bash(script: str) -> str:
@@ -34,10 +34,7 @@ def test_a_message_that_would_break_the_line_is_refused(what):
         checks.line([(what, "true")], "T")
 
 
-@pytest.mark.parametrize(
-    "typed",
-    [gardener.CHECK, gardener.SECOND_CHECK, etc_upgrade.FIRST_CHECK, etc_upgrade.SECOND_CHECK],
-)
+@pytest.mark.parametrize("typed", [etc_upgrade.FIRST_CHECK, etc_upgrade.SECOND_CHECK])
 def test_each_typed_line_is_one_complete_bash_command(typed):
     assert subprocess.run(["bash", "-n", "-c", typed]).returncode == 0
 

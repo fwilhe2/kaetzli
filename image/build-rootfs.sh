@@ -688,9 +688,8 @@ UNIT
     rm -rf home root
     ln -s var/home home
     ln -s var/roothome root
-    # /opt/bin likewise, for what a node agent installs at boot: Gardener's
-    # gardener-node-agent and the kubelet it fetches go to /opt/bin, the directory
-    # Flatcar and Garden Linux keep writable for it. A link inside /opt rather than /opt
+    # /opt/bin likewise, for what a node agent installs at boot: the directory Flatcar
+    # and Garden Linux keep writable for it. A link inside /opt rather than /opt
     # itself, so an extension that merges /opt (cni-plugins' /opt/cni) still can:
     # systemd-sysext's overlay is read-only, and keeps the link.
     # tmpfiles.d/kaetzli-opt.conf makes the target.

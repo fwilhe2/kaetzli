@@ -1,6 +1,6 @@
 """image/files/etc/systemd/system/systemd-confext.service.d/50-mutable-etc.conf: after the
 merge it starts again the targets the boot still has a start job for, so a unit enabled
-into /etc's upper layer starts (test/gardener.py's second boot). Run here as systemd would
+into /etc's upper layer starts on the next boot. Run here as systemd would
 run it, against a fake systemctl."""
 
 from __future__ import annotations

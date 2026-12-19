@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fetch this instance's user data from the cloud's metadata service and run it: what a
-# provisioning system (Gardener's OperatingSystemConfig, an operator's own script) hands a
+# provisioning system (a cluster's node bootstrap, an operator's own script) hands a
 # VM it creates. Started by kaetzli-user-data.service, only when the kernel command line
 # names a source:
 #
