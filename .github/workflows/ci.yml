@@ -926,7 +926,7 @@ jobs:
       - uses: fwilhe2/grind@289da66ad5a5bb92a0413a4519b1ec9a0075c8ea # main, its setup action
         continue-on-error: true
         with:
-          version: v0.2.0
+          version: v0.7.0
 
       - name: The reports as a workbook
         run: ./test/cve-workbook.sh output
