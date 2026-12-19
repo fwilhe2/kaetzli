@@ -13,7 +13,7 @@ import re
 import pytest
 
 from kaetzli import repo
-from kaetzli.updates import check, release_notes, upstream
+from kaetzli.updates import check, kubernetes_lock, release_notes, upstream
 from kaetzli.updates.http import FetchError
 
 
@@ -134,6 +134,14 @@ class TestLatest:
                          re.escape(f"{api}/releases?per_page=100"): []})  # fmt: skip
         assert upstream.latest(src, http) == "99.0"
 
+    def test_kubernetes_is_held_to_the_minors_gardener_supports(self):
+        # test/gardener.env's KUBERNETES_MINORS: node-agent refuses any other kubelet.
+        _, minors = kubernetes_lock.pin()
+        newest, beyond = minors[-1], f"1.{int(minors[-1].split('.')[1]) + 1}"
+        tags = [{"name": f"v{beyond}.0"}, {"name": f"v{newest}.99"}, {"name": f"v{beyond}.1"}]
+        http = FakeHttp({r".*/tags\?.*": tags, r".*/releases\?.*": []})
+        assert upstream.latest(upstream.Source.of("kubernetes"), http) == f"{newest}.99"
+
     def test_a_number_pattern_of_its_own(self):
         src = upstream.Source.of("tzdata")  # 2026e, from GitHub
         tags = [{"name": v} for v in ("2099b", "2099a", "2099", "2099b-rc")]
@@ -214,6 +222,27 @@ class TestCheck:
             " is not downloadable"
         ]
         assert r.failed and not r.updates
+
+    def test_a_held_package_beyond_its_hold_is_an_error(self, monkeypatch):
+        # A hand bump past test/gardener.env's minors: nothing to propose, and not "up to
+        # date". The hold made one minor narrower than the pin, so the pin is beyond it.
+        (current,) = repo.env_get("kubernetes", "VERSION")
+        below = f"1.{int(kubernetes_lock.minor(current).split('.')[1]) - 1}"
+        monkeypatch.setitem(upstream.HOLDS, "kubernetes",
+                            lambda: lambda v: kubernetes_lock.minor(v) == below)  # fmt: skip
+        tags = [{"name": f"v{current}"}, {"name": f"v{below}.9"}]
+        r = check.check("kubernetes", FakeHttp({r".*/tags\?.*": tags, r".*/releases\?.*": []}))
+        assert r.lines == [
+            f"{'kubernetes':<12} {current:<10} ERROR: outside test/gardener.env's "
+            f"KUBERNETES_MINORS: back to {below}.9"
+        ]
+        assert r.failed and not r.updates
+
+    def test_a_held_package_up_to_date_says_so(self):
+        (current,) = repo.env_get("kubernetes", "VERSION")
+        tags = [{"name": f"v{current}"}]
+        r = check.check("kubernetes", FakeHttp({r".*/tags\?.*": tags, r".*/releases\?.*": []}))
+        assert r.lines == [f"{'kubernetes':<12} {current:<10} up to date (held: test/gardener.env)"]
 
     def test_a_failed_lookup(self):
         r = check.check("coreutils", FakeHttp())

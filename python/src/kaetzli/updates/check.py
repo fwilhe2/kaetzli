@@ -174,8 +174,12 @@ def check(arg: str, http: Http) -> Result:
     except upstream.UpstreamError as e:
         r.fail(pkg, current, "upstream lookup failed", str(e))
         return r
+    held = pkg in upstream.HOLDS
+    if held and versort.newer(latest, current):
+        r.fail(pkg, current, f"outside test/gardener.env's KUBERNETES_MINORS: back to {latest}")
+        return r
     if not versort.newer(current, latest):
-        r.line(pkg, current, "up to date")
+        r.line(pkg, current, "up to date (held: test/gardener.env)" if held else "up to date")
         # Only now: a new release starts a new series, which its bump syncs anyway.
         check_patches(pkg, current, r)
         return r

@@ -70,8 +70,8 @@ from kaetzli.boot.checks import line as checks_line
 from kaetzli.boot.persistent_var import shutdown
 from kaetzli.boot.user_data import metadata_dir, nic
 from kaetzli.qemu import Refused
+from kaetzli.updates.kubernetes_lock import PIN
 
-PIN = "test/gardener.env"
 INIT = "test/gardener-init.sh"
 REPOSITORY = "europe-docker.pkg.dev/gardener-project/releases/gardener/node-agent"
 

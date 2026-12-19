@@ -2,6 +2,9 @@
 # vendored in the repository, so the tag's archive builds with --network=none as it is.
 # Not part of the image: EXTENSION puts it in the kubernetes system extension
 # (docs/guides/sysext.md), which is where software goes that only a Kubernetes node wants.
+# Held to a minor the pinned Gardener release supports (test/gardener.env's
+# KUBERNETES_MINORS): its node-agent refuses any other kubelet. check-updates proposes
+# nothing beyond them, and CI's sources job fails a pin outside (check-gardener.py lock).
 VERSION="1.38.0"
 PACKAGE="kubernetes-${VERSION}"
 TARBALL="$PACKAGE.tar.gz"

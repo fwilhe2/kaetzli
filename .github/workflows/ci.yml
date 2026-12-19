@@ -172,6 +172,12 @@ jobs:
       - name: Check upstream signatures
         run: ./tools/verify-signature.sh
 
+      # Gardener's node-agent refuses a kubelet minor its release does not list, and
+      # gardener gates nothing: here, a kubernetes pin outside test/gardener.env's
+      # KUBERNETES_MINORS (an auto-merged bump, a hand bump) fails result. Offline.
+      - name: Check kubernetes is a minor the pinned Gardener supports
+        run: ./tools/check-gardener.py lock
+
       # The build matrix, as JSON.
       - name: List the packages the build matrix compiles
         id: packages

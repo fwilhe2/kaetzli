@@ -26,6 +26,9 @@ directory $URL already points into. The knobs, all optional:
   UPSTREAM_NUM      ERE of what a release version looks like, replacing NUM below for
                     one package. tz numbers its releases 2026e.
 
+One package is held by something other than its env.sh: kubernetes, to the minors the
+pinned Gardener release supports (HOLDS; kaetzli.updates.kubernetes_lock).
+
 With --vendor, the same for the second tarball of a package that gives it a version of
 its own (VENDOR_VERSION), read from VENDOR_UPSTREAM_* instead.
 
@@ -43,7 +46,7 @@ import sys
 from dataclasses import dataclass
 
 from kaetzli import repo
-from kaetzli.updates import versort
+from kaetzli.updates import kubernetes_lock, versort
 from kaetzli.updates.http import FetchError, Http
 
 # What a version looks like. Dotted numbers, plus the one suffix an upstream here
@@ -56,6 +59,10 @@ from kaetzli.updates.http import FetchError, Http
 # candidates from being proposed as updates, and `p<digits>` is the only decoration in
 # this set that is a final release rather than a pre-release.
 NUM = r"[0-9]+(\.[0-9]+)*(p[0-9]+)?"
+
+# Versions a package may move to, beyond its env.sh's knobs: a pin elsewhere in the
+# repository that it has to agree with.
+HOLDS = {"kubernetes": kubernetes_lock.hold}
 
 KNOBS = ("GITHUB", "INDEX", "SUBDIR", "REGEX", "SED", "IGNORE", "NUM")
 
@@ -173,6 +180,9 @@ def latest(src: Source, http: Http) -> str:
     found = [v for v in found if re.search(f"^{num}$", v)]
     if src.ignore:
         found = [v for v in found if not re.search(f"^{src.ignore}$", v)]
+    if hold := HOLDS.get(src.pkg):
+        allows = hold()
+        found = [v for v in found if allows(v)]
     if not found:
         raise UpstreamError(f"{src.pkg}: found no versions upstream")
     return versort.sort(found, unique=True)[-1]
