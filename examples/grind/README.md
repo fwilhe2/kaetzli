@@ -9,8 +9,8 @@ be compiled, see [`examples/nginx`](../nginx/README.md).
 podman build -t localhost/kaetzli-grind -f examples/grind/Containerfile examples/grind
 ```
 
-`docker build` works the same way. The image is about 41 MB larger than kaetzli's, all of it
-grind.
+`docker build` works the same way. The image adds the grind executable to the kaetzli base;
+its size depends on the selected grind and kaetzli images.
 
 ## Use
 

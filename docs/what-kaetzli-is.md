@@ -5,7 +5,7 @@ makes, and how each one is enforced. Everything here is implemented on `main`. D
 
 ## In one paragraph
 
-kaetzli builds 64 packages from pinned upstream tarballs into a Linux userspace
+kaetzli builds packages from pinned upstream tarballs into a Linux userspace
 (systemd, glibc, GNU coreutils, bash). It produces a read-only EROFS root on dm-verity for
 VMs (QEMU, Firecracker, Apple's Virtualization.framework) and an OCI image of the same
 userspace. Podman, Kubernetes and debugging tools are dm-verity-verified system extensions, not

@@ -1,6 +1,7 @@
 # Documentation
 
-Guides describe current behavior. Proposals describe work that is not implemented.
+Guides describe current behavior. Proposals track design work and its implementation
+status; some are now partly or fully implemented.
 
 ## Guides
 

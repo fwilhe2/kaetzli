@@ -12,10 +12,10 @@ tools without changing the base image.
 The project targets QEMU and Firecracker on Linux, and Apple's Virtualization.framework on
 Apple silicon. The EROFS image is a read-only filesystem, not a self-booting disk: a VM
 launcher supplies the matching kernel and command line. It is built from pinned source
-archives with a pinned Debian builder toolchain; it is not a self-hosting Linux From Scratch
-build. The base includes systemd, glibc, bash, coreutils, networking tools, and the
-container-runtime components needed by `crun`. It has no package manager and does not target
-physical hardware.
+archives in a pinned Debian builder image, with separately pinned upstream Go and Rust
+toolchains; it is not a self-hosting Linux From Scratch build. The base includes systemd,
+glibc, bash, coreutils, networking tools, and the container-runtime components needed by
+`crun`. It has no package manager and does not target physical hardware.
 
 ## Images and extensions
 

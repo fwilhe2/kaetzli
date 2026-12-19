@@ -10,8 +10,8 @@ podman run --rm -p 8080:8080 localhost/kaetzli-nginx
 curl http://localhost:8080/
 ```
 
-`docker build` works the same way. The final image is about 2 MB larger than the kaetzli
-image it is built on.
+`docker build` works the same way. The final image adds nginx and its bundled PCRE2 library
+to the kaetzli base image. Its size depends on the selected base image and architecture.
 
 This is meant for a host with a real disk. Building it inside a kaetzli VM works too, but
 the build stage installs a compiler into Debian, which needs more room than a default VM
@@ -34,30 +34,28 @@ than the ones kaetzli ships, and only the result is copied in.
 The [`Containerfile`](Containerfile) does this in three stages:
 
 1. **`runtime`** is the kaetzli image, given a name so the other stages can read from it.
-2. **`build`** is Debian *stable* (trixie) with a compiler and the `-dev` packages. nginx
+2. **`build`** is Debian Trixie with a compiler and the `-dev` packages. nginx
    is downloaded, its checksum checked, and it is compiled and installed into `/out`.
 3. **The final stage** is kaetzli with `/out` copied over it.
 
-### Why Debian stable, and not sid or testing
+### Why the Debian Trixie builder, and not sid
 
-glibc is backward compatible: a binary compiled against an older glibc runs on a newer
-one, but not the other way round. Debian stable never changes its glibc during its
-lifetime (trixie stays at 2.41), and kaetzli only ever moves forward (2.44 at the time of
-writing). So a stable builder can't drift ahead of the runtime. sid moves constantly
-and eventually would.
+glibc is backward compatible: a binary compiled against an older glibc generally runs on a
+newer one, but not the other way round. This example deliberately uses the Debian Trixie
+image (see `DEBIAN` in the `Containerfile`) as its builder and compares its libraries with
+the kaetzli image selected by `KAETZLI`. Recheck those versions whenever either image
+changes; the builder must not require a newer ABI than the runtime can provide. The same
+compatibility question applies to the other libraries nginx links against.
 
-The same reasoning covers the other libraries nginx links against, as long as kaetzli ships
-a newer version:
+The build checks that each required library and symbol version is available in kaetzli or in
+the bundle. Runtime libraries come from these sources:
 
-| library | compiled against (trixie) | runs against (kaetzli) |
-| --- | --- | --- |
-| glibc | 2.41 | 2.44 |
-| OpenSSL | 3.5.x | 3.5.9 |
-| zlib | 1.3.1 | 1.3.2 |
-| pcre2 | 10.45 | *not in the container image*, so bundled |
+| Library | Runtime source |
+| --- | --- |
+| glibc, OpenSSL, zlib | kaetzli base image |
+| PCRE2 | Debian builder, copied into the final image |
 
-`nginx -V` in the built image says this in its own words: *built with OpenSSL 3.5.7 …
-(running with OpenSSL 3.5.9 …)*.
+`nginx -V` in the built image reports its build-time and runtime OpenSSL versions.
 
 ## Libraries kaetzli does not have
 
@@ -138,9 +136,9 @@ image either form works.
   checked before anything is unpacked.
 - **Another program** keeps the structure: change the `apt-get install` list, the download
   and the `configure` line, list any bundled libraries, and keep both checks.
-- **When Debian stable becomes the next one** (forky), compare its glibc with kaetzli's
-  before switching. The approach only holds while the builder's glibc is the older of
-  the two.
+- **When changing the Debian release**, compare its glibc and library requirements with
+  kaetzli's before switching. The approach only holds while the builder's ABI requirements
+  are supported by the runtime image.
 
 ## Limits
 
