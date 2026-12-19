@@ -1,6 +1,6 @@
 """A list of in-guest checks typed as one line, whose answer names the first that failed.
-For the boot tests that check many things once the guest has settled (test/gardener.py,
-test/etc-upgrade.py): a failure then says which, not just that the line did not pass."""
+For the boot tests that check many things once the guest has settled (test/etc-upgrade.py):
+a failure then says which, not just that the line did not pass."""
 
 from __future__ import annotations
 

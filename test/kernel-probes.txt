@@ -48,7 +48,7 @@ NFT_REJECT          nft 'add table inet kp; add chain inet kp i { type filter ho
 NFT_REDIR           nft 'add table ip kp; add chain ip kp p { type nat hook prerouting priority -100; }; add rule ip kp p tcp dport 80 redirect to :8080'
 NF_TABLES_NETDEV    ip link add kp0 type dummy && nft 'add table netdev kp; add chain netdev kp i { type filter hook ingress device kp0 priority 0; }'
 
-# kubeadm's preflight, kube-proxy in iptables mode (Gardener's default) and Gardener's VPN.
+# kubeadm's preflight, kube-proxy in iptables mode, and upstream's k8s.config (NETMAP, owner).
 NETFILTER_XT_TARGET_REDIRECT    iptables -t nat -A PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports 8080
 NETFILTER_XT_MATCH_COMMENT      iptables -A INPUT -m comment --comment kaetzli -j RETURN
 NETFILTER_XT_MATCH_STATISTIC    iptables -t nat -A PREROUTING -m statistic --mode random --probability 0.5 -j RETURN

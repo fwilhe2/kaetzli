@@ -115,12 +115,11 @@ make container.config
 #                  nftables dataplane, which keeps its own sets in nftables, and panics when
 #                  it cannot ("Failed to update IP sets after multiple retries"), so
 #                  calico-node never becomes ready
-#   NETFILTER_XT_TARGET_NETMAP, NETFILTER_XT_MATCH_OWNER  Gardener's VPN between a
-#                  shoot and its seed: vpn-shoot and vpn-seed-server map the shoot's networks
-#                  into ranges of their own with -j NETMAP, and the seed side matches its own
-#                  traffic with -m owner --gid-owner
+#   NETFILTER_XT_TARGET_NETMAP, NETFILTER_XT_MATCH_OWNER  in upstream's own
+#                  kernel/configs/k8s.config: -j NETMAP maps one network onto another 1:1
+#                  (cluster VPNs), -m owner matches a process's own traffic (service meshes)
 #   NETFILTER_XT_MATCH_STATISTIC, NETFILTER_XT_MATCH_RECENT, IP_NF_TARGET_REJECT,
-#   IP6_NF_TARGET_REJECT  kube-proxy's iptables mode, Gardener's default for a shoot:
+#   IP6_NF_TARGET_REJECT  kube-proxy's iptables mode, still the most common one:
 #                  -m statistic spreads a service over its endpoints, -m recent is
 #                  sessionAffinity, -j REJECT a service with none (all through NFT_COMPAT)
 #   NET_IPIP       Calico's IPIP encapsulation, networking-calico's default overlay

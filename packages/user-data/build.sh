@@ -24,7 +24,7 @@ StateDirectoryMode=0700
 RuntimeDirectory=kaetzli-user-data
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
-# Gardener's user data pulls an image and starts a node agent: minutes, not seconds.
+# User data may pull an image and start a node agent: minutes, not seconds.
 TimeoutStartSec=30min
 
 [Install]

@@ -163,7 +163,6 @@ policy checks are done).
 ./tools/check-updates.py [pkg...]   # upstream releases since the pinned VERSION/VENDOR_VERSION/patch series
 ./tools/check-snapshot.py           # is the pinned Debian snapshot still current?
 ./tools/check-toolchains.py [go|rust]  # Go and Rust pins vs upstream's latest stable
-./tools/check-gardener.py [verify|bump V]  # test/gardener.py's Gardener pin vs latest; render + digest vs upstream (go)
 ./tools/bump-toolchain.sh <go|rust> <ver>  # VERSION + every SHA256, each tarball signature-checked
 ./tools/snapshot-changes.py OLD NEW # toolchain versions two snapshots differ in (the bump's commit body)
 ./tools/bump-snapshot.sh            # move builder + assembler to the newest dated sid snapshot
@@ -209,9 +208,7 @@ policy checks are done).
 ./test/secureboot.py [rootfs]   # signed UKI under OVMF Secure Boot, /var by credentials; unsigned refused (tools/sign-uki.sh first)
 ./test/vmm.py $BOOT             # Firecracker- and Virtualization.framework-shaped boots
 ./test/disk.py [qcow2]          # build-disk.sh's disk under OVMF, checked against its own command line (DISK_BUS=scsi)
-./test/k8s.py $BOOT             # 3-node kubeadm via tools/k8s-demo.py (KVM; skips without); DATAPATH=calico-iptables: Gardener's default
-./test/gardener.py $BOOT        # Gardener's node init + node-agent bootstrap, pinned release (network)
-./test/gardener-join.py $BOOT   # that node against a kubeadm API server: CSR, OSC applied, Node registered (KVM)
+./test/k8s.py $BOOT             # 3-node kubeadm via tools/k8s-demo.py (KVM; skips without); DATAPATH=calico-iptables
 ./test/node-conformance.py $BOOT  # upstream [NodeConformance] node e2e (KVM; FOCUS=, KEEP=1)
 ./test/oci.sh output/kaetzli-oci.tar  # load and run the container image (no qemu)
 ./test/prebuilt.sh [build|oci|ssh]    # host-built C, C++, Rust, Go binaries run in the image
@@ -431,7 +428,7 @@ building before and after with the same `KAETZLI_BUILD=` and comparing `sha256su
   `systemd-sysusers.service` are masked: a merged sysext makes their `ConditionNeedsUpdate=`
   true, and their output would shadow later images' from the upper layer. The boot's
   transaction predates the merge, so the drop-in starts the queued targets again: without it a
-  unit enabled into the upper layer never starts on the next boot (`test/gardener.py`).
+  unit enabled into the upper layer never starts on the next boot (`test_confext_dropin.py`).
 - **Everything writable is RAM** (`/var` via `var.mount`, `/tmp`); mount points ship empty, so
   anything there is made at boot (tmpfiles, `StateDirectory=`). sshd: privsep
   `/usr/share/empty.sshd`, host keys `/var/lib/sshd` each boot. **`/var` can be a disk**: a
@@ -576,8 +573,8 @@ and on arm64 an explicit `=m` becomes `y` — hence `vm.config`'s arm64 board li
 ## CI
 
 `.github/workflows/ci.yml`: `changes` → `builder`/`sources` → `glibc` (and `kernel`) → `build`
-matrix → `rootfs` → `boot`, `reproducible` → `publish-oci`, `release`; `k8s`, `gardener`
-and `node-conformance` gate nothing. Every push runs it; `changes` skips the build only when
+matrix → `rootfs` → `boot`, `reproducible` → `publish-oci`, `release`; `k8s` and
+`node-conformance` gate nothing. Every push runs it; `changes` skips the build only when
 all changed files are `docs/**` or root `*.md`; `docs` always runs. **`result` is the one required
 check** (fails on any failed/cancelled job or a wanted build that did not boot); a new gating
 job goes in its `needs:`.

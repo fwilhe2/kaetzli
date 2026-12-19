@@ -161,8 +161,6 @@ A transfer, then the same verification as connected:
 
 ## Scope
 
-- Gardener is out of scope: its node agent talks to a garden cluster and pulls from its
-  own registries, and that is an air gap Gardener has to design.
 - Building kaetzli air-gapped is out of scope too. The sources image (`tools/prep.sh`,
   `tools/corresponding-source.py`) already holds every input, so that is a separate
   proposal if wanted.

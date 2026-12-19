@@ -1,5 +1,5 @@
 """test/containerd.py: boot with the kubernetes extension and check containerd as kubelet
-and a Gardener node use it: running at boot (Upholds=), its CRI plugin loaded and no
+and a node's user data use it: running at boot (Upholds=), its CRI plugin loaded and no
 plugin in error, a container started with ctr through the runc v2 shim on the base's
 crun, and up before the instance's user data runs. ctr names crun itself (--runc-binary):
 BinaryName in the extension's config.toml is CRI configuration, which kubelet's
@@ -15,8 +15,8 @@ No registry: the container's root is the image's own read-only /, bind-mounted u
 There is no runc in the image, so a container that ran at all ran on crun.
 
 The user data, from test/user-data.py's metadata service, is `ctr version`, which fails
-unless the daemon answers: a Gardener node's user data pulls its node agent with ctr
-before multi-user.target is reached, so containerd has to be up before it (basic.target's
+unless the daemon answers: user data that pulls a node agent with ctr runs before
+multi-user.target is reached, so containerd has to be up before it (basic.target's
 Upholds= and the kaetzli-user-data.service drop-in, packages/containerd/build.sh).
 """
 
