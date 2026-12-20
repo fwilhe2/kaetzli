@@ -1,0 +1,1119 @@
+# ncurses 6.6 - patch 20261219 - Thomas E. Dickey
+#
+# ------------------------------------------------------------------------------
+#
+# Ncurses 6.6 is at
+#   https://invisible-island.net/archives/ncurses/
+#   https://invisible-mirror.net/archives/ncurses/
+#   https://ftp.gnu.org/gnu/ncurses/
+#
+# Patches for ncurses 6.6 can be found at
+#   https://invisible-island.net/archives/ncurses/6.6
+#   https://invisible-mirror.net/archives/ncurses/6.6
+#
+# ------------------------------------------------------------------------------
+# https://invisible-island.net/archives/ncurses/6.6/ncurses-6.6-20261219.patch.gz
+# patch by Thomas E. Dickey <dickey@invisible-island.net>
+# created  Sun Dec 20 01:40:32 UTC 2026
+# ------------------------------------------------------------------------------
+# MANIFEST                             |    1 
+# NEWS                                 |   11 +
+# VERSION                              |    2 
+# dist.mk                              |    4 
+# doc/html/man/curs_initscr.3x.html    |   10 -
+# doc/html/man/infocmp.1m.html         |   71 +++++------
+# doc/html/man/ncurses.3x.html         |    2 
+# doc/html/man/terminfo.5.html         |    2 
+# man/curs_initscr.3x                  |    6 
+# man/infocmp.1m                       |    9 -
+# ncurses-6.6-20261219/test/overwide.c |  204 +++++++++++++++++++++++++++++++++
+# ncurses/base/lib_addch.c             |   57 +++++----
+# ncurses/base/lib_set_term.c          |    4 
+# ncurses/base/lib_vline.c             |    8 -
+# ncurses/curses.priv.h                |    4 
+# ncurses/widechar/lib_add_wch.c       |    6 
+# ncurses/widechar/lib_vline_set.c     |   12 +
+# package/debian-mingw/changelog       |    4 
+# package/debian-mingw64/changelog     |    4 
+# package/debian/changelog             |    4 
+# package/mingw-ncurses.nsi            |    4 
+# package/mingw-ncurses.spec           |    6 
+# package/ncurses.spec                 |    6 
+# package/ncursest.spec                |    6 
+# progs/infocmp.c                      |    6 
+# progs/tic.c                          |    4 
+# test/linedata.h                      |    6 
+# test/modules                         |    5 
+# test/programs                        |    5 
+# test/test.priv.h                     |    3 
+# 30 files changed, 357 insertions(+), 119 deletions(-)
+# ------------------------------------------------------------------------------
+Index: MANIFEST
+--- ncurses-6.6-20261212+/MANIFEST	2026-10-24 15:44:08.000000000 +0000
++++ ncurses-6.6-20261219/MANIFEST	2026-12-20 00:59:14.000000000 +0000
+@@ -1172,6 +1172,7 @@
+ ./test/ncurses.c
+ ./test/ncurses_tst.hin
+ ./test/newdemo.c
++./test/overwide.c
+ ./test/package/debian-mingw/compat
+ ./test/package/debian-mingw/control
+ ./test/package/debian-mingw/copyright
+Index: NEWS
+Prereq:  1.4591 
+--- ncurses-6.6-20261212+/NEWS	2026-12-13 01:35:12.000000000 +0000
++++ ncurses-6.6-20261219/NEWS	2026-12-20 00:29:02.000000000 +0000
+@@ -26,7 +26,7 @@
+ -- sale, use or other dealings in this Software without prior written        --
+ -- authorization.                                                            --
+ -------------------------------------------------------------------------------
+--- $Id: NEWS,v 1.4591 2026/12/13 01:35:12 tom Exp $
++-- $Id: NEWS,v 1.4597 2026/12/20 00:29:02 tom Exp $
+ -------------------------------------------------------------------------------
+ 
+ This is a log of changes that ncurses has gone through since Zeyd started
+@@ -46,6 +46,15 @@
+ Changes through 1.9.9e did not credit all contributions;
+ it is not possible to add this information.
+ 
++20261219
++	+ reuse fix for filling multibyte cells in lib_add_wch.c from 20261107
++	  changes (report by Benno Schulenberg)
++	+ modify wvline() and wvline_set() to use window background when
++	  filling for double cell characters.
++	+ add test/overwide.c (prompted by report by Benno Schulenberg)
++	+ correct manpage hint that infocmp values for "-s" are optional, while
++	  the value is required (adapted from patch by Benno Schulenberg)
++
+ 20261212
+ 	+ revise content/formatting/style of man pages (patches by Branden
+ 	  Robinson)
+Index: VERSION
+--- ncurses-6.6-20261212+/VERSION	2026-12-12 11:46:57.000000000 +0000
++++ ncurses-6.6-20261219/VERSION	2026-12-19 10:37:14.000000000 +0000
+@@ -1 +1 @@
+-5:0:10	6.6	20261212
++5:0:10	6.6	20261219
+Index: dist.mk
+Prereq:  1.1764 
+--- ncurses-6.6-20261212+/dist.mk	2026-12-12 11:46:57.000000000 +0000
++++ ncurses-6.6-20261219/dist.mk	2026-12-19 10:37:14.000000000 +0000
+@@ -26,7 +26,7 @@
+ # use or other dealings in this Software without prior written               #
+ # authorization.                                                             #
+ ##############################################################################
+-# $Id: dist.mk,v 1.1764 2026/12/12 11:46:57 tom Exp $
++# $Id: dist.mk,v 1.1765 2026/12/19 10:37:14 tom Exp $
+ # Makefile for creating ncurses distributions.
+ #
+ # This only needs to be used directly as a makefile by developers, but
+@@ -38,7 +38,7 @@
+ # These define the major/minor/patch versions of ncurses.
+ NCURSES_MAJOR = 6
+ NCURSES_MINOR = 6
+-NCURSES_PATCH = 20261212
++NCURSES_PATCH = 20261219
+ 
+ # We don't append the patch to the version, since this only applies to releases
+ VERSION = $(NCURSES_MAJOR).$(NCURSES_MINOR)
+Index: doc/html/man/curs_initscr.3x.html
+--- ncurses-6.6-20261212+/doc/html/man/curs_initscr.3x.html	2026-12-13 01:41:39.000000000 +0000
++++ ncurses-6.6-20261219/doc/html/man/curs_initscr.3x.html	2026-12-20 01:01:40.000000000 +0000
+@@ -27,19 +27,19 @@
+   * sale, use or other dealings in this Software without prior written       *
+   * authorization.                                                           *
+   ****************************************************************************
+-  * @Id: curs_initscr.3x,v 1.118 2026/12/13 01:19:13 tom Exp @
++  * @Id: curs_initscr.3x,v 1.119 2026/12/19 15:58:53 tom Exp @
+ -->
+ <!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN">
+ <HTML>
+ <HEAD>
+ <meta http-equiv="Content-Type" content="text/html; charset=us-ascii">
+ <meta name="generator" content="Manpage converted by man2html - see https://invisible-island.net/scripts/readme.html#others_scripts">
+-<TITLE>curs_initscr 3x 2026-12-12 ncurses 6.6 Library calls</TITLE>
++<TITLE>curs_initscr 3x 2026-12-19 ncurses 6.6 Library calls</TITLE>
+ <link rel="author" href="mailto:bug-ncurses@gnu.org">
+ 
+ </HEAD>
+ <BODY>
+-<H1 class="no-header">curs_initscr 3x 2026-12-12 ncurses 6.6 Library calls</H1>
++<H1 class="no-header">curs_initscr 3x 2026-12-19 ncurses 6.6 Library calls</H1>
+ <PRE>
+ <STRONG><A HREF="curs_initscr.3x.html">curs_initscr(3x)</A></STRONG>                 Library calls                <STRONG><A HREF="curs_initscr.3x.html">curs_initscr(3x)</A></STRONG>
+ 
+@@ -260,7 +260,7 @@
+ 
+        <STRONG>o</STRONG>   <EM>ncurses</EM> permits use of <EM>initscr</EM> after <EM>endwin</EM>.
+ 
+-       <EM>initscr</EM> in BSD <EM>curses,</EM> from its  inception  (1980)  through  the  Net/2
++       <EM>initscr</EM> in BSD <EM>curses</EM>, from its  inception  (1980)  through  the  Net/2
+        release  (1991) returned <EM>ERR</EM> cast to a <EM>WINDOW</EM> pointer when detecting an
+        error.  4.4BSD (1995) instead returned a null pointer.  Neither  exited
+        the application.  It is safe but redundant to check the return value of
+@@ -344,7 +344,7 @@
+        <STRONG><A HREF="ncurses.3x.html">curses(3x)</A></STRONG>,     <STRONG><A HREF="curs_kernel.3x.html">curs_kernel(3x)</A></STRONG>,     <STRONG><A HREF="curs_refresh.3x.html">curs_refresh(3x)</A></STRONG>,    <STRONG><A HREF="curs_slk.3x.html">curs_slk(3x)</A></STRONG>,
+        <STRONG><A HREF="curs_terminfo.3x.html">curs_terminfo(3x)</A></STRONG>, <STRONG><A HREF="curs_util.3x.html">curs_util(3x)</A></STRONG>, <STRONG><A HREF="curs_variables.3x.html">curs_variables(3x)</A></STRONG>
+ 
+-ncurses 6.6                       2026-12-12                  <STRONG><A HREF="curs_initscr.3x.html">curs_initscr(3x)</A></STRONG>
++ncurses 6.6                       2026-12-19                  <STRONG><A HREF="curs_initscr.3x.html">curs_initscr(3x)</A></STRONG>
+ </PRE>
+ <div class="nav">
+ <ul>
+Index: doc/html/man/infocmp.1m.html
+--- ncurses-6.6-20261212+/doc/html/man/infocmp.1m.html	2026-02-07 22:12:22.000000000 +0000
++++ ncurses-6.6-20261219/doc/html/man/infocmp.1m.html	2026-12-20 01:01:42.000000000 +0000
+@@ -28,19 +28,19 @@
+   * sale, use or other dealings in this Software without prior written       *
+   * authorization.                                                           *
+   ****************************************************************************
+-  * @Id: infocmp.1m,v 1.129 2026/02/07 22:02:29 tom Exp @
++  * @Id: infocmp.1m,v 1.131 2026/12/20 00:59:57 tom Exp @
+ -->
+ <!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN">
+ <HTML>
+ <HEAD>
+ <meta http-equiv="Content-Type" content="text/html; charset=us-ascii">
+ <meta name="generator" content="Manpage converted by man2html - see https://invisible-island.net/scripts/readme.html#others_scripts">
+-<TITLE>infocmp 1m 2026-02-07 ncurses 6.6 User commands</TITLE>
++<TITLE>infocmp 1m 2026-12-19 ncurses 6.6 User commands</TITLE>
+ <link rel="author" href="mailto:bug-ncurses@gnu.org">
+ 
+ </HEAD>
+ <BODY>
+-<H1 class="no-header">infocmp 1m 2026-02-07 ncurses 6.6 User commands</H1>
++<H1 class="no-header">infocmp 1m 2026-12-19 ncurses 6.6 User commands</H1>
+ <PRE>
+ <STRONG><A HREF="infocmp.1m.html">infocmp(1m)</A></STRONG>                      User commands                     <STRONG><A HREF="infocmp.1m.html">infocmp(1m)</A></STRONG>
+ 
+@@ -442,11 +442,10 @@
+ 
+             <STRONG>-r</STRONG>   sets the subset to all capabilities.
+ 
+-       <STRONG>-s</STRONG> <EM>[d|i|l|c]</EM>
+-            The <STRONG>-s</STRONG> option sorts the fields within each type according  to  the
+-            argument below:
++       <STRONG>-s</STRONG> <STRONG>{d</STRONG>|<STRONG>i</STRONG>|<STRONG>l</STRONG>|<STRONG>c}</STRONG>
++            Sort the fields within each type according to the argument:
+ 
+-            <STRONG>d</STRONG>    leave  fields  in  the  order  that  they  are  stored in the
++            <STRONG>d</STRONG>    leave fields in  the  order  that  they  are  stored  in  the
+                  <EM>terminfo</EM> database.
+ 
+             <STRONG>i</STRONG>    sort by <EM>terminfo</EM> name.
+@@ -455,45 +454,45 @@
+ 
+             <STRONG>c</STRONG>    sort by the <EM>termcap</EM> name.
+ 
+-            If the <STRONG>-s</STRONG> option is not given, the  fields  printed  out  will  be
+-            sorted  alphabetically  by  the  <STRONG>terminfo</STRONG>  name  within each type,
+-            except in the case of the <STRONG>-C</STRONG> or the <STRONG>-L</STRONG> options,  which  cause  the
+-            sorting  to  be  done  by  the <STRONG>termcap</STRONG> name or the long C variable
++            If  the  <STRONG>-s</STRONG>  option  is  not given, the fields printed out will be
++            sorted alphabetically by  the  <STRONG>terminfo</STRONG>  name  within  each  type,
++            except  in  the  case of the <STRONG>-C</STRONG> or the <STRONG>-L</STRONG> options, which cause the
++            sorting to be done by the <STRONG>termcap</STRONG> name  or  the  long  C  variable
+             name, respectively.
+ 
+-       <STRONG>-T</STRONG>   eliminates size-restrictions  on  the  generated  text.   This  is
++       <STRONG>-T</STRONG>   eliminates  size-restrictions  on  the  generated  text.   This is
+             mainly  useful  for  testing  and  analysis,  since  the  compiled
+             descriptions  are  limited  (e.g.,  1023  for  termcap,  4096  for
+             terminfo).
+ 
+-       <STRONG>-t</STRONG>   tells  <STRONG>tic</STRONG>  to  discard commented-out capabilities.  Normally when
+-            translating from terminfo to termcap, untranslatable  capabilities
++       <STRONG>-t</STRONG>   tells <STRONG>tic</STRONG> to discard commented-out  capabilities.   Normally  when
++            translating  from terminfo to termcap, untranslatable capabilities
+             are commented-out.
+ 
+-       <STRONG>-U</STRONG>   tells  <STRONG>infocmp</STRONG>  to  not  post-process  the  data after parsing the
++       <STRONG>-U</STRONG>   tells <STRONG>infocmp</STRONG> to not  post-process  the  data  after  parsing  the
+             source  file.   This  feature  helps  when  comparing  the  actual
+-            contents  of  two  source  files, since it excludes the inferences
++            contents of two source files, since  it  excludes  the  inferences
+             that <STRONG>infocmp</STRONG> makes to fill in missing data.
+ 
+        <STRONG>-V</STRONG>   reports the version of <EM>ncurses</EM> which was used in this program, and
+             exits.
+ 
+-       <STRONG>-v</STRONG> <EM>n</EM> prints out tracing information on standard error  as  the  program
++       <STRONG>-v</STRONG> <EM>n</EM> prints  out  tracing  information on standard error as the program
+             runs.
+ 
+-            The  optional  parameter  <EM>n</EM>  is  a number from 1 to 10, inclusive,
++            The optional parameter <EM>n</EM> is a number  from  1  to  10,  inclusive,
+             indicating the desired level of detail of information.  If <EM>ncurses</EM>
+-            is built  without  tracing  support,  the  optional  parameter  is
++            is  built  without  tracing  support,  the  optional  parameter is
+             ignored.
+ 
+-       <STRONG>-W</STRONG>   By  itself,  the  <STRONG>-w</STRONG>  option  will  not  force  long strings to be
++       <STRONG>-W</STRONG>   By itself, the <STRONG>-w</STRONG>  option  will  not  force  long  strings  to  be
+             wrapped.  Use the <STRONG>-W</STRONG> option to do this.
+ 
+        <STRONG>-w</STRONG> <EM>width</EM>
+             changes the output to <EM>width</EM> characters.
+ 
+        <STRONG>-x</STRONG>   print information for user-defined capabilities (see <STRONG><A HREF="user_caps.5.html">user_caps(5)</A></STRONG>.
+-            These are extensions to  the  terminfo  repertoire  which  can  be
++            These  are  extensions  to  the  terminfo  repertoire which can be
+             loaded using the <STRONG>-x</STRONG> option of <STRONG>tic</STRONG>.
+ 
+ 
+@@ -508,42 +507,42 @@
+ 
+ 
+ </PRE><H2><a name="h2-PORTABILITY">PORTABILITY</a></H2><PRE>
+-       X/Open  Curses  Issue 7  (2009) specifies <EM>infocmp</EM>.  It does not mention
++       X/Open Curses Issue 7 (2009) specifies <EM>infocmp</EM>.  It  does  not  mention
+        options for producing descriptions in <EM>termcap</EM> format.
+ 
+-       SVr4  <EM>infocmp</EM>  does  not  distinguish  between  absent   and   canceled
+-       capabilities.   It  furthermore reports missing integer capabilities as
+-       <STRONG>-1</STRONG> (its internal representation).  <EM>ncurses</EM> shows these  as  "NULL"  for
++       SVr4   <EM>infocmp</EM>   does  not  distinguish  between  absent  and  canceled
++       capabilities.  It furthermore reports missing integer  capabilities  as
++       <STRONG>-1</STRONG>  (its  internal  representation).  <EM>ncurses</EM> shows these as "NULL" for
+        consistency with missing string capabilities.
+ 
+-       The  <STRONG>-r</STRONG>  option  of  <EM>ncurses</EM>  <EM>infocmp</EM>  uses  SVr4's notion of "termcap"
++       The <STRONG>-r</STRONG> option of  <EM>ncurses</EM>  <EM>infocmp</EM>  uses  SVr4's  notion  of  "termcap"
+        capabilities.  BSD <EM>curses</EM> had a more restricted set.  To see only those
+        present in 4.4BSD, use "<STRONG>-r</STRONG> <STRONG>-RBSD</STRONG>".
+ 
+ 
+ </PRE><H2><a name="h2-HISTORY">HISTORY</a></H2><PRE>
+-       Although System V Release 2 provided a  terminfo  library,  it  had  no
++       Although  System  V  Release  2  provided a terminfo library, it had no
+        documented tool for decompiling the terminal descriptions.  Tony Hansen
+        (AT&amp;T) wrote the first <STRONG>infocmp</STRONG> in early 1984, for System V Release 3.
+ 
+-       Eric  Raymond  used  the  AT&amp;T  documentation  in  1995  to  provide an
+-       equivalent <STRONG>infocmp</STRONG> for <EM>ncurses</EM>.   In  addition,  he  added  a  few  new
++       Eric Raymond  used  the  AT&amp;T  documentation  in  1995  to  provide  an
++       equivalent  <STRONG>infocmp</STRONG>  for  <EM>ncurses</EM>.   In  addition,  he  added a few new
+        features such as:
+ 
+-       <STRONG>o</STRONG>   the   <STRONG>-e</STRONG>   option,   to  support  <EM>fallback</EM>  (compiled-in)  terminal
++       <STRONG>o</STRONG>   the  <STRONG>-e</STRONG>  option,  to  support   <EM>fallback</EM>   (compiled-in)   terminal
+            descriptions
+ 
+        <STRONG>o</STRONG>   the <STRONG>-i</STRONG> option, to help with analysis
+ 
+-       Later, Thomas Dickey added the <STRONG>-x</STRONG> (user-defined  capabilities)  option,
+-       and  the  <STRONG>-E</STRONG>  option  to  support  fallback  entries  with user-defined
++       Later,  Thomas  Dickey added the <STRONG>-x</STRONG> (user-defined capabilities) option,
++       and the  <STRONG>-E</STRONG>  option  to  support  fallback  entries  with  user-defined
+        capabilities.
+ 
+        For a complete list, see the <EM>EXTENSIONS</EM> section.
+ 
+-       In 2010, Roy Marples provided an <STRONG>infocmp</STRONG> program  for  NetBSD.   It  is
+-       less  capable  than  the  SVr4  or <EM>ncurses</EM> versions (e.g., it lacks the
+-       sorting options documented in X/Open), but does include the  <STRONG>-x</STRONG>  option
++       In  2010,  Roy  Marples  provided an <STRONG>infocmp</STRONG> program for NetBSD.  It is
++       less capable than the SVr4 or <EM>ncurses</EM>  versions  (e.g.,  it  lacks  the
++       sorting  options  documented in X/Open), but does include the <STRONG>-x</STRONG> option
+        adapted from <EM>ncurses</EM>.
+ 
+ 
+@@ -562,7 +561,7 @@
+ 
+        https://invisible-island.net/ncurses/tctest.html
+ 
+-ncurses 6.6                       2026-02-07                       <STRONG><A HREF="infocmp.1m.html">infocmp(1m)</A></STRONG>
++ncurses 6.6                       2026-12-19                       <STRONG><A HREF="infocmp.1m.html">infocmp(1m)</A></STRONG>
+ </PRE>
+ <div class="nav">
+ <ul>
+Index: doc/html/man/ncurses.3x.html
+--- ncurses-6.6-20261212+/doc/html/man/ncurses.3x.html	2026-12-13 01:41:42.000000000 +0000
++++ ncurses-6.6-20261219/doc/html/man/ncurses.3x.html	2026-12-20 01:01:42.000000000 +0000
+@@ -60,7 +60,7 @@
+        output  to  minimize  screen  updates.   <EM>ncurses</EM>  replaces  the  <EM>curses</EM>
+        libraries  from  System  V Release 4 Unix ("SVr4") and 4.4BSD Unix, the
+        development of which ceased in  the  1990s.   This  document  describes
+-       <EM>ncurses</EM> version 6.6 (patch 20261212).
++       <EM>ncurses</EM> version 6.6 (patch 20261219).
+ 
+        <EM>ncurses</EM>  permits control of the terminal screen's contents; abstraction
+        and subdivision thereof with <EM>windows</EM> and <EM>pads</EM>; acquisition of  keyboard
+Index: doc/html/man/terminfo.5.html
+--- ncurses-6.6-20261212+/doc/html/man/terminfo.5.html	2026-12-13 01:41:42.000000000 +0000
++++ ncurses-6.6-20261219/doc/html/man/terminfo.5.html	2026-12-20 01:01:43.000000000 +0000
+@@ -77,7 +77,7 @@
+        adapting  the  transmission  of  operations  to  latencies  that may be
+        observed in the terminal when carrying them out.
+ 
+-       This document describes <EM>ncurses</EM> version 6.6 (patch 20261212).
++       This document describes <EM>ncurses</EM> version 6.6 (patch 20261219).
+ 
+ 
+ </PRE><H3><a name="h3-terminfo-Entry-Syntax"><EM>terminfo</EM> Entry Syntax</a></H3><PRE>
+Index: man/curs_initscr.3x
+Prereq:  1.118 
+--- ncurses-6.6-20261212+/man/curs_initscr.3x	2026-12-13 01:19:13.000000000 +0000
++++ ncurses-6.6-20261219/man/curs_initscr.3x	2026-12-19 15:58:53.000000000 +0000
+@@ -27,8 +27,8 @@
+ .\" authorization.                                                           *
+ .\"***************************************************************************
+ .\"
+-.\" $Id: curs_initscr.3x,v 1.118 2026/12/13 01:19:13 tom Exp $
+-.TH curs_initscr 3X 2026-12-12 "ncurses @NCURSES_MAJOR@.@NCURSES_MINOR@" "Library calls"
++.\" $Id: curs_initscr.3x,v 1.119 2026/12/19 15:58:53 tom Exp $
++.TH curs_initscr 3X 2026-12-19 "ncurses @NCURSES_MAJOR@.@NCURSES_MINOR@" "Library calls"
+ .ie \n(.g \{\
+ .ds `` \(lq
+ .ds '' \(rq
+@@ -465,7 +465,7 @@
+ .PP
+ .I \%initscr
+ in BSD
+-.I curses,
++.IR curses ","
+ from its inception (1980) through the Net/2 release (1991) returned
+ .I ERR
+ cast to a
+Index: man/infocmp.1m
+Prereq:  1.129 
+--- ncurses-6.6-20261212+/man/infocmp.1m	2026-02-07 22:02:29.000000000 +0000
++++ ncurses-6.6-20261219/man/infocmp.1m	2026-12-20 00:59:57.000000000 +0000
+@@ -28,8 +28,8 @@
+ .\" authorization.                                                           *
+ .\"***************************************************************************
+ .\"
+-.\" $Id: infocmp.1m,v 1.129 2026/02/07 22:02:29 tom Exp $
+-.TH @INFOCMP@ 1M 2026-02-07 "ncurses @NCURSES_MAJOR@.@NCURSES_MINOR@" "User commands"
++.\" $Id: infocmp.1m,v 1.131 2026/12/20 00:59:57 tom Exp $
++.TH @INFOCMP@ 1M 2026-12-19 "ncurses @NCURSES_MAJOR@.@NCURSES_MINOR@" "User commands"
+ .ie \n(.g \{\
+ .ds `` \(lq
+ .ds '' \(rq
+@@ -627,9 +627,8 @@
+ sets the subset to all capabilities.
+ .RE
+ .TP
+-\fB\-s \fI[d|i|l|c]\fR
+-The \fB\-s\fP option sorts the fields within each type according to the argument
+-below:
++\fB\-s {d\fP|\fBi\fP|\fBl\fP|\fBc}\fR
++Sort the fields within each type according to the argument:
+ .br
+ .RS 5
+ .TP 5
+Index: ncurses/base/lib_addch.c
+Prereq:  1.148 
+--- ncurses-6.6-20261212+/ncurses/base/lib_addch.c	2026-11-07 14:13:31.000000000 +0000
++++ ncurses-6.6-20261219/ncurses/base/lib_addch.c	2026-12-20 00:53:52.000000000 +0000
+@@ -37,7 +37,7 @@
+ #include <curses.priv.h>
+ #include <ctype.h>
+ 
+-MODULE_ID("$Id: lib_addch.c,v 1.148 2026/11/07 14:13:31 tom Exp $")
++MODULE_ID("$Id: lib_addch.c,v 1.150 2026/12/20 00:53:52 tom Exp $")
+ 
+ static const NCURSES_CH_T blankchar = NewChar(BLANK_TEXT);
+ 
+@@ -101,6 +101,12 @@
+     return render_char(win, ch);
+ }
+ 
++NCURSES_EXPORT(NCURSES_CH_T)
++_nc_render_blank(WINDOW *win)
++{
++    return _nc_render(win, blankchar);
++}
++
+ /* check if position is legal; if not, return error */
+ #ifndef NDEBUG			/* treat this like an assertion */
+ #define CHECK_POSITION(win, x, y) \
+@@ -255,6 +261,32 @@
+     }
+     return len;
+ }
++
++/*
++ * Before updating the current cell, check if it was used for a multi-column
++ * character, to ensure that the previous contents are cleared.
++ */
++NCURSES_EXPORT(void)
++_nc_fill_halves(WINDOW *win, int y, int x)
++{
++    NCURSES_CH_T blank = _nc_render_blank(win);
++    NCURSES_CH_T *text = win->_line[y].text;
++    if (isWidecBase(text[x])) {
++	int z = x;
++	text[z++] = blank;
++	while (z <= win->_maxx && isWidecExt(text[z])) {
++	    text[z++] = blank;
++	}
++    } else if (isWidecExt(text[x])) {
++	int z = x;
++	while (z >= 0 && isWidecExt(text[z])) {
++	    text[z--] = blank;
++	}
++	if (z >= 0 && isWidecBase(text[z])) {
++	    text[z] = blank;
++	}
++    }
++}
+ #endif /* USE_WIDEC_SUPPORT */
+ 
+ static
+@@ -273,29 +305,8 @@
+ 
+     CHECK_POSITION(win, x, y);
+ 
+-    /*
+-     * Before updating the current cell, check if it was used for a
+-     * multi-column character, to ensure that the previous contents are
+-     * cleared.
+-     */
+     if_WIDEC({
+-	NCURSES_CH_T blank = render_char(win, blankchar);
+-	NCURSES_CH_T *text = win->_line[y].text;
+-	if (isWidecBase(text[x])) {
+-	    int z = x;
+-	    text[z++] = blank;
+-	    while (z <= win->_maxx && isWidecExt(text[z])) {
+-		text[z++] = blank;
+-	    }
+-	} else if (isWidecExt(text[x])) {
+-	    int z = x;
+-	    while (z >= 0 && isWidecExt(text[z])) {
+-		text[z--] = blank;
+-	    }
+-	    if (z >= 0 && isWidecBase(text[z])) {
+-		text[z] = blank;
+-	    }
+-	}
++	_nc_fill_halves(win, y, x);
+     });
+ 
+     ch = render_char(win, ch);
+Index: ncurses/base/lib_set_term.c
+Prereq:  1.214 
+--- ncurses-6.6-20261212+/ncurses/base/lib_set_term.c	2026-12-12 19:20:12.000000000 +0000
++++ ncurses-6.6-20261219/ncurses/base/lib_set_term.c	2026-12-19 15:27:42.000000000 +0000
+@@ -57,7 +57,7 @@
+ #undef CUR
+ #define CUR SP_TERMTYPE
+ 
+-MODULE_ID("$Id: lib_set_term.c,v 1.214 2026/12/12 19:20:12 tom Exp $")
++MODULE_ID("$Id: lib_set_term.c,v 1.215 2026/12/19 15:27:42 tom Exp $")
+ 
+ #if USE_TERM_DRIVER
+ #define MaxColors      InfoOf(sp).maxcolors
+@@ -141,7 +141,7 @@
+ }
+ 
+ static void
+-delwin_ripoffs(const SCREEN *sp, const WINDOW *win)
++delwin_ripoffs(SCREEN *sp, const WINDOW *win)
+ {
+     if (win != NULL && sp != NULL) {
+ 	if (safe_ripoff_sp && safe_ripoff_sp != safe_ripoff_stack) {
+Index: ncurses/base/lib_vline.c
+Prereq:  1.15 
+--- ncurses-6.6-20261212+/ncurses/base/lib_vline.c	2020-02-02 23:34:34.000000000 +0000
++++ ncurses-6.6-20261219/ncurses/base/lib_vline.c	2026-12-20 00:38:43.000000000 +0000
+@@ -1,5 +1,5 @@
+ /****************************************************************************
+- * Copyright 2020 Thomas E. Dickey                                          *
++ * Copyright 2020,2026 Thomas E. Dickey                                     *
+  * Copyright 1998-2016,2017 Free Software Foundation, Inc.                  *
+  *                                                                          *
+  * Permission is hereby granted, free of charge, to any person obtaining a  *
+@@ -43,7 +43,7 @@
+ 
+ #include <curses.priv.h>
+ 
+-MODULE_ID("$Id: lib_vline.c,v 1.15 2020/02/02 23:34:34 tom Exp $")
++MODULE_ID("$Id: lib_vline.c,v 1.17 2026/12/20 00:38:43 tom Exp $")
+ 
+ NCURSES_EXPORT(int)
+ wvline(WINDOW *win, chtype ch, int n)
+@@ -71,10 +71,10 @@
+ 	    struct ldat *line = &(win->_line[end]);
+ #if USE_WIDEC_SUPPORT
+ 	    if (col > 0 && isWidecExt(line->text[col])) {
+-		SetChar2(line->text[col - 1], ' ');
++		line->text[col - 1] = _nc_render_blank(win);
+ 	    }
+ 	    if (col < win->_maxx && isWidecExt(line->text[col + 1])) {
+-		SetChar2(line->text[col + 1], ' ');
++		line->text[col + 1] = _nc_render_blank(win);
+ 	    }
+ #endif
+ 	    line->text[col] = wch;
+Index: ncurses/curses.priv.h
+Prereq:  1.767 
+--- ncurses-6.6-20261212+/ncurses/curses.priv.h	2026-12-13 02:12:38.000000000 +0000
++++ ncurses-6.6-20261219/ncurses/curses.priv.h	2026-12-20 00:51:29.000000000 +0000
+@@ -35,7 +35,7 @@
+  ****************************************************************************/
+ 
+ /*
+- * $Id: curses.priv.h,v 1.767 2026/12/13 02:12:38 tom Exp $
++ * $Id: curses.priv.h,v 1.769 2026/12/20 00:51:29 tom Exp $
+  *
+  *	curses.priv.h
+  *
+@@ -2301,12 +2301,14 @@
+ 
+ #if !(defined(USE_TERMLIB) || defined(USE_BUILD_CC))
+ extern NCURSES_EXPORT(NCURSES_CH_T) _nc_render (WINDOW *, NCURSES_CH_T);
++extern NCURSES_EXPORT(NCURSES_CH_T) _nc_render_blank (WINDOW *);
+ extern NCURSES_EXPORT(int) _nc_waddch_nosync (WINDOW *, const NCURSES_CH_T);
+ extern NCURSES_EXPORT(void) _nc_scroll_window (WINDOW *, int const, int const, int const, NCURSES_CH_T);
+ #endif
+ 
+ #if USE_WIDEC_SUPPORT
+ extern NCURSES_EXPORT(int) _nc_insert_wch(WINDOW *, const cchar_t *);
++extern NCURSES_EXPORT(void) _nc_fill_halves(WINDOW *, int, int);
+ #endif
+ 
+ #if USE_WIDEC_SUPPORT && !(defined(USE_TERMLIB) || defined(USE_BUILD_CC))
+Index: ncurses/widechar/lib_add_wch.c
+Prereq:  1.24 
+--- ncurses-6.6-20261212+/ncurses/widechar/lib_add_wch.c	2026-11-07 15:05:56.000000000 +0000
++++ ncurses-6.6-20261219/ncurses/widechar/lib_add_wch.c	2026-12-20 00:54:36.000000000 +0000
+@@ -40,7 +40,7 @@
+ #include <wctype.h>
+ #endif
+ 
+-MODULE_ID("$Id: lib_add_wch.c,v 1.24 2026/11/07 15:05:56 tom Exp $")
++MODULE_ID("$Id: lib_add_wch.c,v 1.26 2026/12/20 00:54:36 tom Exp $")
+ 
+ /* clone/adapt lib_addch.c */
+ static const cchar_t blankchar = NewChar(BLANK_TEXT);
+@@ -182,6 +182,10 @@
+ 
+     CHECK_POSITION(win, x, y);
+ 
++    if_WIDEC({
++	_nc_fill_halves(win, y, x);
++    });
++
+     ch = render_char(win, ch);
+ 
+     line = win->_line + y;
+Index: ncurses/widechar/lib_vline_set.c
+Prereq:  1.7 
+--- ncurses-6.6-20261212+/ncurses/widechar/lib_vline_set.c	2024-12-07 20:08:15.000000000 +0000
++++ ncurses-6.6-20261219/ncurses/widechar/lib_vline_set.c	2026-12-20 00:38:32.000000000 +0000
+@@ -1,5 +1,5 @@
+ /****************************************************************************
+- * Copyright 2020,2024 Thomas E. Dickey                                     *
++ * Copyright 2020-2024,2026 Thomas E. Dickey                                *
+  * Copyright 2002-2010,2016 Free Software Foundation, Inc.                  *
+  *                                                                          *
+  * Permission is hereby granted, free of charge, to any person obtaining a  *
+@@ -40,7 +40,7 @@
+ 
+ #include <curses.priv.h>
+ 
+-MODULE_ID("$Id: lib_vline_set.c,v 1.7 2024/12/07 20:08:15 tom Exp $")
++MODULE_ID("$Id: lib_vline_set.c,v 1.9 2026/12/20 00:38:32 tom Exp $")
+ 
+ NCURSES_EXPORT(int)
+ wvline_set(WINDOW *win, const cchar_t *ch, int n)
+@@ -66,6 +66,14 @@
+ 
+ 	while (end >= row) {
+ 	    struct ldat *line = &(win->_line[end]);
++#if USE_WIDEC_SUPPORT
++	    if (col > 0 && isWidecExt(line->text[col])) {
++		line->text[col - 1] = _nc_render_blank(win);
++	    }
++	    if (col < win->_maxx && isWidecExt(line->text[col + 1])) {
++		line->text[col + 1] = _nc_render_blank(win);
++	    }
++#endif
+ 	    line->text[col] = wch;
+ 	    CHANGED_CELL(line, col);
+ 	    end--;
+Index: package/debian-mingw/changelog
+--- ncurses-6.6-20261212+/package/debian-mingw/changelog	2026-12-12 11:46:57.000000000 +0000
++++ ncurses-6.6-20261219/package/debian-mingw/changelog	2026-12-19 10:37:14.000000000 +0000
+@@ -1,8 +1,8 @@
+-ncurses6td (6.6+20261212) unstable; urgency=low
++ncurses6td (6.6+20261219) unstable; urgency=low
+ 
+   * latest weekly patch
+ 
+- -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 12 Dec 2026 06:46:57 -0500
++ -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 19 Dec 2026 05:37:14 -0500
+ 
+ ncurses6 (5.9+20131005) unstable; urgency=low
+ 
+Index: package/debian-mingw64/changelog
+--- ncurses-6.6-20261212+/package/debian-mingw64/changelog	2026-12-12 11:46:57.000000000 +0000
++++ ncurses-6.6-20261219/package/debian-mingw64/changelog	2026-12-19 10:37:14.000000000 +0000
+@@ -1,8 +1,8 @@
+-ncurses6td (6.6+20261212) unstable; urgency=low
++ncurses6td (6.6+20261219) unstable; urgency=low
+ 
+   * latest weekly patch
+ 
+- -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 12 Dec 2026 06:46:57 -0500
++ -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 19 Dec 2026 05:37:14 -0500
+ 
+ ncurses6 (5.9+20131005) unstable; urgency=low
+ 
+Index: package/debian/changelog
+--- ncurses-6.6-20261212+/package/debian/changelog	2026-12-12 11:46:57.000000000 +0000
++++ ncurses-6.6-20261219/package/debian/changelog	2026-12-19 10:37:14.000000000 +0000
+@@ -1,8 +1,8 @@
+-ncurses6td (6.6+20261212) unstable; urgency=low
++ncurses6td (6.6+20261219) unstable; urgency=low
+ 
+   * latest weekly patch
+ 
+- -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 12 Dec 2026 06:46:57 -0500
++ -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 19 Dec 2026 05:37:14 -0500
+ 
+ ncurses6 (5.9+20120608) unstable; urgency=low
+ 
+Index: package/mingw-ncurses.nsi
+Prereq:  1.794 
+--- ncurses-6.6-20261212+/package/mingw-ncurses.nsi	2026-12-12 11:46:57.000000000 +0000
++++ ncurses-6.6-20261219/package/mingw-ncurses.nsi	2026-12-19 10:37:14.000000000 +0000
+@@ -1,4 +1,4 @@
+-; $Id: mingw-ncurses.nsi,v 1.794 2026/12/12 11:46:57 tom Exp $
++; $Id: mingw-ncurses.nsi,v 1.795 2026/12/19 10:37:14 tom Exp $
+ 
+ ; TODO add examples
+ ; TODO bump ABI to 6
+@@ -10,7 +10,7 @@
+ !define VERSION_MAJOR "6"
+ !define VERSION_MINOR "6"
+ !define VERSION_YYYY  "2026"
+-!define VERSION_MMDD  "1212"
++!define VERSION_MMDD  "1219"
+ !define VERSION_PATCH ${VERSION_YYYY}${VERSION_MMDD}
+ 
+ !define MY_ABI   "5"
+Index: package/mingw-ncurses.spec
+--- ncurses-6.6-20261212+/package/mingw-ncurses.spec	2026-12-12 11:46:57.000000000 +0000
++++ ncurses-6.6-20261219/package/mingw-ncurses.spec	2026-12-19 10:37:14.000000000 +0000
+@@ -3,7 +3,7 @@
+ Summary: shared libraries for terminal handling
+ Name: mingw32-ncurses6
+ Version: 6.6
+-Release: 20261212
++Release: 20261219
+ License: X11 License Distribution Modification Variant
+ Group: Development/Libraries
+ URL: https://invisible-island.net/ncurses/
+@@ -144,8 +144,8 @@
+ 
+ %changelog
+ 
+-* Sat Dec 12 2026 Thomas E. Dickey
+-- testing ncurses 6.6-20261212
++* Sat Dec 19 2026 Thomas E. Dickey
++- testing ncurses 6.6-20261219
+ 
+ * Sat Feb 25 2023 Thomas Dickey
+ - amend URLs per rpmlint
+Index: package/ncurses.spec
+--- ncurses-6.6-20261212+/package/ncurses.spec	2026-12-12 11:46:57.000000000 +0000
++++ ncurses-6.6-20261219/package/ncurses.spec	2026-12-19 10:37:14.000000000 +0000
+@@ -1,7 +1,7 @@
+ Summary: shared libraries for terminal handling
+ Name: ncurses6
+ Version: 6.6
+-Release: 20261212
++Release: 20261219
+ License: X11 License Distribution Modification Variant
+ Group: Development/Libraries
+ URL: https://invisible-island.net/ncurses/
+@@ -134,8 +134,8 @@
+ 
+ %changelog
+ 
+-* Sat Dec 12 2026 Thomas E. Dickey
+-- testing ncurses 6.6-20261212
++* Sat Dec 19 2026 Thomas E. Dickey
++- testing ncurses 6.6-20261219
+ 
+ * Sat Feb 25 2023 Thomas Dickey
+ - amend URLs per rpmlint
+Index: package/ncursest.spec
+--- ncurses-6.6-20261212+/package/ncursest.spec	2026-12-12 11:46:57.000000000 +0000
++++ ncurses-6.6-20261219/package/ncursest.spec	2026-12-19 10:37:14.000000000 +0000
+@@ -1,7 +1,7 @@
+ Summary: Curses library with POSIX thread support.
+ Name: ncursest6
+ Version: 6.6
+-Release: 20261212
++Release: 20261219
+ License: X11 License Distribution Modification Variant
+ Group: Development/Libraries
+ Source: ncurses-%{version}-%{release}.tgz
+@@ -142,8 +142,8 @@
+ 
+ %changelog
+ 
+-* Sat Dec 12 2026 Thomas E. Dickey
+-- testing ncurses 6.6-20261212
++* Sat Dec 19 2026 Thomas E. Dickey
++- testing ncurses 6.6-20261219
+ 
+ * Tue Dec 24 2019 Thomas Dickey
+ - drop custom CC_NORMAL warning flags because setting CFLAGS interferes with
+Index: progs/infocmp.c
+Prereq:  1.186 
+--- ncurses-6.6-20261212+/progs/infocmp.c	2026-12-12 20:18:07.000000000 +0000
++++ ncurses-6.6-20261219/progs/infocmp.c	2026-12-19 19:05:36.000000000 +0000
+@@ -43,7 +43,7 @@
+ 
+ #include <dump_entry.h>
+ 
+-MODULE_ID("$Id: infocmp.c,v 1.186 2026/12/12 20:18:07 tom Exp $")
++MODULE_ID("$Id: infocmp.c,v 1.187 2026/12/19 19:05:36 tom Exp $")
+ 
+ #ifndef ACTUAL_TIC
+ #define ACTUAL_TIC "tic"
+@@ -1332,7 +1332,7 @@
+ 	,"  -I    use terminfo-names"
+ 	,"  -K    use termcap-names and BSD syntax"
+ 	,"  -L    use long names"
+-	,"  -R subset (see man page)"
++	,"  -R subset  (see man page)"
+ 	,"  -T    eliminate size limits (test)"
+ 	,"  -U    do not post-process entries"
+ 	,"  -V    print version"
+@@ -1353,7 +1353,7 @@
+ 	,"  -q    brief listing, removes headers"
+ 	,"  -r    with -C, output in termcap form"
+ 	,"  -r    with -F, resolve use-references"
+-	,"  -s [d|i|l|c] sort fields"
++	,"  -s {d|i|l|c}  sort fields"
+ #if NCURSES_XNAMES
+ 	,"  -t    suppress commented-out capabilities"
+ #endif
+Index: progs/tic.c
+Prereq:  1.358 
+--- ncurses-6.6-20261212+/progs/tic.c	2026-12-13 00:27:53.000000000 +0000
++++ ncurses-6.6-20261219/progs/tic.c	2026-12-19 19:07:00.000000000 +0000
+@@ -49,7 +49,7 @@
+ #include <parametrized.h>
+ #include <transform.h>
+ 
+-MODULE_ID("$Id: tic.c,v 1.358 2026/12/13 00:27:53 tom Exp $")
++MODULE_ID("$Id: tic.c,v 1.359 2026/12/19 19:07:00 tom Exp $")
+ 
+ #define STDIN_NAME "<stdin>"
+ 
+@@ -167,7 +167,7 @@
+ 	DATA("  -N         disable smart defaults for source translation")
+ 	DATA("  -o<dir>    set output directory for compiled entry writes")
+ 	DATA("  -Q[n]      dump compiled description")
+-	DATA("  -q    brief listing, removes headers")
++	DATA("  -q         brief listing, removes headers")
+ 	DATA("  -R<name>   restrict translation to given terminfo/termcap version")
+ 	DATA("  -r         force resolution of all use entries in source translation")
+ 	DATA("  -s         print summary statistics")
+Index: test/linedata.h
+Prereq:  1.9 
+--- ncurses-6.6-20261212+/test/linedata.h	2024-12-07 23:00:37.000000000 +0000
++++ ncurses-6.6-20261219/test/linedata.h	2026-12-20 00:58:20.000000000 +0000
+@@ -1,5 +1,5 @@
+ /****************************************************************************
+- * Copyright 2018-2020,2024 Thomas E. Dickey                                *
++ * Copyright 2018-2024,2026 Thomas E. Dickey                                *
+  * Copyright 2009-2010,2012 Free Software Foundation, Inc.                  *
+  *                                                                          *
+  * Permission is hereby granted, free of charge, to any person obtaining a  *
+@@ -28,7 +28,7 @@
+  ****************************************************************************/
+ 
+ /*
+- * $Id: linedata.h,v 1.9 2024/12/07 23:00:37 tom Exp $
++ * $Id: linedata.h,v 1.11 2026/12/20 00:58:20 tom Exp $
+  *
+  * Utility functions for reading a line of text from a file.
+  */
+@@ -37,8 +37,6 @@
+ 
+ #include <test.priv.h>
+ 
+-#define isQUIT(c)     ((c) == QUIT || (c) == ESCAPE)
+-
+ #define key_RECUR     CTRL('W')
+ #define key_NEWLINE   CTRL('N')
+ #define key_BACKSPACE '\b'
+Index: test/modules
+Prereq:  1.82 
+--- ncurses-6.6-20261212+/test/modules	2025-07-13 09:08:38.000000000 +0000
++++ ncurses-6.6-20261219/test/modules	2026-12-19 18:56:02.000000000 +0000
+@@ -1,6 +1,6 @@
+-# $Id: modules,v 1.82 2025/07/13 09:08:38 tom Exp $
++# $Id: modules,v 1.83 2026/12/19 18:56:02 tom Exp $
+ ##############################################################################
+-# Copyright 2018-2024,2025 Thomas E. Dickey                                  #
++# Copyright 2018-2025,2026 Thomas E. Dickey                                  #
+ # Copyright 1998-2016,2017 Free Software Foundation, Inc.                    #
+ #                                                                            #
+ # Permission is hereby granted, free of charge, to any person obtaining a    #
+@@ -86,6 +86,7 @@
+ movewindow	progs		$(srcdir)	$(HEADER_DEPS)	$(srcdir)/popup_msg.h
+ ncurses		progs		$(srcdir)	$(HEADER_DEPS)	$(incdir)/panel.h $(incdir)/menu.h $(incdir)/form.h
+ newdemo		progs		$(srcdir)	$(HEADER_DEPS)
++overwide	progs		$(srcdir)	$(HEADER_DEPS)
+ padview		progs		$(srcdir)	$(HEADER_DEPS)	$(srcdir)/widechars.h	$(srcdir)/popup_msg.h
+ pair_content	progs		$(srcdir)	$(HEADER_DEPS)
+ picsmap		progs		$(srcdir)	$(HEADER_DEPS)	$(srcdir)/picsmap.h
+Index: test/overwide.c
+--- /dev/null	2026-12-19 10:33:13.415999943 +0000
++++ ncurses-6.6-20261219/test/overwide.c	2026-12-20 00:16:26.000000000 +0000
+@@ -0,0 +1,204 @@
++/****************************************************************************
++ * Copyright 2026 Thomas E. Dickey                                          *
++ *                                                                          *
++ * Permission is hereby granted, free of charge, to any person obtaining a  *
++ * copy of this software and associated documentation files (the            *
++ * "Software"), to deal in the Software without restriction, including      *
++ * without limitation the rights to use, copy, modify, merge, publish,      *
++ * distribute, distribute with modifications, sublicense, and/or sell       *
++ * copies of the Software, and to permit persons to whom the Software is    *
++ * furnished to do so, subject to the following conditions:                 *
++ *                                                                          *
++ * The above copyright notice and this permission notice shall be included  *
++ * in all copies or substantial portions of the Software.                   *
++ *                                                                          *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS  *
++ * OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF               *
++ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.   *
++ * IN NO EVENT SHALL THE ABOVE COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,   *
++ * DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR    *
++ * OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR    *
++ * THE USE OR OTHER DEALINGS IN THE SOFTWARE.                               *
++ *                                                                          *
++ * Except as contained in this notice, the name(s) of the above copyright   *
++ * holders shall not be used in advertising or otherwise to promote the     *
++ * sale, use or other dealings in this Software without prior written       *
++ * authorization.                                                           *
++ ****************************************************************************/
++/*
++ * $Id: overwide.c,v 1.3 2026/12/20 00:16:26 tom Exp $
++ */
++
++#include <test.priv.h>
++
++#if USE_WIDEC_SUPPORT
++
++static bool use_color = FALSE;
++static bool use_wider = FALSE;
++
++static void
++make_fullwidth_digit(cchar_t *target, int digit)
++{
++    wchar_t source[2];
++
++    source[0] = (wchar_t) (digit + 0xff10);
++    source[1] = 0;
++    setcchar(target, source, A_NORMAL, 0, NULL);
++}
++
++static void
++paint_widechars(void)
++{
++    int digit;
++    cchar_t temp[10];
++
++    move(0, 0);
++    for (digit = 0; digit < 10; ++digit)
++	make_fullwidth_digit(&temp[digit], digit);
++
++    do {
++	int y, x;
++	getyx(stdscr, y, x);
++	digit = (y + x / 2) % 10;
++	addch('.');
++    } while (add_wch(&temp[digit]) != ERR);
++}
++
++static void
++paint_column(int col)
++{
++    int row;
++    if (use_wider) {
++	cchar_t wch;
++	wchar_t wc = '|';
++	setcchar(&wch, &wc, A_REVERSE, 2, NULL);
++	move(0, col);
++	vline_set(&wch, LINES / 2);
++	for (row = LINES / 2; row < LINES; ++row) {
++	    mvadd_wch(row, col, &wch);
++	}
++    } else {
++	chtype ch = '|' + A_REVERSE;
++	if (use_color)
++	    ch |= COLOR_PAIR(2);
++	move(0, col);
++	vline(ch, LINES / 2);
++	for (row = LINES / 2; row < LINES; ++row) {
++	    mvaddch(row, col, ch);
++	}
++    }
++    move(0, col);
++}
++
++static void
++test_overwide(int col)
++{
++    int ch;
++
++    while ((ch = getch()) != ERR && !isQUIT(ch)) {
++	switch (ch) {
++	case KEY_LEFT:
++	    if (col > 0) {
++		paint_widechars();
++		paint_column(--col);
++	    } else {
++		beep();
++	    }
++	    break;
++	case KEY_RIGHT:
++	    if (col < COLS - 1) {
++		paint_widechars();
++		paint_column(++col);
++	    } else {
++		beep();
++	    }
++	    break;
++	case CTRL('L'):
++	    clear();
++	    touchwin(stdscr);
++	    paint_widechars();
++	    paint_column(col);
++	    break;
++	}
++    }
++}
++
++static void
++usage(int ok)
++{
++    static const char *const tbl[] =
++    {
++	"Usage: overwide [options]"
++	,""
++	,USAGE_COMMON
++	," -C      use colors"
++	," -k COL  set initial marker on column COL"
++	," -w      use wide-character curses api for drawing marker"
++    };
++    size_t n;
++    for (n = 0; n < SIZEOF(tbl); n++)
++	fprintf(stderr, "%s\n", tbl[n]);
++    ExitProgram(ok ? EXIT_SUCCESS : EXIT_FAILURE);
++}
++/* *INDENT-OFF* */
++VERSION_COMMON()
++/* *INDENT-ON* */
++
++int
++main(int argc, char *argv[])
++{
++    int ch;
++    int col = 0;
++
++    setlocale(LC_ALL, "");
++
++    while ((ch = getopt(argc, argv, OPTS_COMMON "Ck:w")) != -1) {
++	switch (ch) {
++	case 'C':
++	    use_color = TRUE;
++	    break;
++	case 'k':
++	    if ((col = atoi(optarg) - 1) < 0)
++		col = 0;
++	    break;
++	case 'w':
++	    use_wider = TRUE;
++	    break;
++	default:
++	    CASE_COMMON;
++	    /* NOTREACHED */
++	}
++    }
++
++    initscr();
++    cbreak();
++    noecho();
++    keypad(stdscr, TRUE);
++    scrollok(stdscr, FALSE);
++
++    if (use_color && has_colors()) {
++	start_color();
++	init_pair(1, COLOR_WHITE, COLOR_BLUE);
++	init_pair(2, COLOR_CYAN, COLOR_BLUE);
++	attrset(COLOR_PAIR(1));
++    } else {
++	use_color = FALSE;
++	use_wider = FALSE;
++    }
++
++    paint_widechars();
++    paint_column(col);
++
++    test_overwide(col);
++    endwin();
++
++    ExitProgram(EXIT_SUCCESS);
++}
++#else
++int
++main(void)
++{
++    printf("This program requires the wide-ncurses library\n");
++    ExitProgram(EXIT_FAILURE);
++}
++#endif
+Index: test/programs
+Prereq:  1.58 
+--- ncurses-6.6-20261212+/test/programs	2024-06-29 18:49:58.000000000 +0000
++++ ncurses-6.6-20261219/test/programs	2026-12-19 18:55:38.000000000 +0000
+@@ -1,6 +1,6 @@
+-# $Id: programs,v 1.58 2024/06/29 18:49:58 tom Exp $
++# $Id: programs,v 1.59 2026/12/19 18:55:38 tom Exp $
+ ##############################################################################
+-# Copyright 2018-2023,2024 Thomas E. Dickey                                  #
++# Copyright 2018-2024,2026 Thomas E. Dickey                                  #
+ # Copyright 2006-2016,2017 Free Software Foundation, Inc.                    #
+ #                                                                            #
+ # Permission is hereby granted, free of charge, to any person obtaining a    #
+@@ -82,6 +82,7 @@
+ movewindow	$(LDFLAGS_CURSES)	$(LOCAL_LIBS)	movewindow popup_msg
+ ncurses		$(LDFLAGS_DEFAULT)	$(LOCAL_LIBS)	ncurses
+ newdemo		$(LDFLAGS_CURSES)	$(LOCAL_LIBS)	newdemo
++overwide	$(LDFLAGS_CURSES)	$(LOCAL_LIBS)	overwide
+ padview		$(LDFLAGS_CURSES)	$(LOCAL_LIBS)	padview popup_msg
+ pair_content	$(LDFLAGS_CURSES)	$(LOCAL_LIBS)	pair_content
+ picsmap		$(LDFLAGS_CURSES)	$(LOCAL_LIBS)	picsmap
+Index: test/test.priv.h
+Prereq:  1.234 
+--- ncurses-6.6-20261212+/test/test.priv.h	2026-12-06 00:34:15.000000000 +0000
++++ ncurses-6.6-20261219/test/test.priv.h	2026-12-19 19:50:17.000000000 +0000
+@@ -30,7 +30,7 @@
+ /****************************************************************************
+  *  Author: Thomas E. Dickey                    1996-on                     *
+  ****************************************************************************/
+-/* $Id: test.priv.h,v 1.234 2026/12/06 00:34:15 tom Exp $ */
++/* $Id: test.priv.h,v 1.235 2026/12/19 19:50:17 tom Exp $ */
+ 
+ #ifndef __TEST_PRIV_H
+ #define __TEST_PRIV_H 1
+@@ -782,6 +782,7 @@
+ 
+ #define QUIT		CTRL('Q')
+ #define ESCAPE		CTRL('[')
++#define isQUIT(c)       ((c) == QUIT || (c) == ESCAPE)
+ 
+ #ifndef KEY_MIN
+ #define KEY_MIN 256		/* not defined in Solaris 8 */
