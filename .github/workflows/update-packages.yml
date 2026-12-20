@@ -209,6 +209,24 @@ jobs:
             # sometimes down; that is not a reason to hold back the bump.
             CHANGES=$(./tools/snapshot-changes.py "$CURRENT" "$LATEST") \
               || CHANGES="(snapshot.debian.org did not answer; \`./tools/snapshot-changes.py $CURRENT $LATEST\` lists them)"
+            # A package that follows a Debian package's major (UPSTREAM_SNAPSHOT_MAJOR:
+            # gcc's runtime is the builder compiler's) moves here when that major does,
+            # read against the pin just written: in two pull requests, each would fail
+            # the other's build. With no release of the new major yet (sid on a
+            # development gcc) the package stays, and its build fails until there is.
+            source tools/lib.sh
+            for p in $(all_packages); do
+              [ -n "$(env_get "$p" UPSTREAM_SNAPSHOT_MAJOR)" ] || continue
+              pinned=$(env_get "$p" VERSION)
+              if ! next=$(./tools/upstream.py "$p" 2>upstream.err); then
+                CHANGES+=$'\n\n'"**\`$p\` stays $pinned**: $(cat upstream.err)"
+              elif [ "${next%%.*}" != "${pinned%%.*}" ]; then
+                ./tools/bump-version.sh "$p" "$next"
+                [ ! -d "packages/$p/patches" ] || git add -A "packages/$p/patches"
+                CHANGES+=$'\n\n'"\`$p\` $pinned -> $next, the snapshot's major."
+              fi
+            done
+            rm -f upstream.err
             TITLE="Update the Debian snapshot to $LATEST"
             COMMIT_BODY=$(cat <<EOF
           Debian snapshot \`$CURRENT\` -> \`$LATEST\`.

@@ -25,6 +25,12 @@ directory $URL already points into. The knobs, all optional:
   UPSTREAM_IGNORE   ERE of versions to skip.
   UPSTREAM_NUM      ERE of what a release version looks like, replacing NUM below for
                     one package. tz numbers its releases 2026e.
+  UPSTREAM_SNAPSHOT_MAJOR
+                    A Debian package: only releases of the major version it has in the
+                    snapshot builder/Containerfile pins (a metapackage followed to what it
+                    depends on, as tools/snapshot-changes.py does). For gcc, whose runtime
+                    has to be the builder compiler's major: when the snapshot moves sid's
+                    gcc, the next major is offered, and not before.
 
 With --vendor, the same for the second tarball of a package that gives it a version of
 its own (VENDOR_VERSION), read from VENDOR_UPSTREAM_* instead.
@@ -37,13 +43,14 @@ Python's re, which reads every one of them the same way.
 from __future__ import annotations
 
 import json
+import lzma
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
 
 from kaetzli import repo
-from kaetzli.updates import versort
+from kaetzli.updates import snapshot, snapshot_changes, versort
 from kaetzli.updates.http import FetchError, Http
 
 # What a version looks like. Dotted numbers, plus the one suffix an upstream here
@@ -57,7 +64,7 @@ from kaetzli.updates.http import FetchError, Http
 # this set that is a final release rather than a pre-release.
 NUM = r"[0-9]+(\.[0-9]+)*(p[0-9]+)?"
 
-KNOBS = ("GITHUB", "INDEX", "SUBDIR", "REGEX", "SED", "IGNORE", "NUM")
+KNOBS = ("GITHUB", "INDEX", "SUBDIR", "REGEX", "SED", "IGNORE", "NUM", "SNAPSHOT_MAJOR")
 
 
 class UpstreamError(Exception):
@@ -77,6 +84,7 @@ class Source:
     sed: str = ""
     ignore: str = ""
     num: str = ""
+    snapshot_major: str = ""
 
     @classmethod
     def of(cls, pkg: str, vendor: bool = False) -> Source:
@@ -161,6 +169,25 @@ def candidates(src: Source, http: Http, num: str) -> list[str]:
     return []
 
 
+def snapshot_major(package: str, http: Http) -> str:
+    """The major version of a Debian package in the snapshot the builder is pinned to:
+    gcc -> 16 while sid's gcc depends on gcc-16 (16.2.0-9), 17 once it is gcc-17."""
+    date = snapshot.pinned_in(repo.ROOT / "builder" / "Containerfile")
+    if not date:
+        raise UpstreamError("no 'ARG SNAPSHOT=<yyyymmdd>' in builder/Containerfile")
+    try:
+        text = lzma.decompress(http.get_bytes(snapshot_changes.url(date))).decode()
+    except (FetchError, lzma.LZMAError, UnicodeDecodeError) as e:
+        raise UpstreamError(f"snapshot {date}: {e}") from e
+    tool = snapshot_changes.Tool(package, package, rf"{re.escape(package)}-\d+")
+    found = snapshot_changes.resolve(tool, snapshot_changes.parse(text))
+    # 4:16.2.0-9: the epoch is not the version.
+    m = re.match(r"(?:\d+:)?(\d+)", found[1]) if found else None
+    if not m:
+        raise UpstreamError(f"snapshot {date}: no version of {package}")
+    return m[1]
+
+
 def latest(src: Source, http: Http) -> str:
     num = src.num or NUM
     try:
@@ -175,6 +202,12 @@ def latest(src: Source, http: Http) -> str:
         found = [v for v in found if not re.search(f"^{src.ignore}$", v)]
     if not found:
         raise UpstreamError(f"{src.pkg}: found no versions upstream")
+    if src.snapshot_major:
+        major = snapshot_major(src.snapshot_major, http)
+        found = [v for v in found if v.split(".")[0] == major]
+        if not found:
+            raise UpstreamError(f"{src.pkg}: no release of {major}, the major of the "
+                                f"snapshot's {src.snapshot_major}")  # fmt: skip
     return versort.sort(found, unique=True)[-1]
 
 

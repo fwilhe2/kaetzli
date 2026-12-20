@@ -8,6 +8,7 @@ the bash glob took from the host's locale.
 """
 
 import json
+import lzma
 import re
 
 import pytest
@@ -35,6 +36,9 @@ class FakeHttp:
     def get(self, url):
         return self._find(url)
 
+    def get_bytes(self, url):
+        return self._find(url)
+
     def github(self, url):
         body = self._find(url)
         return body if isinstance(body, str) else json.dumps(body)
@@ -45,6 +49,20 @@ class FakeHttp:
 
 def listing(*names):
     return "\n".join(f'<a href="{n}">{n}</a>  2026-01-01' for n in names)
+
+
+def packages_xz(*stanzas):
+    """A sid Packages.xz holding these stanzas."""
+    return lzma.compress("\n\n".join(stanzas).encode())
+
+
+def sid_gcc(major):
+    """sid's gcc metapackage depending on gcc-<major>, as snapshot.debian.org has it."""
+    return packages_xz(
+        f"Package: gcc\nVersion: 4:{major}.1.0-1\n"
+        f"Depends: cpp (>= 4:{major}), gcc-{major} (>= {major}.1.0-1~)",
+        f"Package: gcc-{major}\nVersion: {major}.2.0-9",
+    )
 
 
 def bumped(pkg, version, vendor=False):
@@ -139,6 +157,34 @@ class TestLatest:
         tags = [{"name": v} for v in ("2099b", "2099a", "2099", "2099b-rc")]
         http = FakeHttp({r".*/tags\?.*": tags, r".*/releases\?.*": []})
         assert upstream.latest(src, http) == "2099b"
+
+    @pytest.mark.parametrize("major, expected", [("16", "16.9.0"), ("17", "17.1.0")])
+    def test_the_snapshot_major(self, major, expected):
+        # gcc's runtime is the builder compiler's major: 17.1 is offered once sid's gcc is
+        # gcc-17, not before, and never 18.
+        src = upstream.Source.of("gcc")
+        assert src.snapshot_major == "gcc"
+        http = FakeHttp({
+            re.escape(src.index): listing("gcc-16.9.0/", "gcc-17.1.0/", "gcc-18.1.0/"),
+            r"http://snapshot\.debian\.org/archive/debian/\d{8}T000000Z/.*/Packages\.xz":
+                sid_gcc(major),
+        })  # fmt: skip
+        assert upstream.latest(src, http) == expected
+
+    def test_no_release_of_the_snapshot_major_is_an_error(self):
+        # sid on a development gcc before its release: nothing to offer, said so.
+        src = upstream.Source.of("gcc")
+        http = FakeHttp({re.escape(src.index): listing("gcc-16.9.0/"),
+                         r".*Packages\.xz": sid_gcc(17)})  # fmt: skip
+        with pytest.raises(upstream.UpstreamError, match="no release of 17, the major of the"):
+            upstream.latest(src, http)
+
+    def test_the_snapshot_without_the_package_is_an_error(self):
+        src = upstream.Source.of("gcc")
+        http = FakeHttp({re.escape(src.index): listing("gcc-16.9.0/"),
+                         r".*Packages\.xz": packages_xz("Package: bash\nVersion: 1")})  # fmt: skip
+        with pytest.raises(upstream.UpstreamError, match="no version of gcc"):
+            upstream.latest(src, http)
 
     def test_vendor_without_a_version_of_its_own(self):
         with pytest.raises(upstream.UpstreamError, match="no VENDOR_VERSION"):
