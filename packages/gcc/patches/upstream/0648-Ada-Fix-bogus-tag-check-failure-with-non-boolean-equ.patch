@@ -1,0 +1,46 @@
+From 0bcefb0b4d616b3046d87a00e7b487237785222e Mon Sep 17 00:00:00 2001
+From: Eric Botcazou <ebotcazou@adacore.com>
+Date: Sat, 19 Dec 2026 23:27:45 +0100
+Subject: [PATCH] Ada: Fix bogus tag check failure with non-boolean equality
+ operator
+
+The problem is that the exception present in the RM 3.9.2(16) rule for a
+boolean equality operator is not followed in this particular case, because
+of an internal confusion as to what a canonical equality operator is.
+
+gcc/ada
+	* exp_util.adb (Find_Optional_Prim_Op): Also check the result type
+	for the primitive equality operator.
+---
+ gcc/ada/exp_util.adb | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/gcc/ada/exp_util.adb b/gcc/ada/exp_util.adb
+index 8a1f7f9c406a..073a4fe73f35 100644
+--- a/gcc/ada/exp_util.adb
++++ b/gcc/ada/exp_util.adb
+@@ -6958,16 +6958,18 @@ package body Exp_Util is
+          Op := Node (Prim);
+ 
+          --  We can retrieve primitive operations by name if it is an internal
+-         --  name. For equality, we must check that both of its operands have
+-         --  the same type, to avoid confusion with user-defined equalities,
+-         --  which may have an asymmetric signature. For controlled operations,
+-         --  we check that the primitive is a procedure with a single In Out
+-         --  parameter of a non-access type.
++         --  name. For equality, we must check that both operands have the same
++         --  type and that it returns Boolean, in order to avoid confusion with
++         --  user-defined "=" operators that may have an asymmetric signature.
++         --  For controlled operations, we must check that the primitive is a
++         --  procedure with a single In Out parameter of a non-access type.
+ 
+          exit when Chars (Op) = Name
+            and then
+              (Name /= Name_Op_Eq
+-               or else Etype (First_Formal (Op)) = Etype (Last_Formal (Op)))
++               or else
++                 (Etype (First_Formal (Op)) = Etype (Last_Formal (Op))
++                   and then Base_Type (Etype (Op)) = Standard_Boolean))
+            and then
+              (not Controlled_Op
+                or else

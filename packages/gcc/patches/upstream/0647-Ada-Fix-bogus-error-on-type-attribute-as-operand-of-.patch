@@ -1,0 +1,44 @@
+From 133d86e0294c40ef27fce9b68d8761cc0dfb52df Mon Sep 17 00:00:00 2001
+From: Eric Botcazou <ebotcazou@adacore.com>
+Date: Sat, 19 Dec 2026 23:23:44 +0100
+Subject: [PATCH] Ada: Fix bogus error on type attribute as operand of division
+
+It comes from a latent loophole exposed by a recent fix to the procedure.
+
+gcc/ada/
+	* exp_util.adb (Remove_Side_Effects): Do not try to remove the side
+	effects from the prefix of an attribute if it is a type reference.
+---
+ gcc/ada/exp_util.adb | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/gcc/ada/exp_util.adb b/gcc/ada/exp_util.adb
+index 346333ec3533..8a1f7f9c406a 100644
+--- a/gcc/ada/exp_util.adb
++++ b/gcc/ada/exp_util.adb
+@@ -12787,11 +12787,11 @@ package body Exp_Util is
+       Scope_Suppress.Suppress := (others => True);
+ 
+       --  If this is a side-effect-free attribute reference whose expressions
+-      --  are also side-effect-free and whose prefix is not a name, remove the
+-      --  side effects of the prefix. A copy of the prefix is required in this
+-      --  case and it is better not to make an additional one for the attribute
+-      --  itself, because the return type of many of them is universal integer,
+-      --  which is a very large type for a temporary.
++      --  are also side-effect-free and whose prefix is neither a name nor a
++      --  type reference, then remove the side effects from the prefix. A copy
++      --  of the prefix is required in this case and it is better not to make
++      --  an additional one for the attribute itself, since the return type of
++      --  many of them is universal_integer, which is a very large type.
+       --  The prefix of an attribute reference Reduce may be syntactically an
+       --  aggregate, but will be expanded into a loop, so no need to remove
+       --  side effects.
+@@ -12802,6 +12802,8 @@ package body Exp_Util is
+         and then (Attribute_Name (Exp) /= Name_Reduce
+                    or else Nkind (Prefix (Exp)) /= N_Aggregate)
+         and then not Is_Name_Reference (Prefix (Exp))
++        and then not (Is_Entity_Name (Prefix (Exp))
++                       and then Is_Type (Entity (Prefix (Exp))))
+       then
+          Remove_Side_Effects
+            (Exp                => Prefix (Exp),

@@ -1,0 +1,30 @@
+From 78906c5ee0b57645c9d1db5900ebe9ed67a5916b Mon Sep 17 00:00:00 2001
+From: Eric Botcazou <ebotcazou@adacore.com>
+Date: Sat, 19 Dec 2026 23:30:32 +0100
+Subject: [PATCH] Ada: Fix compiler crash on library renaming of generic child
+ package
+
+The problem is that the Defining_Unit_Name of a renaming declaration may be
+an N_Defining_Program_Unit_Name, so invoking Parent on the defining entity
+recovers the latter instead of the renaming declaration.
+
+gcc/ada/
+	* sem_ch12.adb (Check_Generic_Child_Unit): Call Declaration_Node to
+	get the declaration node of an entity.
+---
+ gcc/ada/sem_ch12.adb | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/gcc/ada/sem_ch12.adb b/gcc/ada/sem_ch12.adb
+index 39e53c5d0a37..f58298d8e948 100644
+--- a/gcc/ada/sem_ch12.adb
++++ b/gcc/ada/sem_ch12.adb
+@@ -9174,7 +9174,7 @@ package body Sem_Ch12 is
+                     and then
+                       Renamed_Entity (E) = Renamed_Entity (Entity (Gen_Id))
+                   then
+-                     Ren_Decl := Parent (E);
++                     Ren_Decl := Declaration_Node (E);
+                      Inst_Par := Entity (Prefix (Name (Ren_Decl)));
+ 
+                      if not In_Open_Scopes (Inst_Par) then

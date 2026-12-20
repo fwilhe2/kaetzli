@@ -1,0 +1,1290 @@
+From f02e04cdae34f34688f5974dd940276696d64129 Mon Sep 17 00:00:00 2001
+From: Eric Botcazou <ebotcazou@adacore.com>
+Date: Sat, 19 Dec 2026 23:49:26 +0100
+Subject: [PATCH] Ada: Fix wrong multi-byte array comparison in reverse storage
+ order
+
+The System.Compare_Array_XX.Compare_Array_YY routines ignore the scalar
+storage order of the arrays being compared, so it can return a wrong answer
+when the component spans multiple storage units.
+
+gcc/ada
+	* exp_ch4.adb (Expand_Array_Comparison): When the component size is
+	not 8, pass the Reverse_Storage_Order setting of the type in the
+	call to the comparison routine.
+	* libgnat/s-carsi8.adb: Remove clause for Ada.Unchecked_Conversion
+	and add clause for System.Address_To_Access_Conversions.
+	(Compare_Array_S8): Use an instance of the latter to convert from
+	addresses to pointers.
+	(Compare_Array_S8_Unaligned): Likewise.
+	* libgnat/s-carun8.adb: Remove clause for Ada.Unchecked_Conversion
+	and add clause for System.Address_To_Access_Conversions.
+	(Compare_Array_U8): Use an instance of the latter to convert from
+	addresses to pointers.
+	(Compare_Array_U8_Unaligned): Likewise.
+	* libgnat/s-casi16.ads (Compare_Array_S16): Add Rev_SSO parameter.
+	* libgnat/s-casi16.adb: Remove clause for Ada.Unchecked_Conversion
+	and add clause for System.Address_To_Access_Conversions, as well
+	as for System.Byte_Swapping.
+	(Compare_Array_S16): Add Rev_SSO parameter and byte-swap the values
+	if it is set to True.
+	* libgnat/s-caun16.ads (Compare_Array_U16): Add Rev_SSO parameter.
+	* libgnat/s-caun16.adb: Remove clause for Ada.Unchecked_Conversion
+	and add clause for System.Address_To_Access_Conversions, as well
+	as for System.Byte_Swapping.
+	(Compare_Array_U16): Add Rev_SSO parameter and byte-swap the values
+	if it is set to True.
+	* libgnat/s-casi32.ads (Compare_Array_S32): Add Rev_SSO parameter.
+	* libgnat/s-casi32.adb: Remove clause for Ada.Unchecked_Conversion
+	and add clause for System.Address_To_Access_Conversions, as well
+	as for System.Byte_Swapping.
+	(Compare_Array_S32): Add Rev_SSO parameter and byte-swap the values
+	if it is set to True.
+	* libgnat/s-caun32.ads (Compare_Array_U32): Add Rev_SSO parameter.
+	* libgnat/s-caun32.adb: Remove clause for Ada.Unchecked_Conversion
+	and add clause for System.Address_To_Access_Conversions, as well
+	as for System.Byte_Swapping.
+	(Compare_Array_U32): Add Rev_SSO parameter and byte-swap the values
+	if it is set to True.
+	* libgnat/s-casi64.ads (Compare_Array_S64): Add Rev_SSO parameter.
+	* libgnat/s-casi64.adb: Remove clause for Ada.Unchecked_Conversion
+	and add clause for System.Address_To_Access_Conversions, as well
+	as for System.Byte_Swapping.
+	(Compare_Array_S64): Add Rev_SSO parameter and byte-swap the values
+	if it is set to True.
+	* libgnat/s-caun64.ads: (Compare_Array_U64): Add Rev_SSO parameter.
+	* libgnat/s-caun64.adb: Remove clause for Ada.Unchecked_Conversion
+	and add clause for System.Address_To_Access_Conversions, as well
+	as for System.Byte_Swapping.
+	(Compare_Array_U64): Add Rev_SSO parameter and byte-swap the values
+	if it is set to True.
+	* libgnat/s-casi128.ads (Compare_Array_S128): Add Rev_SSO parameter
+	* libgnat/s-casi128.adb: Remove clause for Ada.Unchecked_Conversion
+	and add clause for System.Address_To_Access_Conversions, as well
+	as for System.Byte_Swapping.
+	(Compare_Array_S128): Add Rev_SSO parameter and byte-swap the values
+	if it is set to True.
+	* libgnat/s-caun128.ads (Compare_Array_U128): Add Rev_SSO parameter
+	* libgnat/s-caun128.adb: Remove clause for Ada.Unchecked_Conversion
+	and add clause for System.Address_To_Access_Conversions, as well
+	as for System.Byte_Swapping.
+	(Compare_Array_U128): Add Rev_SSO parameter and byte-swap the
+	values if it is set to True.
+---
+ gcc/ada/exp_ch4.adb           |  6 ++++
+ gcc/ada/libgnat/s-carsi8.adb  | 29 +++++++---------
+ gcc/ada/libgnat/s-carun8.adb  | 30 ++++++++---------
+ gcc/ada/libgnat/s-casi128.adb | 56 ++++++++++++++++++++++---------
+ gcc/ada/libgnat/s-casi128.ads | 26 +++++++++++----
+ gcc/ada/libgnat/s-casi16.adb  | 62 +++++++++++++++++++++++++----------
+ gcc/ada/libgnat/s-casi16.ads  |  9 ++---
+ gcc/ada/libgnat/s-casi32.adb  | 56 ++++++++++++++++++++++---------
+ gcc/ada/libgnat/s-casi32.ads  | 10 +++---
+ gcc/ada/libgnat/s-casi64.adb  | 56 ++++++++++++++++++++++---------
+ gcc/ada/libgnat/s-casi64.ads  |  9 ++---
+ gcc/ada/libgnat/s-caun128.adb | 57 +++++++++++++++++++++++---------
+ gcc/ada/libgnat/s-caun128.ads | 18 ++++++----
+ gcc/ada/libgnat/s-caun16.adb  | 62 +++++++++++++++++++++++++----------
+ gcc/ada/libgnat/s-caun16.ads  |  9 ++---
+ gcc/ada/libgnat/s-caun32.adb  | 56 ++++++++++++++++++++++---------
+ gcc/ada/libgnat/s-caun32.ads  |  9 ++---
+ gcc/ada/libgnat/s-caun64.adb  | 57 +++++++++++++++++++++++---------
+ gcc/ada/libgnat/s-caun64.ads  |  9 ++---
+ 19 files changed, 429 insertions(+), 197 deletions(-)
+
+diff --git a/gcc/ada/exp_ch4.adb b/gcc/ada/exp_ch4.adb
+index 386360d6614b..363cb483969f 100644
+--- a/gcc/ada/exp_ch4.adb
++++ b/gcc/ada/exp_ch4.adb
+@@ -1422,6 +1422,12 @@ package body Exp_Ch4 is
+                Comp_Op : Node_Id;
+ 
+             begin
++               if Component_Size (Typ1) /= 8 then
++                  Append_To (Parameter_Associations (Comp_Call),
++                    New_Occurrence_Of
++                      (Boolean_Literals (Reverse_Storage_Order (Typ1)), Loc));
++               end if;
++
+                case Nkind (N) is
+                   when N_Op_Lt =>
+                      Comp_Op := Make_Op_Lt (Loc, Comp_Call, Zero);
+diff --git a/gcc/ada/libgnat/s-carsi8.adb b/gcc/ada/libgnat/s-carsi8.adb
+index 83560737853d..9a449296366c 100644
+--- a/gcc/ada/libgnat/s-carsi8.adb
++++ b/gcc/ada/libgnat/s-carsi8.adb
+@@ -29,18 +29,16 @@
+ --                                                                          --
+ ------------------------------------------------------------------------------
+ 
++with System.Address_To_Access_Conversions;
+ with System.Storage_Elements; use System.Storage_Elements;
+ 
+-with Ada.Unchecked_Conversion;
+-
+ package body System.Compare_Array_Signed_8 is
+ 
+    type Word is mod 2 ** 32;
++   for Word'Size use 32;
+    --  Used to process operands by words
+ 
+    type Big_Words is array (Natural) of Word;
+-   type Big_Words_Ptr is access Big_Words;
+-   for Big_Words_Ptr'Storage_Size use 0;
+    --  Array type used to access by words
+ 
+    type Byte is range -128 .. +127;
+@@ -48,15 +46,10 @@ package body System.Compare_Array_Signed_8 is
+    --  Used to process operands by bytes
+ 
+    type Big_Bytes is array (Natural) of Byte;
+-   type Big_Bytes_Ptr is access Big_Bytes;
+-   for Big_Bytes_Ptr'Storage_Size use 0;
+    --  Array type used to access by bytes
+ 
+-   function To_Big_Words is new
+-     Ada.Unchecked_Conversion (System.Address, Big_Words_Ptr);
+-
+-   function To_Big_Bytes is new
+-     Ada.Unchecked_Conversion (System.Address, Big_Bytes_Ptr);
++   package To_Big_Words is new Address_To_Access_Conversions (Big_Words);
++   package To_Big_Bytes is new Address_To_Access_Conversions (Big_Bytes);
+ 
+    pragma Annotate (Gnatcheck, Exempt_On, "Improper_Returns",
+                     "early returns for performance");
+@@ -86,10 +79,10 @@ package body System.Compare_Array_Signed_8 is
+       --  Here we can go by words
+ 
+       declare
+-         LeftP                   : constant Big_Words_Ptr :=
+-                                     To_Big_Words (Left);
+-         RightP                  : constant Big_Words_Ptr :=
+-                                     To_Big_Words (Right);
++         LeftP                   : constant To_Big_Words.Object_Pointer :=
++                                     To_Big_Words.To_Pointer (Left);
++         RightP                  : constant To_Big_Words.Object_Pointer :=
++                                     To_Big_Words.To_Pointer (Right);
+          Words_To_Compare        : constant Natural := Compare_Len / 4;
+          Bytes_Compared_As_Words : constant Natural := Words_To_Compare * 4;
+ 
+@@ -130,8 +123,10 @@ package body System.Compare_Array_Signed_8 is
+    is
+       Compare_Len : constant Natural := Natural'Min (Left_Len, Right_Len);
+ 
+-      LeftP  : constant Big_Bytes_Ptr := To_Big_Bytes (Left);
+-      RightP : constant Big_Bytes_Ptr := To_Big_Bytes (Right);
++      LeftP  : constant To_Big_Bytes.Object_Pointer :=
++                 To_Big_Bytes.To_Pointer (Left);
++      RightP : constant To_Big_Bytes.Object_Pointer :=
++                 To_Big_Bytes.To_Pointer (Right);
+ 
+    begin
+       for J in 0 .. Compare_Len - 1 loop
+diff --git a/gcc/ada/libgnat/s-carun8.adb b/gcc/ada/libgnat/s-carun8.adb
+index 4f749b64491d..1d5e8e438661 100644
+--- a/gcc/ada/libgnat/s-carun8.adb
++++ b/gcc/ada/libgnat/s-carun8.adb
+@@ -29,33 +29,27 @@
+ --                                                                          --
+ ------------------------------------------------------------------------------
+ 
++with System.Address_To_Access_Conversions;
+ with System.Storage_Elements; use System.Storage_Elements;
+ 
+-with Ada.Unchecked_Conversion;
+-
+ package body System.Compare_Array_Unsigned_8 is
+ 
+    type Word is mod 2 ** 32;
++   for Word'Size use 32;
+    --  Used to process operands by words
+ 
+    type Big_Words is array (Natural) of Word;
+-   type Big_Words_Ptr is access Big_Words;
+-   for Big_Words_Ptr'Storage_Size use 0;
+    --  Array type used to access by words
+ 
+    type Byte is mod 2 ** 8;
++   for Byte'Size use 8;
+    --  Used to process operands by bytes
+ 
+    type Big_Bytes is array (Natural) of Byte;
+-   type Big_Bytes_Ptr is access Big_Bytes;
+-   for Big_Bytes_Ptr'Storage_Size use 0;
+    --  Array type used to access by bytes
+ 
+-   function To_Big_Words is new
+-     Ada.Unchecked_Conversion (System.Address, Big_Words_Ptr);
+-
+-   function To_Big_Bytes is new
+-     Ada.Unchecked_Conversion (System.Address, Big_Bytes_Ptr);
++   package To_Big_Words is new Address_To_Access_Conversions (Big_Words);
++   package To_Big_Bytes is new Address_To_Access_Conversions (Big_Bytes);
+ 
+    pragma Annotate (Gnatcheck, Exempt_On, "Improper_Returns",
+                     "early returns for performance");
+@@ -85,10 +79,10 @@ package body System.Compare_Array_Unsigned_8 is
+       --  Here we can go by words
+ 
+       declare
+-         LeftP                   : constant Big_Words_Ptr :=
+-                                     To_Big_Words (Left);
+-         RightP                  : constant Big_Words_Ptr :=
+-                                     To_Big_Words (Right);
++         LeftP                   : constant To_Big_Words.Object_Pointer :=
++                                     To_Big_Words.To_Pointer (Left);
++         RightP                  : constant To_Big_Words.Object_Pointer :=
++                                     To_Big_Words.To_Pointer (Right);
+          Words_To_Compare        : constant Natural := Compare_Len / 4;
+          Bytes_Compared_As_Words : constant Natural := Words_To_Compare * 4;
+ 
+@@ -129,8 +123,10 @@ package body System.Compare_Array_Unsigned_8 is
+    is
+       Compare_Len : constant Natural := Natural'Min (Left_Len, Right_Len);
+ 
+-      LeftP  : constant Big_Bytes_Ptr := To_Big_Bytes (Left);
+-      RightP : constant Big_Bytes_Ptr := To_Big_Bytes (Right);
++      LeftP  : constant To_Big_Bytes.Object_Pointer :=
++                 To_Big_Bytes.To_Pointer (Left);
++      RightP : constant To_Big_Bytes.Object_Pointer :=
++                 To_Big_Bytes.To_Pointer (Right);
+ 
+    begin
+       for J in 0 .. Compare_Len - 1 loop
+diff --git a/gcc/ada/libgnat/s-casi128.adb b/gcc/ada/libgnat/s-casi128.adb
+index cfbd9d396edc..5ff52103d430 100644
+--- a/gcc/ada/libgnat/s-casi128.adb
++++ b/gcc/ada/libgnat/s-casi128.adb
+@@ -29,12 +29,15 @@
+ --                                                                          --
+ ------------------------------------------------------------------------------
+ 
++with System.Address_To_Access_Conversions;
++with System.Byte_Swapping; use System.Byte_Swapping;
+ with System.Storage_Elements; use System.Storage_Elements;
+ 
+-with Ada.Unchecked_Conversion;
+-
+ package body System.Compare_Array_Signed_128 is
+ 
++   pragma Suppress (Range_Check);
++   --  Required for the manual byte swapping below
++
+    type Word is range -2**127 .. 2**127 - 1;
+    for Word'Size use 128;
+    --  Used to process operands by 128-bit words
+@@ -43,11 +46,11 @@ package body System.Compare_Array_Signed_128 is
+    for Uword'Alignment use 1;
+    --  Used to process operands when unaligned
+ 
+-   type WP is access Word;
+-   type UP is access Uword;
++   package To_Word  is new Address_To_Access_Conversions (Word);
++   package To_Uword is new Address_To_Access_Conversions (Uword);
+ 
+-   function W is new Ada.Unchecked_Conversion (Address, WP);
+-   function U is new Ada.Unchecked_Conversion (Address, UP);
++   function Swap_W (X : Word) return Word is (Word (Bswap_128 (U128 (X))));
++   function Swap_U (X : Uword) return Uword is (Uword (Bswap_128 (U128 (X))));
+ 
+    ------------------------
+    -- Compare_Array_S128 --
+@@ -57,7 +60,8 @@ package body System.Compare_Array_Signed_128 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer
+    is
+       Clen : Natural := Natural'Min (Left_Len, Right_Len);
+       --  Number of elements left to compare
+@@ -73,11 +77,22 @@ package body System.Compare_Array_Signed_128 is
+         and then Right mod Storage_Offset (16) = 0
+       then
+          while Clen /= 0 loop
+-            if W (L).all /= W (R).all then
+-               if W (L).all > W (R).all then
+-                  return +1;
++            if To_Word.To_Pointer (L).all /= To_Word.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_W (To_Word.To_Pointer (L).all) >
++                       Swap_W (To_Word.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Word.To_Pointer (L).all > To_Word.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+@@ -90,11 +105,22 @@ package body System.Compare_Array_Signed_128 is
+ 
+       else
+          while Clen /= 0 loop
+-            if U (L).all /= U (R).all then
+-               if U (L).all > U (R).all then
+-                  return +1;
++            if To_Uword.To_Pointer (L).all /= To_Uword.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_U (To_Uword.To_Pointer (L).all) >
++                       Swap_U (To_Uword.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Uword.To_Pointer (L).all > To_Uword.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+diff --git a/gcc/ada/libgnat/s-casi128.ads b/gcc/ada/libgnat/s-casi128.ads
+index 6b4a1273e227..bfba10d823b5 100644
+--- a/gcc/ada/libgnat/s-casi128.ads
++++ b/gcc/ada/libgnat/s-casi128.ads
+@@ -42,11 +42,25 @@ package System.Compare_Array_Signed_128 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer;
+-   --  Compare the array starting at address Left of length Left_Len
+-   --  with the array starting at address Right of length Right_Len.
+-   --  The comparison is in the normal Ada semantic sense of array
+-   --  comparison. The result is -1,0,+1 for Left<Right, Left=Right,
+-   --  Left>Right respectively.
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer;
++   --  Compare the array starting at address ``Left`` of length ``Left_Len``
++   --  with the array starting at address ``Right`` of length ``Right_Len``,
++   --  stored in reverse scalar storage order when ``Rev_SSO`` is True. The
++   --  comparison is in the normal Ada semantic sense of array comparison.
++   --
++   --  The result is -1, 0, +1 for ``Left`` < ``Right``, ``Left`` = ``Right``,
++   --  ``Left`` > ``Right`` respectively.
++   --
++   --  If the addresses are quadruple word aligned, the function iterates on
++   --  the quadruple words, and returns as soon as two quadruple words are not
++   --  equal.
++   --
++   --  Otherwise, the function iterates on the unaligned quadruple words,
++   --  compares them using unaligned accesses, and returns as soon as two
++   --  quadruple words are not equal.
++   --
++   --  Finally, at this point all the quadruple words are equal. The result is
++   --  decided by comparing their lengths.
+ 
+ end System.Compare_Array_Signed_128;
+diff --git a/gcc/ada/libgnat/s-casi16.adb b/gcc/ada/libgnat/s-casi16.adb
+index bd05704878f4..0569d87a8c35 100644
+--- a/gcc/ada/libgnat/s-casi16.adb
++++ b/gcc/ada/libgnat/s-casi16.adb
+@@ -29,13 +29,17 @@
+ --                                                                          --
+ ------------------------------------------------------------------------------
+ 
++with System.Address_To_Access_Conversions;
++with System.Byte_Swapping; use System.Byte_Swapping;
+ with System.Storage_Elements; use System.Storage_Elements;
+ 
+-with Ada.Unchecked_Conversion;
+-
+ package body System.Compare_Array_Signed_16 is
+ 
++   pragma Suppress (Range_Check);
++   --  Required for the manual byte swapping below
++
+    type Word is mod 2 ** 32;
++   for Word'Size use 32;
+    --  Used to process operands by words
+ 
+    type Half is range -(2 ** 15) .. (2 ** 15) - 1;
+@@ -46,13 +50,12 @@ package body System.Compare_Array_Signed_16 is
+    for Uhalf'Alignment use 1;
+    --  Used to process operands when unaligned
+ 
+-   type WP is access Word;
+-   type HP is access Half;
+-   type UP is access Uhalf;
++   package To_Word  is new Address_To_Access_Conversions (Word);
++   package To_Half  is new Address_To_Access_Conversions (Half);
++   package To_Uhalf is new Address_To_Access_Conversions (Uhalf);
+ 
+-   function W is new Ada.Unchecked_Conversion (Address, WP);
+-   function H is new Ada.Unchecked_Conversion (Address, HP);
+-   function U is new Ada.Unchecked_Conversion (Address, UP);
++   function Swap_H (X : Half) return Half is (Half (Bswap_16 (U16 (X))));
++   function Swap_U (X : Uhalf) return Uhalf is (Uhalf (Bswap_16 (U16 (X))));
+ 
+    -----------------------
+    -- Compare_Array_S16 --
+@@ -65,7 +68,8 @@ package body System.Compare_Array_Signed_16 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer
+    is
+       Clen : Natural := Natural'Min (Left_Len, Right_Len);
+       --  Number of elements left to compare
+@@ -81,7 +85,7 @@ package body System.Compare_Array_Signed_16 is
+         and then Right mod Storage_Offset (4) = 0
+       then
+          while Clen > 1
+-           and then W (L).all = W (R).all
++           and then To_Word.To_Pointer (L).all = To_Word.To_Pointer (R).all
+          loop
+             Clen := Clen - 2;
+             L := L + Storage_Offset (4);
+@@ -95,11 +99,22 @@ package body System.Compare_Array_Signed_16 is
+         and then Right mod Storage_Offset (2) = 0
+       then
+          while Clen /= 0 loop
+-            if H (L).all /= H (R).all then
+-               if H (L).all > H (R).all then
+-                  return +1;
++            if To_Half.To_Pointer (L).all /= To_Half.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_H (To_Half.To_Pointer (L).all) >
++                       Swap_H (To_Half.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Half.To_Pointer (L).all > To_Half.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+@@ -112,11 +127,22 @@ package body System.Compare_Array_Signed_16 is
+ 
+       else
+          while Clen /= 0 loop
+-            if U (L).all /= U (R).all then
+-               if U (L).all > U (R).all then
+-                  return +1;
++            if To_Uhalf.To_Pointer (L).all /= To_Uhalf.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_U (To_Uhalf.To_Pointer (L).all) >
++                       Swap_U (To_Uhalf.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Uhalf.To_Pointer (L).all > To_Uhalf.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+diff --git a/gcc/ada/libgnat/s-casi16.ads b/gcc/ada/libgnat/s-casi16.ads
+index 3f073e02334e..3dd01feec447 100644
+--- a/gcc/ada/libgnat/s-casi16.ads
++++ b/gcc/ada/libgnat/s-casi16.ads
+@@ -42,11 +42,12 @@ package System.Compare_Array_Signed_16 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer;
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer;
+    --  Compare the array starting at address ``Left`` of length ``Left_Len``
+-   --  with the array starting at address ``Right`` of length ``Right_Len``.
+-   --  The comparison is in the normal Ada semantic sense of array
+-   --  comparison.
++   --  with the array starting at address ``Right`` of length ``Right_Len``,
++   --  stored in reverse scalar storage order when ``Rev_SSO`` is True. The
++   --  comparison is in the normal Ada semantic sense of array comparison.
+    --
+    --  The result is -1, 0, +1 for ``Left`` < ``Right``, ``Left`` = ``Right``,
+    --  ``Left`` > ``Right`` respectively.
+diff --git a/gcc/ada/libgnat/s-casi32.adb b/gcc/ada/libgnat/s-casi32.adb
+index 91d4afb28512..27b52966cad8 100644
+--- a/gcc/ada/libgnat/s-casi32.adb
++++ b/gcc/ada/libgnat/s-casi32.adb
+@@ -29,12 +29,15 @@
+ --                                                                          --
+ ------------------------------------------------------------------------------
+ 
++with System.Address_To_Access_Conversions;
++with System.Byte_Swapping; use System.Byte_Swapping;
+ with System.Storage_Elements; use System.Storage_Elements;
+ 
+-with Ada.Unchecked_Conversion;
+-
+ package body System.Compare_Array_Signed_32 is
+ 
++   pragma Suppress (Range_Check);
++   --  Required for the manual byte swapping below
++
+    type Word is range -2**31 .. 2**31 - 1;
+    for Word'Size use 32;
+    --  Used to process operands by words
+@@ -43,11 +46,11 @@ package body System.Compare_Array_Signed_32 is
+    for Uword'Alignment use 1;
+    --  Used to process operands when unaligned
+ 
+-   type WP is access Word;
+-   type UP is access Uword;
++   package To_Word  is new Address_To_Access_Conversions (Word);
++   package To_Uword is new Address_To_Access_Conversions (Uword);
+ 
+-   function W is new Ada.Unchecked_Conversion (Address, WP);
+-   function U is new Ada.Unchecked_Conversion (Address, UP);
++   function Swap_W (X : Word) return Word is (Word (Bswap_32 (U32 (X))));
++   function Swap_U (X : Uword) return Uword is (Uword (Bswap_32 (U32 (X))));
+ 
+    -----------------------
+    -- Compare_Array_S32 --
+@@ -60,7 +63,8 @@ package body System.Compare_Array_Signed_32 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer
+    is
+       Clen : Natural := Natural'Min (Left_Len, Right_Len);
+       --  Number of elements left to compare
+@@ -76,11 +80,22 @@ package body System.Compare_Array_Signed_32 is
+         and then Right mod Storage_Offset (4) = 0
+       then
+          while Clen /= 0 loop
+-            if W (L).all /= W (R).all then
+-               if W (L).all > W (R).all then
+-                  return +1;
++            if To_Word.To_Pointer (L).all /= To_Word.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_W (To_Word.To_Pointer (L).all) >
++                       Swap_W (To_Word.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Word.To_Pointer (L).all > To_Word.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+@@ -93,11 +108,22 @@ package body System.Compare_Array_Signed_32 is
+ 
+       else
+          while Clen /= 0 loop
+-            if U (L).all /= U (R).all then
+-               if U (L).all > U (R).all then
+-                  return +1;
++            if To_Uword.To_Pointer (L).all /= To_Uword.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_U (To_Uword.To_Pointer (L).all) >
++                       Swap_U (To_Uword.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Uword.To_Pointer (L).all > To_Uword.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+diff --git a/gcc/ada/libgnat/s-casi32.ads b/gcc/ada/libgnat/s-casi32.ads
+index 6be1b03a7131..f3c22f01142b 100644
+--- a/gcc/ada/libgnat/s-casi32.ads
++++ b/gcc/ada/libgnat/s-casi32.ads
+@@ -42,12 +42,12 @@ package System.Compare_Array_Signed_32 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural)
+-     return      Integer;
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer;
+    --  Compare the array starting at address ``Left`` of length ``Left_Len``
+-   --  with the array starting at address ``Right`` of length ``Right_Len``.
+-   --  The comparison is in the normal Ada semantic sense of array
+-   --  comparison.
++   --  with the array starting at address ``Right`` of length ``Right_Len``,
++   --  stored in reverse scalar storage order when ``Rev_SSO`` is True. The
++   --  comparison is in the normal Ada semantic sense of array comparison.
+    --
+    --  The result is -1, 0, +1 for ``Left`` < ``Right``, ``Left`` = ``Right``,
+    --  ``Left`` > ``Right`` respectively.
+diff --git a/gcc/ada/libgnat/s-casi64.adb b/gcc/ada/libgnat/s-casi64.adb
+index 1d302af2c9bc..1ba13dd3fd3a 100644
+--- a/gcc/ada/libgnat/s-casi64.adb
++++ b/gcc/ada/libgnat/s-casi64.adb
+@@ -29,12 +29,15 @@
+ --                                                                          --
+ ------------------------------------------------------------------------------
+ 
++with System.Address_To_Access_Conversions;
++with System.Byte_Swapping; use System.Byte_Swapping;
+ with System.Storage_Elements; use System.Storage_Elements;
+ 
+-with Ada.Unchecked_Conversion;
+-
+ package body System.Compare_Array_Signed_64 is
+ 
++   pragma Suppress (Range_Check);
++   --  Required for the manual byte swapping below
++
+    type Word is range -2**63 .. 2**63 - 1;
+    for Word'Size use 64;
+    --  Used to process operands by words
+@@ -43,11 +46,11 @@ package body System.Compare_Array_Signed_64 is
+    for Uword'Alignment use 1;
+    --  Used to process operands when unaligned
+ 
+-   type WP is access Word;
+-   type UP is access Uword;
++   package To_Word  is new Address_To_Access_Conversions (Word);
++   package To_Uword is new Address_To_Access_Conversions (Uword);
+ 
+-   function W is new Ada.Unchecked_Conversion (Address, WP);
+-   function U is new Ada.Unchecked_Conversion (Address, UP);
++   function Swap_W (X : Word) return Word is (Word (Bswap_64 (U64 (X))));
++   function Swap_U (X : Uword) return Uword is (Uword (Bswap_64 (U64 (X))));
+ 
+    -----------------------
+    -- Compare_Array_S64 --
+@@ -60,7 +63,8 @@ package body System.Compare_Array_Signed_64 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer
+    is
+       Clen : Natural := Natural'Min (Left_Len, Right_Len);
+       --  Number of elements left to compare
+@@ -76,11 +80,22 @@ package body System.Compare_Array_Signed_64 is
+         and then Right mod Storage_Offset (8) = 0
+       then
+          while Clen /= 0 loop
+-            if W (L).all /= W (R).all then
+-               if W (L).all > W (R).all then
+-                  return +1;
++            if To_Word.To_Pointer (L).all /= To_Word.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_W (To_Word.To_Pointer (L).all) >
++                       Swap_W (To_Word.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Word.To_Pointer (L).all > To_Word.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+@@ -93,11 +108,22 @@ package body System.Compare_Array_Signed_64 is
+ 
+       else
+          while Clen /= 0 loop
+-            if U (L).all /= U (R).all then
+-               if U (L).all > U (R).all then
+-                  return +1;
++            if To_Uword.To_Pointer (L).all /= To_Uword.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_U (To_Uword.To_Pointer (L).all) >
++                       Swap_U (To_Uword.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Uword.To_Pointer (L).all > To_Uword.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+diff --git a/gcc/ada/libgnat/s-casi64.ads b/gcc/ada/libgnat/s-casi64.ads
+index b0a4fab602c2..78c3ca6d7307 100644
+--- a/gcc/ada/libgnat/s-casi64.ads
++++ b/gcc/ada/libgnat/s-casi64.ads
+@@ -42,11 +42,12 @@ package System.Compare_Array_Signed_64 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer;
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer;
+    --  Compare the array starting at address ``Left`` of length ``Left_Len``
+-   --  with the array starting at address ``Right`` of length ``Right_Len``.
+-   --  The comparison is in the normal Ada semantic sense of array
+-   --  comparison.
++   --  with the array starting at address ``Right`` of length ``Right_Len``,
++   --  stored in reverse scalar storage order when ``Rev_SSO`` is True. The
++   --  comparison is in the normal Ada semantic sense of array comparison.
+    --
+    --  The result is -1, 0, +1 for ``Left`` < ``Right``, ``Left`` = ``Right``,
+    --  ``Left`` > ``Right`` respectively.
+diff --git a/gcc/ada/libgnat/s-caun128.adb b/gcc/ada/libgnat/s-caun128.adb
+index 8ddef03927d0..1001bec1c9f1 100644
+--- a/gcc/ada/libgnat/s-caun128.adb
++++ b/gcc/ada/libgnat/s-caun128.adb
+@@ -29,24 +29,28 @@
+ --                                                                          --
+ ------------------------------------------------------------------------------
+ 
++with System.Address_To_Access_Conversions;
++with System.Byte_Swapping; use System.Byte_Swapping;
+ with System.Storage_Elements; use System.Storage_Elements;
+ 
+-with Ada.Unchecked_Conversion;
+-
+ package body System.Compare_Array_Unsigned_128 is
+ 
++   pragma Suppress (Range_Check);
++   --  Required for the manual byte swapping below
++
+    type Word is mod 2 ** 128;
++   for Word'Size use 128;
+    --  Used to process operands by 128-bit words
+ 
+    type Uword is new Word;
+    for Uword'Alignment use 1;
+    --  Used to process operands when unaligned
+ 
+-   type WP is access Word;
+-   type UP is access Uword;
++   package To_Word  is new Address_To_Access_Conversions (Word);
++   package To_Uword is new Address_To_Access_Conversions (Uword);
+ 
+-   function W is new Ada.Unchecked_Conversion (Address, WP);
+-   function U is new Ada.Unchecked_Conversion (Address, UP);
++   function Swap_W (X : Word) return Word is (Word (Bswap_128 (U128 (X))));
++   function Swap_U (X : Uword) return Uword is (Uword (Bswap_128 (U128 (X))));
+ 
+    ------------------------
+    -- Compare_Array_U128 --
+@@ -56,7 +60,8 @@ package body System.Compare_Array_Unsigned_128 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer
+    is
+       Clen : Natural := Natural'Min (Left_Len, Right_Len);
+       --  Number of elements left to compare
+@@ -72,11 +77,22 @@ package body System.Compare_Array_Unsigned_128 is
+         and then Right mod Storage_Offset (16) = 0
+       then
+          while Clen /= 0 loop
+-            if W (L).all /= W (R).all then
+-               if W (L).all > W (R).all then
+-                  return +1;
++            if To_Word.To_Pointer (L).all /= To_Word.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_W (To_Word.To_Pointer (L).all) >
++                       Swap_W (To_Word.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Word.To_Pointer (L).all > To_Word.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+@@ -89,11 +105,22 @@ package body System.Compare_Array_Unsigned_128 is
+ 
+       else
+          while Clen /= 0 loop
+-            if U (L).all /= U (R).all then
+-               if U (L).all > U (R).all then
+-                  return +1;
++            if To_Uword.To_Pointer (L).all /= To_Uword.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_U (To_Uword.To_Pointer (L).all) >
++                       Swap_U (To_Uword.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Uword.To_Pointer (L).all > To_Uword.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+diff --git a/gcc/ada/libgnat/s-caun128.ads b/gcc/ada/libgnat/s-caun128.ads
+index c8735db1351c..427a9ae44802 100644
+--- a/gcc/ada/libgnat/s-caun128.ads
++++ b/gcc/ada/libgnat/s-caun128.ads
+@@ -42,11 +42,17 @@ package System.Compare_Array_Unsigned_128 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer;
+-   --  Compare the array starting at address Left of length Left_Len
+-   --  with the array starting at address Right of length Right_Len.
+-   --  The comparison is in the normal Ada semantic sense of array
+-   --  comparison. The result is -1,0,+1 for Left<Right, Left=Right,
+-   --  Left>Right respectively.
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer;
++   --  Compare the array starting at address ``Left`` of length ``Left_Len``
++   --  with the array starting at address ``Right`` of length ``Right_Len``,
++   --  stored in reverse scalar storage order when ``Rev_SSO`` is True. The
++   --  comparison is in the normal Ada semantic sense of array comparison.
++   --
++   --  The result is -1, 0, +1 for ``Left`` < ``Right``, ``Left`` = ``Right``,
++   --  ``Left`` > ``Right`` respectively.
++   --
++   --  The same algorithm is used as in package
++   --  ``System.Compare_Array_Signed_128``.
+ 
+ end System.Compare_Array_Unsigned_128;
+diff --git a/gcc/ada/libgnat/s-caun16.adb b/gcc/ada/libgnat/s-caun16.adb
+index 9b59a30f304f..6f4c0f6501dd 100644
+--- a/gcc/ada/libgnat/s-caun16.adb
++++ b/gcc/ada/libgnat/s-caun16.adb
+@@ -29,13 +29,17 @@
+ --                                                                          --
+ ------------------------------------------------------------------------------
+ 
++with System.Address_To_Access_Conversions;
++with System.Byte_Swapping; use System.Byte_Swapping;
+ with System.Storage_Elements; use System.Storage_Elements;
+ 
+-with Ada.Unchecked_Conversion;
+-
+ package body System.Compare_Array_Unsigned_16 is
+ 
++   pragma Suppress (Range_Check);
++   --  Required for the manual byte swapping below
++
+    type Word is mod 2 ** 32;
++   for Word'Size use 32;
+    --  Used to process operands by words
+ 
+    type Half is mod 2 ** 16;
+@@ -46,13 +50,12 @@ package body System.Compare_Array_Unsigned_16 is
+    for Uhalf'Alignment use 1;
+    --  Used to process operands when unaligned
+ 
+-   type WP is access Word;
+-   type HP is access Half;
+-   type UP is access Uhalf;
++   package To_Word  is new Address_To_Access_Conversions (Word);
++   package To_Half  is new Address_To_Access_Conversions (Half);
++   package To_Uhalf is new Address_To_Access_Conversions (Uhalf);
+ 
+-   function W is new Ada.Unchecked_Conversion (Address, WP);
+-   function H is new Ada.Unchecked_Conversion (Address, HP);
+-   function U is new Ada.Unchecked_Conversion (Address, UP);
++   function Swap_H (X : Half) return Half is (Half (Bswap_16 (U16 (X))));
++   function Swap_U (X : Uhalf) return Uhalf is (Uhalf (Bswap_16 (U16 (X))));
+ 
+    -----------------------
+    -- Compare_Array_U16 --
+@@ -65,7 +68,8 @@ package body System.Compare_Array_Unsigned_16 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer
+    is
+       Clen : Natural := Natural'Min (Left_Len, Right_Len);
+       --  Number of elements left to compare
+@@ -81,7 +85,7 @@ package body System.Compare_Array_Unsigned_16 is
+         and then Right mod Storage_Offset (4) = 0
+       then
+          while Clen > 1
+-           and then W (L).all = W (R).all
++           and then To_Word.To_Pointer (L).all = To_Word.To_Pointer (R).all
+          loop
+             Clen := Clen - 2;
+             L := L + Storage_Offset (4);
+@@ -95,11 +99,22 @@ package body System.Compare_Array_Unsigned_16 is
+         and then Right mod Storage_Offset (2) = 0
+       then
+          while Clen /= 0 loop
+-            if H (L).all /= H (R).all then
+-               if H (L).all > H (R).all then
+-                  return +1;
++            if To_Half.To_Pointer (L).all /= To_Half.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_H (To_Half.To_Pointer (L).all) >
++                       Swap_H (To_Half.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Half.To_Pointer (L).all > To_Half.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+@@ -112,11 +127,22 @@ package body System.Compare_Array_Unsigned_16 is
+ 
+       else
+          while Clen /= 0 loop
+-            if U (L).all /= U (R).all then
+-               if U (L).all > U (R).all then
+-                  return +1;
++            if To_Uhalf.To_Pointer (L).all /= To_Uhalf.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_U (To_Uhalf.To_Pointer (L).all) >
++                       Swap_U (To_Uhalf.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Uhalf.To_Pointer (L).all > To_Uhalf.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+diff --git a/gcc/ada/libgnat/s-caun16.ads b/gcc/ada/libgnat/s-caun16.ads
+index 5fba27a70c9e..6f317432b574 100644
+--- a/gcc/ada/libgnat/s-caun16.ads
++++ b/gcc/ada/libgnat/s-caun16.ads
+@@ -42,11 +42,12 @@ package System.Compare_Array_Unsigned_16 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer;
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer;
+    --  Compare the array starting at address ``Left`` of length ``Left_Len``
+-   --  with the array starting at address ``Right`` of length ``Right_Len``.
+-   --  The comparison is in the normal Ada semantic sense of array
+-   --  comparison.
++   --  with the array starting at address ``Right`` of length ``Right_Len``,
++   --  stored in reverse scalar storage order when ``Rev_SSO`` is True. The
++   --  comparison is in the normal Ada semantic sense of array comparison.
+    --
+    --  The result is -1, 0, +1 for ``Left`` < ``Right``, ``Left`` = ``Right``,
+    --  ``Left`` > ``Right`` respectively.
+diff --git a/gcc/ada/libgnat/s-caun32.adb b/gcc/ada/libgnat/s-caun32.adb
+index 0eec0a5c6914..49d93566656d 100644
+--- a/gcc/ada/libgnat/s-caun32.adb
++++ b/gcc/ada/libgnat/s-caun32.adb
+@@ -29,12 +29,15 @@
+ --                                                                          --
+ ------------------------------------------------------------------------------
+ 
++with System.Address_To_Access_Conversions;
++with System.Byte_Swapping; use System.Byte_Swapping;
+ with System.Storage_Elements; use System.Storage_Elements;
+ 
+-with Ada.Unchecked_Conversion;
+-
+ package body System.Compare_Array_Unsigned_32 is
+ 
++   pragma Suppress (Range_Check);
++   --  Required for the manual byte swapping below
++
+    type Word is mod 2 ** 32;
+    for Word'Size use 32;
+    --  Used to process operands by words
+@@ -43,11 +46,11 @@ package body System.Compare_Array_Unsigned_32 is
+    for Uword'Alignment use 1;
+    --  Used to process operands when unaligned
+ 
+-   type WP is access Word;
+-   type UP is access Uword;
++   package To_Word  is new Address_To_Access_Conversions (Word);
++   package To_Uword is new Address_To_Access_Conversions (Uword);
+ 
+-   function W is new Ada.Unchecked_Conversion (Address, WP);
+-   function U is new Ada.Unchecked_Conversion (Address, UP);
++   function Swap_W (X : Word) return Word is (Word (Bswap_32 (U32 (X))));
++   function Swap_U (X : Uword) return Uword is (Uword (Bswap_32 (U32 (X))));
+ 
+    -----------------------
+    -- Compare_Array_U32 --
+@@ -60,7 +63,8 @@ package body System.Compare_Array_Unsigned_32 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer
+    is
+       Clen : Natural := Natural'Min (Left_Len, Right_Len);
+       --  Number of elements left to compare
+@@ -76,11 +80,22 @@ package body System.Compare_Array_Unsigned_32 is
+         and then Right mod Storage_Offset (4) = 0
+       then
+          while Clen /= 0 loop
+-            if W (L).all /= W (R).all then
+-               if W (L).all > W (R).all then
+-                  return +1;
++            if To_Word.To_Pointer (L).all /= To_Word.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_W (To_Word.To_Pointer (L).all) >
++                       Swap_W (To_Word.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Word.To_Pointer (L).all > To_Word.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+@@ -93,11 +108,22 @@ package body System.Compare_Array_Unsigned_32 is
+ 
+       else
+          while Clen /= 0 loop
+-            if U (L).all /= U (R).all then
+-               if U (L).all > U (R).all then
+-                  return +1;
++            if To_Uword.To_Pointer (L).all /= To_Uword.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_U (To_Uword.To_Pointer (L).all) >
++                       Swap_U (To_Uword.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Uword.To_Pointer (L).all > To_Uword.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+diff --git a/gcc/ada/libgnat/s-caun32.ads b/gcc/ada/libgnat/s-caun32.ads
+index 8c3334ede548..981cff2df7d2 100644
+--- a/gcc/ada/libgnat/s-caun32.ads
++++ b/gcc/ada/libgnat/s-caun32.ads
+@@ -42,11 +42,12 @@ package System.Compare_Array_Unsigned_32 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer;
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer;
+    --  Compare the array starting at address ``Left`` of length ``Left_Len``
+-   --  with the array starting at address ``Right`` of length ``Right_Len``.
+-   --  The comparison is in the normal Ada semantic sense of array
+-   --  comparison.
++   --  with the array starting at address ``Right`` of length ``Right_Len``,
++   --  stored in reverse scalar storage order when ``Rev_SSO`` is True. The
++   --  comparison is in the normal Ada semantic sense of array comparison.
+    --
+    --  The result is -1, 0, +1 for ``Left`` < ``Right``, ``Left`` = ``Right``,
+    --  ``Left`` > ``Right`` respectively.
+diff --git a/gcc/ada/libgnat/s-caun64.adb b/gcc/ada/libgnat/s-caun64.adb
+index 449cbca76c89..2af4a70d6075 100644
+--- a/gcc/ada/libgnat/s-caun64.adb
++++ b/gcc/ada/libgnat/s-caun64.adb
+@@ -29,24 +29,28 @@
+ --                                                                          --
+ ------------------------------------------------------------------------------
+ 
++with System.Address_To_Access_Conversions;
++with System.Byte_Swapping; use System.Byte_Swapping;
+ with System.Storage_Elements; use System.Storage_Elements;
+ 
+-with Ada.Unchecked_Conversion;
+-
+ package body System.Compare_Array_Unsigned_64 is
+ 
++   pragma Suppress (Range_Check);
++   --  Required for the manual byte swapping below
++
+    type Word is mod 2 ** 64;
++   for Word'Size use 64;
+    --  Used to process operands by words
+ 
+    type Uword is new Word;
+    for Uword'Alignment use 1;
+    --  Used to process operands when unaligned
+ 
+-   type WP is access Word;
+-   type UP is access Uword;
++   package To_Word  is new Address_To_Access_Conversions (Word);
++   package To_Uword is new Address_To_Access_Conversions (Uword);
+ 
+-   function W is new Ada.Unchecked_Conversion (Address, WP);
+-   function U is new Ada.Unchecked_Conversion (Address, UP);
++   function Swap_W (X : Word) return Word is (Word (Bswap_64 (U64 (X))));
++   function Swap_U (X : Uword) return Uword is (Uword (Bswap_64 (U64 (X))));
+ 
+    -----------------------
+    -- Compare_Array_U64 --
+@@ -59,7 +63,8 @@ package body System.Compare_Array_Unsigned_64 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer
+    is
+       Clen : Natural := Natural'Min (Left_Len, Right_Len);
+       --  Number of elements left to compare
+@@ -75,11 +80,22 @@ package body System.Compare_Array_Unsigned_64 is
+         and then Right mod Storage_Offset (8) = 0
+       then
+          while Clen /= 0 loop
+-            if W (L).all /= W (R).all then
+-               if W (L).all > W (R).all then
+-                  return +1;
++            if To_Word.To_Pointer (L).all /= To_Word.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_W (To_Word.To_Pointer (L).all) >
++                       Swap_W (To_Word.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Word.To_Pointer (L).all > To_Word.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+@@ -92,11 +108,22 @@ package body System.Compare_Array_Unsigned_64 is
+ 
+       else
+          while Clen /= 0 loop
+-            if U (L).all /= U (R).all then
+-               if U (L).all > U (R).all then
+-                  return +1;
++            if To_Uword.To_Pointer (L).all /= To_Uword.To_Pointer (R).all then
++               if Rev_SSO then
++                  if Swap_U (To_Uword.To_Pointer (L).all) >
++                       Swap_U (To_Uword.To_Pointer (R).all)
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                else
+-                  return -1;
++                  if To_Uword.To_Pointer (L).all > To_Uword.To_Pointer (R).all
++                  then
++                     return +1;
++                  else
++                     return -1;
++                  end if;
+                end if;
+             end if;
+ 
+diff --git a/gcc/ada/libgnat/s-caun64.ads b/gcc/ada/libgnat/s-caun64.ads
+index e4c664210bec..43f1c6bcc13b 100644
+--- a/gcc/ada/libgnat/s-caun64.ads
++++ b/gcc/ada/libgnat/s-caun64.ads
+@@ -42,11 +42,12 @@ package System.Compare_Array_Unsigned_64 is
+      (Left      : System.Address;
+       Right     : System.Address;
+       Left_Len  : Natural;
+-      Right_Len : Natural) return Integer;
++      Right_Len : Natural;
++      Rev_SSO   : Boolean) return Integer;
+    --  Compare the array starting at address ``Left`` of length ``Left_Len``
+-   --  with the array starting at address ``Right`` of length ``Right_Len``.
+-   --  The comparison is in the normal Ada semantic sense of array
+-   --  comparison.
++   --  with the array starting at address ``Right`` of length ``Right_Len``,
++   --  stored in reverse scalar storage order when ``Rev_SSO`` is True. The
++   --  comparison is in the normal Ada semantic sense of array comparison.
+    --
+    --  The result is -1, 0, +1 for ``Left`` < ``Right``, ``Left`` = ``Right``,
+    --  ``Left`` > ``Right`` respectively.
