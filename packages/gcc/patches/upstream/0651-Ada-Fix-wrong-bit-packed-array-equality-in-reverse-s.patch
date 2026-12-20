@@ -1,0 +1,140 @@
+From c616347bc631b7af83bfb293cbac39fa5e6e674f Mon Sep 17 00:00:00 2001
+From: Eric Botcazou <ebotcazou@adacore.com>
+Date: Sat, 19 Dec 2026 23:37:19 +0100
+Subject: [PATCH] Ada: Fix wrong bit-packed array equality in reverse storage
+ order
+
+The System.Bit_Ops.Bit_Eq routine ignores the scalar storage order of the
+bit-packed arrays being compared, so it can return a wrong answer when the
+length is not a multiple of the storage unit.
+
+gcc/ada/
+	* exp_pakd.adb (Expand_Packed_Eq): Pass the Reverse_Storage_Order
+	setting of the type in the call to the Bit_Eq routine.
+	* libgnat/s-bitops.ads (Bit_Eq): Add Rev_SSO boolean parameter.
+	* libgnat/s-bitops.adb (LE): Delete.
+	(Masks): Likewise.
+	(Masks_BE): New constant array.
+	(Masks_LE): Likewise.
+	(Bit_Eq): Add Rev_SSO boolean parameter and toggle the value of
+	System.Default_Bit_Order with it.
+---
+ gcc/ada/exp_pakd.adb         |  5 +++-
+ gcc/ada/libgnat/s-bitops.adb | 45 ++++++++++++++++++++++--------------
+ gcc/ada/libgnat/s-bitops.ads | 14 ++++++-----
+ 3 files changed, 40 insertions(+), 24 deletions(-)
+
+diff --git a/gcc/ada/exp_pakd.adb b/gcc/ada/exp_pakd.adb
+index 54c65d1e82fb..5151e298f061 100644
+--- a/gcc/ada/exp_pakd.adb
++++ b/gcc/ada/exp_pakd.adb
+@@ -2005,7 +2005,10 @@ package body Exp_Pakd is
+                  Prefix         => R,
+                  Attribute_Name => Name_Address),
+ 
+-               RLexpr)));
++               RLexpr,
++
++               New_Occurrence_Of
++                 (Boolean_Literals (Reverse_Storage_Order (Ltyp)), Loc))));
+       end if;
+ 
+       Analyze_And_Resolve (N, Standard_Boolean, Suppress => All_Checks);
+diff --git a/gcc/ada/libgnat/s-bitops.adb b/gcc/ada/libgnat/s-bitops.adb
+index 32194e0cb3cd..a6e169939666 100644
+--- a/gcc/ada/libgnat/s-bitops.adb
++++ b/gcc/ada/libgnat/s-bitops.adb
+@@ -50,20 +50,26 @@ package body System.Bit_Ops is
+ 
+    function To_Bits is new Ada.Unchecked_Conversion (Address, Bits);
+ 
+-   LE : constant := Standard'Default_Bit_Order;
+-   --  Static constant set to 0 for big-endian, 1 for little-endian
+-
+-   --  The following is an array of masks used to mask the final byte, either
++   --  The following are arrays of masks used to mask the final byte, either
+    --  at the high end (big-endian case) or the low end (little-endian case).
+ 
+-   Masks : constant array (1 .. 7) of Packed_Byte := [
+-     (1 - LE) * 2#1000_0000# + LE * 2#0000_0001#,
+-     (1 - LE) * 2#1100_0000# + LE * 2#0000_0011#,
+-     (1 - LE) * 2#1110_0000# + LE * 2#0000_0111#,
+-     (1 - LE) * 2#1111_0000# + LE * 2#0000_1111#,
+-     (1 - LE) * 2#1111_1000# + LE * 2#0001_1111#,
+-     (1 - LE) * 2#1111_1100# + LE * 2#0011_1111#,
+-     (1 - LE) * 2#1111_1110# + LE * 2#0111_1111#];
++   Masks_BE : constant array (1 .. 7) of Packed_Byte := [
++     2#1000_0000#,
++     2#1100_0000#,
++     2#1110_0000#,
++     2#1111_0000#,
++     2#1111_1000#,
++     2#1111_1100#,
++     2#1111_1110#];
++
++   Masks_LE : constant array (1 .. 7) of Packed_Byte := [
++     2#0000_0001#,
++     2#0000_0011#,
++     2#0000_0111#,
++     2#0000_1111#,
++     2#0001_1111#,
++     2#0011_1111#,
++     2#0111_1111#];
+ 
+    -----------------------
+    -- Local Subprograms --
+@@ -103,11 +109,16 @@ package body System.Bit_Ops is
+    ------------
+ 
+    function Bit_Eq
+-     (Left  : Address;
+-      Llen  : Natural;
+-      Right : Address;
+-      Rlen  : Natural) return Boolean
++     (Left    : Address;
++      Llen    : Natural;
++      Right   : Address;
++      Rlen    : Natural;
++      Rev_SSO : Boolean) return Boolean
+    is
++      LE : constant Boolean :=
++             (if Rev_SSO
++               then System.Default_Bit_Order = High_Order_First
++               else System.Default_Bit_Order = Low_Order_First);
+       LeftB  : constant Bits := To_Bits (Left);
+       RightB : constant Bits := To_Bits (Right);
+ 
+@@ -130,7 +141,7 @@ package body System.Bit_Ops is
+             elsif Bitc /= 0 then
+                return
+                  ((LeftB (BLen + 1) xor RightB (BLen + 1))
+-                   and Masks (Bitc)) = 0;
++                   and (if LE then Masks_LE (Bitc) else Masks_BE (Bitc))) = 0;
+ 
+             else -- Bitc = 0
+                return True;
+diff --git a/gcc/ada/libgnat/s-bitops.ads b/gcc/ada/libgnat/s-bitops.ads
+index c4c613463699..1a3d15fec137 100644
+--- a/gcc/ada/libgnat/s-bitops.ads
++++ b/gcc/ada/libgnat/s-bitops.ads
+@@ -59,12 +59,14 @@ package System.Bit_Ops is
+    --  divided by the 8.
+ 
+    function Bit_Eq
+-     (Left  : System.Address;
+-      Llen  : Natural;
+-      Right : System.Address;
+-      Rlen  : Natural) return Boolean;
+-   --  ``Left`` and ``Right`` are the addresses of two bit packed arrays with
+-   --  ``Llen`` and ``Rlen`` being the respective length in bits. The routine
++     (Left    : System.Address;
++      Llen    : Natural;
++      Right   : System.Address;
++      Rlen    : Natural;
++      Rev_SSO : Boolean) return Boolean;
++   --  ``Left`` and ``Right`` are the addresses of two bit-packed arrays with
++   --  ``Llen`` and ``Rlen`` being the respective length in bits, stored in
++   --  reverse scalar storage order when ``Rev_SSO`` is True.  The routine
+    --  compares the two bit strings for equality, being careful not to include
+    --  the unused bits in the final byte.
+    --

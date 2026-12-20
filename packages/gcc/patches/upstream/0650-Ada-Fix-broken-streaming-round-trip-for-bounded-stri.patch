@@ -1,0 +1,35 @@
+From e1309dc358c7aa687a0fb8259f2d8b70c5090ac7 Mon Sep 17 00:00:00 2001
+From: Eric Botcazou <ebotcazou@adacore.com>
+Date: Sat, 19 Dec 2026 23:34:19 +0100
+Subject: [PATCH] Ada: Fix broken streaming round trip for bounded string
+ holders
+
+Bounded string holders cannot read their own stream output, because of a
+thinko in the Write routine of Ada.Containers.Bounded_Indefinite_Holders,
+which calls Write on the element instead of Output like the Write routine
+of Ada.Containers.Indefinite_Holders.
+
+gcc/ada/
+	* libgnat/a-cbinho.adb (Write): Invoke the 'Output attribute of
+	constituents instead of the 'Write attribute.
+---
+ gcc/ada/libgnat/a-cbinho.adb | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/gcc/ada/libgnat/a-cbinho.adb b/gcc/ada/libgnat/a-cbinho.adb
+index 43a9f8b85280..75b84130da02 100644
+--- a/gcc/ada/libgnat/a-cbinho.adb
++++ b/gcc/ada/libgnat/a-cbinho.adb
+@@ -430,9 +430,10 @@ package body Ada.Containers.Bounded_Indefinite_Holders is
+       --  Polarity of this Boolean determined by streaming-related
+       --  implementation requirements of RM A.18.32.
+ 
+-      Boolean'Write (Stream, Container.Element = null);
++      Boolean'Output (Stream, Container.Element = null);
++
+       if Container.Element /= null then
+-         Element_Type'Write (Stream, Container.Element.all);
++         Element_Type'Output (Stream, Container.Element.all);
+       end if;
+    end Write;
+ 
