@@ -2,8 +2,8 @@
 # backtrace; nearly every prebuilt Rust binary needs it) and libstdc++.so.6 (any prebuilt
 # binary with C++ in it). The compiler is thrown away; the builder's stays the toolchain.
 #
-# Coupled to the builder's gcc: ours must define every GCC_*/GLIBCXX_* version node
-# Debian's does, checked at the end. Bump this when the builder snapshot moves gcc.
+# Coupled to the builder's gcc: same major, and every GCC_*/GLIBCXX_* version node its
+# own runtime defines, checked at the end. Bump this when the builder snapshot moves gcc.
 #
 # One pass (no bootstrap), C++ for libstdc++, every other target library and optional
 # compiler feature off.
@@ -49,14 +49,36 @@ libstdcxx=$(cd "$triplet/libstdc++-v3/src/.libs" && ls libstdc++.so.6.*[0-9])
 install -m 755 "$triplet/libstdc++-v3/src/.libs/$libstdcxx" "$ROOTFS/usr/lib/$libstdcxx"
 ln -sf "$libstdcxx" "$ROOTFS/usr/lib/libstdc++.so.6"
 
-# Every version node the builder's copy defines, ours must too, or a binary it compiled
-# fails at exec.
+# Ours must cover every binary the builder's compiler emits, so its major is ours. Its
+# runtime need not be: sid builds libgcc-s1 and libstdc++6 from the newest gcc, a
+# development snapshot well before a release (gcc-17 under gcc-16 in 20261218), whose
+# version nodes the compiler never references. Where compiler and runtime share a major,
+# every node the builder's runtime defines, ours must too, or a binary it compiled fails
+# at exec. Otherwise check-symbol-versions.py (the image) and test/prebuilt.sh (host
+# toolchains) judge the binaries themselves.
+builder_major=$(gcc -dumpversion)
+builder_major=${builder_major%%.*}
+our_major=$(./gcc/xgcc -dumpversion)
+our_major=${our_major%%.*}
+if [ "$builder_major" != "$our_major" ]; then
+    echo "error: the builder compiles with gcc $builder_major, packages/gcc is gcc $our_major" >&2
+    echo "       bump packages/gcc to builder/Containerfile's gcc (tools/bump-version.sh gcc)" >&2
+    exit 1
+fi
 version_nodes() {
     readelf -V --wide "$1" | sed -n '/Version definition/,/Version needs/s/.*Name: \([^ ]*\).*/\1/p' | sort -u
 }
 multiarch=$(gcc -print-multiarch)
 for lib in libgcc_s.so.1 libstdc++.so.6; do
-    missing=$(comm -23 <(version_nodes "/usr/lib/$multiarch/$lib") \
+    builder_lib=/usr/lib/$multiarch/$lib
+    # e.g. "gcc-16": the source package of the binary package that owns the file.
+    owner=$(dpkg-query -S "$builder_lib" | cut -d: -f1-2)
+    source=$(dpkg-query -W -f='${source:Package}' "$owner")
+    if [ "$source" != "gcc-$builder_major" ]; then
+        echo "note: the builder's $lib is $source's, not gcc-$builder_major's: version nodes not compared"
+        continue
+    fi
+    missing=$(comm -23 <(version_nodes "$builder_lib") \
                        <(version_nodes "$ROOTFS/usr/lib/$lib"))
     if [ -n "$missing" ]; then
         echo "error: our $lib lacks version nodes the builder's gcc defines:" $missing >&2

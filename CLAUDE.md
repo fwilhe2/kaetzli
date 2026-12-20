@@ -330,10 +330,12 @@ compile, install); CI's `build` matrix is generated from `packages/`. Shared mac
   `check-updates.py` skips it; `bump-version.sh` refuses it.
 - **`packages/gcc`** ships only `libgcc_s.so.1` (glibc dlopens it; no `NEEDED` names it, so the
   deps check cannot see it missing) and `libstdc++.so.6`. Coupled to the builder's gcc: its
-  `build.sh` fails when ours lacks a `GCC_*`/`GLIBCXX_*` node Debian's has, so a snapshot that
-  moves sid's gcc needs a bump here. It is the only consumer of GMP/MPFR/MPC in `deps.txt`, so
-  pin bignum off elsewhere (coreutils `--without-libgmp`, gawk `--disable-mpfr`).
-  `test/prebuilt.sh` checks the runtime.
+  `build.sh` fails when the builder's compiler is another major, or ours lacks a
+  `GCC_*`/`GLIBCXX_*` node that compiler's own runtime has, so a snapshot that moves sid's gcc
+  needs a bump here. sid's runtime may come from a newer, unreleased gcc (`dpkg` names its
+  source); its extra nodes are not compared, since our compiler never emits them. It is the
+  only consumer of GMP/MPFR/MPC in `deps.txt`, so pin bignum off elsewhere (coreutils
+  `--without-libgmp`, gawk `--disable-mpfr`). `test/prebuilt.sh` checks the runtime.
 - **Packages that compile nothing** (`iana-etc`) are `install` lines; outside `/usr` is fine
   where glibc hardcodes the path (`/etc/services`).
 
