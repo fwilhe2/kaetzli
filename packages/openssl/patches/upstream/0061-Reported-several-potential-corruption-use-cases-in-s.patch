@@ -1,0 +1,85 @@
+From 2703386aefcaa08c2cf3e29f002978fe3418cf49 Mon Sep 17 00:00:00 2001
+From: Neil Horman <nhorman@openssl.org>
+Date: Wed, 9 Dec 2026 17:30:01 -0500
+Subject: [PATCH] Reported several potential corruption use cases in sorting
+ STACK_OF variables:
+
+* The pbe_algs stack can be sorted in parallel through multiple calls to
+  EVP_PBE_find_ex
+* The trtable stack can be sorted in parallel through multiple calls to
+  X509_TRUST_get_by_id
+* The param_table stack can be sorted in parallel through multiple calls
+  to X509_VERIFY_PARAM_lookup
+* The ext_list stack can be sorted in parallel through multiple calls to
+  X509V3_EXT_get_nid
+
+Its non-obvious and unexpected that these lookup calls would mutate a
+stack under the covers, so theres a reasonable expectation that they
+could be called in parallel on multiple threads, which can lead to
+corruption, or memory leaks.
+
+Fix it by droping the sort on lookup for these shared stacks.  It drops
+them back to a linear search, but thats better than corruption of data.
+
+Fixes openssl/private#1088
+
+Reviewed-by: Bob Beck <beck@openssl.org>
+Reviewed-by: Andrew Dinh <andrewd@openssl.org>
+Merge-date: Mon Dec 21 22:43:23 2026
+Merged-from: https://github.com/openssl/openssl/pull/34324
+(cherry picked from commit 6bff038d4c7b5cf7224e3dbed292c11b14586dcc)
+---
+ crypto/evp/evp_pbe.c     | 1 -
+ crypto/x509/v3_lib.c     | 1 -
+ crypto/x509/x509_trust.c | 1 -
+ crypto/x509/x509_vpm.c   | 1 -
+ 4 files changed, 4 deletions(-)
+
+diff --git a/crypto/evp/evp_pbe.c b/crypto/evp/evp_pbe.c
+index 785c4e1f512f..18f0a143101e 100644
+--- a/crypto/evp/evp_pbe.c
++++ b/crypto/evp/evp_pbe.c
+@@ -260,7 +260,6 @@ int EVP_PBE_find_ex(int type, int pbe_nid, int *pcnid, int *pmnid,
+ 
+     if (pbe_algs != NULL) {
+         /* Ideally, this would be done under lock */
+-        sk_EVP_PBE_CTL_sort(pbe_algs);
+         i = sk_EVP_PBE_CTL_find(pbe_algs, &pbelu);
+         pbetmp = sk_EVP_PBE_CTL_value(pbe_algs, i);
+     }
+diff --git a/crypto/x509/v3_lib.c b/crypto/x509/v3_lib.c
+index fe6c235c5d18..5a6a9b1e90bb 100644
+--- a/crypto/x509/v3_lib.c
++++ b/crypto/x509/v3_lib.c
+@@ -64,7 +64,6 @@ const X509V3_EXT_METHOD *X509V3_EXT_get_nid(int nid)
+     if (!ext_list)
+         return NULL;
+     /* Ideally, this would be done under a lock */
+-    sk_X509V3_EXT_METHOD_sort(ext_list);
+     idx = sk_X509V3_EXT_METHOD_find(ext_list, &tmp);
+     /* A failure to locate the item is handled by the value method */
+     return sk_X509V3_EXT_METHOD_value(ext_list, idx);
+diff --git a/crypto/x509/x509_trust.c b/crypto/x509/x509_trust.c
+index 5c8c81764e6c..b847899244aa 100644
+--- a/crypto/x509/x509_trust.c
++++ b/crypto/x509/x509_trust.c
+@@ -107,7 +107,6 @@ int X509_TRUST_get_by_id(int id)
+         return -1;
+     tmp.trust = id;
+     /* Ideally, this would be done under lock */
+-    sk_X509_TRUST_sort(trtable);
+     idx = sk_X509_TRUST_find(trtable, &tmp);
+     if (idx < 0)
+         return -1;
+diff --git a/crypto/x509/x509_vpm.c b/crypto/x509/x509_vpm.c
+index ca66f78d2e4e..ad10c2452f19 100644
+--- a/crypto/x509/x509_vpm.c
++++ b/crypto/x509/x509_vpm.c
+@@ -638,7 +638,6 @@ const X509_VERIFY_PARAM *X509_VERIFY_PARAM_lookup(const char *name)
+     pm.name = (char *)name;
+     if (param_table != NULL) {
+         /* Ideally, this would be done under a lock */
+-        sk_X509_VERIFY_PARAM_sort(param_table);
+         idx = sk_X509_VERIFY_PARAM_find(param_table, &pm);
+         if (idx >= 0)
+             return sk_X509_VERIFY_PARAM_value(param_table, idx);

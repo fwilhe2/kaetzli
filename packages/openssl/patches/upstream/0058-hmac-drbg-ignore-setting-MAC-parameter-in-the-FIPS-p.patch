@@ -1,0 +1,52 @@
+From 73180efca7c95dd0b9849f3caefb7fb7c1571577 Mon Sep 17 00:00:00 2001
+From: Eugene Syromiatnikov <esyr@openssl.org>
+Date: Wed, 16 Dec 2026 07:30:39 +0100
+Subject: [PATCH] hmac-drbg: ignore setting MAC parameter in the FIPS provider
+
+The MAC parameter should only ever be set to HMAC.
+Make the parameter read-only in the FIPS provider, while preserving
+the existing behaviour for the default provider, minimising
+the amount of behavioural changes in a Z-stream.
+
+References: https://github.com/openssl/openssl/issues/29003
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Reviewed-by: Andrew Dinh <andrewd@openssl.org>
+Merge-date: Mon Dec 21 14:07:35 2026
+Merged-from: https://github.com/openssl/openssl/pull/34479
+---
+ providers/implementations/rands/drbg_hmac.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/providers/implementations/rands/drbg_hmac.c b/providers/implementations/rands/drbg_hmac.c
+index 87050764fe46..fa3f846d85ab 100644
+--- a/providers/implementations/rands/drbg_hmac.c
++++ b/providers/implementations/rands/drbg_hmac.c
+@@ -452,6 +452,8 @@ static int drbg_fetch_algs_from_prov(const OSSL_PARAM params[],
+         ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_DIGEST);
+         goto done;
+     }
++
++#ifndef FIPS_MODULE
+     p = OSSL_PARAM_locate_const(params, OSSL_ALG_PARAM_MAC);
+     if (p == NULL) {
+         hmac_name = "HMAC";
+@@ -461,6 +463,9 @@ static int drbg_fetch_algs_from_prov(const OSSL_PARAM params[],
+             goto done;
+         }
+     }
++#else /* FIPS_MODULE */
++    hmac_name = "HMAC";
++#endif /* ifndef FIPS_MODULE */
+ 
+     EVP_MAC_CTX_free(*macctx);
+     *macctx = NULL;
+@@ -569,7 +574,9 @@ static const OSSL_PARAM *drbg_hmac_settable_ctx_params(ossl_unused void *vctx,
+     static const OSSL_PARAM known_settable_ctx_params[] = {
+         OSSL_PARAM_utf8_string(OSSL_DRBG_PARAM_PROPERTIES, NULL, 0),
+         OSSL_PARAM_utf8_string(OSSL_DRBG_PARAM_DIGEST, NULL, 0),
++#ifndef FIPS_MODULE
+         OSSL_PARAM_utf8_string(OSSL_DRBG_PARAM_MAC, NULL, 0),
++#endif
+         OSSL_PARAM_DRBG_SETTABLE_CTX_COMMON,
+         OSSL_FIPS_IND_SETTABLE_CTX_PARAM(OSSL_DRBG_PARAM_FIPS_DIGEST_CHECK)
+             OSSL_PARAM_END
