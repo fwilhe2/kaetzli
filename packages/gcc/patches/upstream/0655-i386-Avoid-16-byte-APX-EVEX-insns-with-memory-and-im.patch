@@ -1,0 +1,1298 @@
+From fa4a739b009796131cadf10ef426beadc589bae6 Mon Sep 17 00:00:00 2001
+From: Hongyu Wang <hongyu.wang@intel.com>
+Date: Mon, 7 Dec 2026 16:45:39 +0800
+Subject: [PATCH] i386: Avoid 16-byte APX EVEX insns with memory and imm32
+ [PR129479]
+
+An EVEX insn with a memory operand and a 32-bit immediate exceeds 15
+bytes when a segment override or an address size prefix comes with a
+SIB byte and a disp32.  Check this exactly in apx_evex_memory_operand
+and use jM/jO for all such memory alternatives.  The predicate cannot
+see the other operand, so a jM alternative that also takes a register
+is limited too; this only costs a reload with a segment override or an
+x32 address size prefix.
+
+The doubleword and NOT patterns that are split after reload into such
+insns, the NOT to XOR peephole2 and the QImode test promotion split get
+the same limits, since nothing can reload their memory operands there.
+
+Make jM and jO special memory constraints, so that LRA uses another
+alternative instead of reloading the address of a memory operand that
+they reject.  Such a reload breaks zero-extending AND addresses and
+the 32-bit wrap-around of x32 addresses with -maddress-mode=long.
+
+gcc/ChangeLog:
+
+	PR target/129479
+	* config/i386/constraints.md (jM): Make it a special memory
+	constraint.
+	(jO): Likewise.
+	* config/i386/predicates.md (apx_evex_memory_operand): Check
+	segment and address size prefixes, SIB and displacement size
+	exactly.  Assume SIB for pseudo and eliminable base registers.
+	Account for the high half of doubleword operands.
+	* config/i386/i386.md (@ccmp<mode>): Use jM instead of m for the
+	memory alternative with an immediate operand.
+	(*add<mode>_2): Likewise.
+	(*addsi_2_zext): Likewise.
+	(*add<mode>_3): Likewise.
+	(*addsi_3_zext): Likewise.
+	(*add<mode>_5): Likewise.
+	(*addv<mode>4): Likewise.
+	(addv<mode>4_1): Likewise.
+	(*addv<mode>4_overflow_1): Likewise.
+	(*addv<mode>4_overflow_2): Likewise.
+	(*subsi_1_zext): Likewise.
+	(*sub<mode>_2): Likewise.
+	(*subsi_2_zext): Likewise.
+	(*subv<mode>4): Likewise.
+	(subv<mode>4_1): Likewise.
+	(*subv<mode>4_overflow_1): Likewise.
+	(*subv<mode>4_overflow_2): Likewise.
+	(*sub<mode>_3): Likewise.
+	(*subsi_3_zext): Likewise.
+	(@add<mode>3_carry): Likewise.
+	(*add<mode>3_carry_2): Likewise.
+	(*addsi3_carry_zext): Likewise.
+	(*addcarry<mode>_1): Likewise.
+	(@sub<mode>3_carry): Likewise.
+	(*sub<mode>3_carry_2): Likewise.
+	(*subsi3_carry_zext): Likewise.
+	(*subborrow<mode>_1): Likewise.
+	(*add<mode>3_cconly_overflow_1): Likewise.
+	(*addsi3_zext_cc_overflow_1): Likewise.
+	(*add<mode>3_cconly_overflow_2): Likewise.
+	(*add<mode>3_cc_overflow_2): Likewise.
+	(*addsi3_zext_cc_overflow_2): Likewise.
+	(*mul<mode>3_1<nf_name>): Use jM instead of m for the NF memory
+	alternative with an immediate operand.
+	(*mulsi3_1_zext<nf_name>): Likewise.
+	(*anddi_2): Likewise.
+	(*andsi_2_zext): Likewise.
+	(*and<mode>_2): Likewise.
+	(*notxor<mode>_1): Likewise.
+	(*<code>si_1_zext_imm): Likewise.
+	(*<code><mode>_2): Likewise.
+	(*<code>si_2_zext): Likewise.
+	(*<code>si_2_zext_imm): Likewise.
+	(*add<dwi>3_doubleword): Use jO instead of o for the
+	memory alternatives with an immediate or a register operand.
+	(*sub<dwi>3_doubleword): Use jO instead of o for the
+	memory alternative with an immediate operand.
+	(*subv<dwi>4_doubleword_1): Likewise.
+	(*add<dwi>3_doubleword_cc_overflow_1): Likewise.
+	(*and<dwi>3_doubleword): Likewise.
+	(*<code><dwi>3_doubleword): Likewise.
+	(*add<dwi>3_doubleword_zext): Use jO instead of o for the NDD
+	memory alternative.
+	(*addv<dwi>4_doubleword): Likewise.
+	(*sub<dwi>3_doubleword_zext): Likewise.
+	(*subv<dwi>4_doubleword): Likewise.
+	(*neg<dwi>2_doubleword): Likewise.
+	(*one_cmpl<mode>2_2): Use jM instead of m for the NDD memory
+	alternative.
+	(*one_cmplsi2_2_zext): Likewise.
+	(NOT to XOR peephole2): Require jM for a memory source with
+	another destination.
+	(QImode test promotion splitter): Require jM for the SImode
+	memory operand.
+
+gcc/testsuite/ChangeLog:
+
+	PR target/129479
+	* gcc.target/i386/apx-insn-len-1.c: New test.
+	* gcc.target/i386/apx-insn-len-2.c: Likewise.
+	* gcc.target/i386/apx-insn-len-3.c: Likewise.
+	* gcc.target/i386/apx-insn-len-4.c: Likewise.
+	* gcc.target/i386/apx-insn-len-5.c: Likewise.
+	* gcc.target/i386/apx-insn-len-6.c: Likewise.
+---
+ gcc/config/i386/constraints.md                |   4 +-
+ gcc/config/i386/i386.md                       | 120 +++++------
+ gcc/config/i386/predicates.md                 | 107 +++++++---
+ .../gcc.target/i386/apx-insn-len-1.c          | 187 ++++++++++++++++++
+ .../gcc.target/i386/apx-insn-len-2.c          |  50 +++++
+ .../gcc.target/i386/apx-insn-len-3.c          |  70 +++++++
+ .../gcc.target/i386/apx-insn-len-4.c          |  22 +++
+ .../gcc.target/i386/apx-insn-len-5.c          |  45 +++++
+ .../gcc.target/i386/apx-insn-len-6.c          |  89 +++++++++
+ 9 files changed, 605 insertions(+), 89 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.target/i386/apx-insn-len-1.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/apx-insn-len-2.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/apx-insn-len-3.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/apx-insn-len-4.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/apx-insn-len-5.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/apx-insn-len-6.c
+
+diff --git a/gcc/config/i386/constraints.md b/gcc/config/i386/constraints.md
+index e7dec9cc0c0d..e3431719036a 100644
+--- a/gcc/config/i386/constraints.md
++++ b/gcc/config/i386/constraints.md
+@@ -464,11 +464,11 @@
+   "@internal Memory operand for APX EVEX-encoded ADD (i.e. APX NDD/NF)."
+   (match_operand 0 "apx_evex_add_memory_operand"))
+ 
+-(define_memory_constraint "jM"
++(define_special_memory_constraint "jM"
+   "@internal Memory operand, with APX EVEX-encoded (i.e. APX NDD/NF) check."
+   (match_operand 0 "apx_evex_memory_operand"))
+ 
+-(define_memory_constraint "jO"
++(define_special_memory_constraint "jO"
+   "@internal Offsettable memory operand, with APX EVEX-encoded
+    (i.e. APX NDD/NF) check."
+   (and (match_operand 0 "apx_evex_memory_operand")
+diff --git a/gcc/config/i386/i386.md b/gcc/config/i386/i386.md
+index b1fcaab65e30..b3f0d560c123 100644
+--- a/gcc/config/i386/i386.md
++++ b/gcc/config/i386/i386.md
+@@ -1537,7 +1537,7 @@
+ 	 (match_operator 1 "comparison_operator"
+ 	  [(match_operand 5 "flags_reg_operand") (const_int 0)])
+ 	(compare:CC
+-	  (match_operand:SWI 2 "nonimmediate_operand" "<r>,<r>m,<r>")
++	  (match_operand:SWI 2 "nonimmediate_operand" "<r>,<r>jM,<r>")
+ 	  (match_operand:SWI 3 "<general_operand>" "C,<r><i>,<m>"))
+ 	(unspec:CC
+ 	  [(match_operand:SI 4 "const_0_to_15_operand")]
+@@ -6564,7 +6564,7 @@
+ (define_insn_and_split "*add<dwi>3_doubleword"
+   [(set (match_operand:<DWI> 0 "nonimmediate_operand" "=ro,r,&r,&r,&r,&r,&r")
+ 	(plus:<DWI>
+-	  (match_operand:<DWI> 1 "nonimmediate_operand" "%0,0,ro,r,ro,jO,r")
++	  (match_operand:<DWI> 1 "nonimmediate_operand" "%0,0,rjO,r,rjO,jO,r")
+ 	  (match_operand:<DWI> 2 "x86_64_hilo_general_operand" "r<di>,o,r,<di>,K,<di>,r")))
+    (clobber (reg:CC FLAGS_REG))]
+   "ix86_binary_operator_ok (PLUS, <DWI>mode, operands, TARGET_APX_NDD)"
+@@ -6611,7 +6611,7 @@
+ 	(plus:<DWI>
+ 	  (zero_extend:<DWI>
+ 	    (match_operand:DWIH 2 "nonimmediate_operand" "rm,r,rm,r"))
+-	  (match_operand:<DWI> 1 "nonimmediate_operand" "0,0,r,o")))
++	  (match_operand:<DWI> 1 "nonimmediate_operand" "0,0,r,jO")))
+    (clobber (reg:CC FLAGS_REG))]
+   "ix86_binary_operator_ok (UNKNOWN, <DWI>mode, operands, TARGET_APX_NDD)"
+   "#"
+@@ -7224,7 +7224,7 @@
+   [(set (reg FLAGS_REG)
+ 	(compare
+ 	  (plus:SWI
+-	    (match_operand:SWI 1 "nonimmediate_operand" "%0,0,<r>,rm,r")
++	    (match_operand:SWI 1 "nonimmediate_operand" "%0,0,<r>,rjM,r")
+ 	    (match_operand:SWI 2 "<general_operand>" "<r><i>,<m>,0,r<i>,<m>"))
+ 	  (const_int 0)))
+    (set (match_operand:SWI 0 "nonimmediate_operand" "=<r>m,<r>,<r>,r,r")
+@@ -7274,7 +7274,7 @@
+ (define_insn "*addsi_2_zext"
+   [(set (reg FLAGS_REG)
+ 	(compare
+-	  (plus:SI (match_operand:SI 1 "nonimmediate_operand" "%0,r,r,rm")
++	  (plus:SI (match_operand:SI 1 "nonimmediate_operand" "%0,r,r,rjM")
+ 		   (match_operand:SI 2 "x86_64_general_operand" "rBMe,0,rBMe,re"))
+ 	  (const_int 0)))
+    (set (match_operand:DI 0 "register_operand" "=r,r,r,r")
+@@ -7324,7 +7324,7 @@
+   [(set (reg FLAGS_REG)
+ 	(compare
+ 	  (neg:SWI (match_operand:SWI 2 "<general_operand>" "<g>,0,<g>,re"))
+-	  (match_operand:SWI 1 "nonimmediate_operand" "%0,<r>,r,rm")))
++	  (match_operand:SWI 1 "nonimmediate_operand" "%0,<r>,r,rjM")))
+    (clobber (match_scratch:SWI 0 "=<r>,<r>,r,r"))]
+   "ix86_match_ccmode (insn, CCZmode)
+    && !(MEM_P (operands[1]) && MEM_P (operands[2]))"
+@@ -7372,7 +7372,7 @@
+   [(set (reg FLAGS_REG)
+ 	(compare
+ 	  (neg:SI (match_operand:SI 2 "x86_64_general_operand" "rBMe,0,rBMe,re"))
+-	  (match_operand:SI 1 "nonimmediate_operand" "%0,r,r,rm")))
++	  (match_operand:SI 1 "nonimmediate_operand" "%0,r,r,rjM")))
+    (set (match_operand:DI 0 "register_operand" "=r,r,r,r")
+ 	(zero_extend:DI (plus:SI (match_dup 1) (match_dup 2))))]
+   "TARGET_64BIT && ix86_match_ccmode (insn, CCZmode)
+@@ -7507,7 +7507,7 @@
+   [(set (reg FLAGS_REG)
+ 	(compare
+ 	  (plus:SWI
+-	    (match_operand:SWI 1 "nonimmediate_operand" "%0,<r>,r,rm")
++	    (match_operand:SWI 1 "nonimmediate_operand" "%0,<r>,r,rjM")
+ 	    (match_operand:SWI 2 "<general_operand>" "<g>,0,<g>,re"))
+ 	  (const_int 0)))
+    (clobber (match_scratch:SWI 0 "=<r>,<r>,r,r"))]
+@@ -7742,7 +7742,7 @@
+   [(set (reg:CCO FLAGS_REG)
+ 	(eq:CCO (plus:<DWI>
+ 		   (sign_extend:<DWI>
+-		      (match_operand:SWI 1 "nonimmediate_operand" "%0,0,rm,r"))
++		      (match_operand:SWI 1 "nonimmediate_operand" "%0,0,rjM,r"))
+ 		   (sign_extend:<DWI>
+ 		      (match_operand:SWI 2 "<general_sext_operand>" "<r>We,m,rWe,m")))
+ 		(sign_extend:<DWI>
+@@ -7763,7 +7763,7 @@
+   [(set (reg:CCO FLAGS_REG)
+ 	(eq:CCO (plus:<DWI>
+ 		   (sign_extend:<DWI>
+-		      (match_operand:SWI 1 "nonimmediate_operand" "0,rm"))
++		      (match_operand:SWI 1 "nonimmediate_operand" "0,rjM"))
+ 		   (match_operand:<DWI> 3 "const_int_operand"))
+ 		(sign_extend:<DWI>
+ 		   (plus:SWI
+@@ -7795,7 +7795,7 @@
+ 	(eq:CCO
+ 	  (plus:<QPWI>
+ 	    (sign_extend:<QPWI>
+-	      (match_operand:<DWI> 1 "nonimmediate_operand" "%0,0,ro,r"))
++	      (match_operand:<DWI> 1 "nonimmediate_operand" "%0,0,rjO,r"))
+ 	    (sign_extend:<QPWI>
+ 	      (match_operand:<DWI> 2 "nonimmediate_operand" "r,o,r,o")))
+ 	  (sign_extend:<QPWI>
+@@ -7899,7 +7899,7 @@
+ 	      (match_operator:<DWI> 4 "ix86_carry_flag_operator"
+ 		[(match_operand 3 "flags_reg_operand") (const_int 0)])
+ 	      (sign_extend:<DWI>
+-		(match_operand:SWI 1 "nonimmediate_operand" "%0,0,rm,r")))
++		(match_operand:SWI 1 "nonimmediate_operand" "%0,0,rjM,r")))
+ 	    (sign_extend:<DWI>
+ 	      (match_operand:SWI 2 "<general_sext_operand>" "rWe,m,rWe,m")))
+ 	  (sign_extend:<DWI>
+@@ -7933,7 +7933,7 @@
+ 	      (match_operator:<DWI> 4 "ix86_carry_flag_operator"
+ 		[(match_operand 3 "flags_reg_operand") (const_int 0)])
+ 	      (sign_extend:<DWI>
+-		(match_operand:SWI 1 "nonimmediate_operand" "%0,rm")))
++		(match_operand:SWI 1 "nonimmediate_operand" "%0,rjM")))
+ 	    (match_operand:<DWI> 6 "const_int_operand" "n,n"))
+ 	  (sign_extend:<DWI>
+ 	    (plus:SWI
+@@ -8155,7 +8155,7 @@
+ (define_insn_and_split "*sub<dwi>3_doubleword"
+   [(set (match_operand:<DWI> 0 "nonimmediate_operand" "=ro,r,&r,&r")
+ 	(minus:<DWI>
+-	  (match_operand:<DWI> 1 "nonimmediate_operand" "0,0,ro,r")
++	  (match_operand:<DWI> 1 "nonimmediate_operand" "0,0,rjO,r")
+ 	  (match_operand:<DWI> 2 "x86_64_hilo_general_operand" "r<di>,o,r<di>,o")))
+    (clobber (reg:CC FLAGS_REG))]
+   "ix86_binary_operator_ok (MINUS, <MODE>mode, operands, TARGET_APX_NDD)"
+@@ -8188,7 +8188,7 @@
+ (define_insn_and_split "*sub<dwi>3_doubleword_zext"
+   [(set (match_operand:<DWI> 0 "nonimmediate_operand" "=r,o,&r,&r")
+ 	(minus:<DWI>
+-	  (match_operand:<DWI> 1 "nonimmediate_operand" "0,0,r,o")
++	  (match_operand:<DWI> 1 "nonimmediate_operand" "0,0,r,jO")
+ 	  (zero_extend:<DWI>
+ 	    (match_operand:DWIH 2 "nonimmediate_operand" "rm,r,rm,r"))))
+    (clobber (reg:CC FLAGS_REG))]
+@@ -8259,7 +8259,7 @@
+ (define_insn "*subsi_1_zext"
+   [(set (match_operand:DI 0 "register_operand" "=r,r,r")
+ 	(zero_extend:DI
+-	  (minus:SI (match_operand:SI 1 "nonimmediate_operand" "0,r,rm")
++	  (minus:SI (match_operand:SI 1 "nonimmediate_operand" "0,r,rjM")
+ 		    (match_operand:SI 2 "x86_64_general_operand" "rBMe,rBMe,re"))))
+    (clobber (reg:CC FLAGS_REG))]
+   "TARGET_64BIT
+@@ -8354,7 +8354,7 @@
+   [(set (reg FLAGS_REG)
+ 	(compare
+ 	  (minus:SWI
+-	    (match_operand:SWI 1 "nonimmediate_operand" "0,0,rm,r")
++	    (match_operand:SWI 1 "nonimmediate_operand" "0,0,rjM,r")
+ 	    (match_operand:SWI 2 "<general_operand>" "<r><i>,<m>,r<i>,<m>"))
+ 	  (const_int 0)))
+    (set (match_operand:SWI 0 "nonimmediate_operand" "=<r>m,<r>,r,r")
+@@ -8373,7 +8373,7 @@
+ (define_insn "*subsi_2_zext"
+   [(set (reg FLAGS_REG)
+ 	(compare
+-	  (minus:SI (match_operand:SI 1 "nonimmediate_operand" "0,r,rm")
++	  (minus:SI (match_operand:SI 1 "nonimmediate_operand" "0,r,rjM")
+ 		    (match_operand:SI 2 "x86_64_general_operand" "rBMe,rBMe,re"))
+ 	  (const_int 0)))
+    (set (match_operand:DI 0 "register_operand" "=r,r,r")
+@@ -8503,7 +8503,7 @@
+   [(set (reg:CCO FLAGS_REG)
+ 	(eq:CCO (minus:<DWI>
+ 		   (sign_extend:<DWI>
+-		      (match_operand:SWI 1 "nonimmediate_operand" "0,0,rm,r"))
++		      (match_operand:SWI 1 "nonimmediate_operand" "0,0,rjM,r"))
+ 		   (sign_extend:<DWI>
+ 		      (match_operand:SWI 2 "<general_sext_operand>" "<r>We,m,rWe,m")))
+ 		(sign_extend:<DWI>
+@@ -8524,7 +8524,7 @@
+   [(set (reg:CCO FLAGS_REG)
+ 	(eq:CCO (minus:<DWI>
+ 		   (sign_extend:<DWI>
+-		      (match_operand:SWI 1 "nonimmediate_operand" "0,rm"))
++		      (match_operand:SWI 1 "nonimmediate_operand" "0,rjM"))
+ 		   (match_operand:<DWI> 3 "const_int_operand"))
+ 		(sign_extend:<DWI>
+ 		   (minus:SWI
+@@ -8553,7 +8553,7 @@
+ 	(eq:CCO
+ 	  (minus:<QPWI>
+ 	    (sign_extend:<QPWI>
+-	      (match_operand:<DWI> 1 "nonimmediate_operand" "0,0,ro,r"))
++	      (match_operand:<DWI> 1 "nonimmediate_operand" "0,0,rjO,r"))
+ 	    (sign_extend:<QPWI>
+ 	      (match_operand:<DWI> 2 "nonimmediate_operand" "r,o,r,o")))
+ 	  (sign_extend:<QPWI>
+@@ -8596,7 +8596,7 @@
+ 	(eq:CCO
+ 	  (minus:<QPWI>
+ 	    (sign_extend:<QPWI>
+-	      (match_operand:<DWI> 1 "nonimmediate_operand" "0,ro"))
++	      (match_operand:<DWI> 1 "nonimmediate_operand" "0,rjO"))
+ 	    (match_operand:<QPWI> 3 "const_scalar_int_operand"))
+ 	  (sign_extend:<QPWI>
+ 	    (minus:<DWI>
+@@ -8651,7 +8651,7 @@
+ 	  (minus:<DWI>
+ 	    (minus:<DWI>
+ 	      (sign_extend:<DWI>
+-		(match_operand:SWI 1 "nonimmediate_operand" "%0,0,rm,r"))
++		(match_operand:SWI 1 "nonimmediate_operand" "%0,0,rjM,r"))
+ 	      (match_operator:<DWI> 4 "ix86_carry_flag_operator"
+ 		[(match_operand 3 "flags_reg_operand") (const_int 0)]))
+ 	    (sign_extend:<DWI>
+@@ -8685,7 +8685,7 @@
+ 	  (minus:<DWI>
+ 	    (minus:<DWI>
+ 	      (sign_extend:<DWI>
+-		(match_operand:SWI 1 "nonimmediate_operand" "%0,rm"))
++		(match_operand:SWI 1 "nonimmediate_operand" "%0,rjM"))
+ 	      (match_operator:<DWI> 4 "ix86_carry_flag_operator"
+ 		[(match_operand 3 "flags_reg_operand") (const_int 0)]))
+ 	    (match_operand:<DWI> 6 "const_int_operand" "n,n"))
+@@ -8741,7 +8741,7 @@
+ 
+ (define_insn "*sub<mode>_3"
+   [(set (reg FLAGS_REG)
+-	(compare (match_operand:SWI 1 "nonimmediate_operand" "0,0,rm,r")
++	(compare (match_operand:SWI 1 "nonimmediate_operand" "0,0,rjM,r")
+ 		 (match_operand:SWI 2 "<general_operand>" "<r><i>,<m>,r<i>,<m>")))
+    (set (match_operand:SWI 0 "nonimmediate_operand" "=<r>m,<r>,r,r")
+ 	(minus:SWI (match_dup 1) (match_dup 2)))]
+@@ -8869,7 +8869,7 @@
+ 
+ (define_insn "*subsi_3_zext"
+   [(set (reg FLAGS_REG)
+-	(compare (match_operand:SI 1 "nonimmediate_operand" "0,r,rm")
++	(compare (match_operand:SI 1 "nonimmediate_operand" "0,r,rjM")
+ 		 (match_operand:SI 2 "x86_64_general_operand" "rBMe,rBMe,re")))
+    (set (match_operand:DI 0 "register_operand" "=r,r,r")
+ 	(zero_extend:DI
+@@ -8893,7 +8893,7 @@
+ 	  (plus:SWI
+ 	    (match_operator:SWI 4 "ix86_carry_flag_operator"
+ 	     [(match_operand 3 "flags_reg_operand") (const_int 0)])
+-	    (match_operand:SWI 1 "nonimmediate_operand" "%0,0,rm,r"))
++	    (match_operand:SWI 1 "nonimmediate_operand" "%0,0,rjM,r"))
+ 	  (match_operand:SWI 2 "<general_operand>" "<r><i>,<m>,r<i>,<m>")))
+    (clobber (reg:CC FLAGS_REG))]
+   "ix86_binary_operator_ok (PLUS, <MODE>mode, operands, TARGET_APX_NDD)"
+@@ -8968,7 +8968,7 @@
+ 	    (plus:SWI
+ 	      (match_operator:SWI 4 "ix86_carry_flag_operator"
+ 	       [(match_operand 3 "flags_reg_operand") (const_int 0)])
+-	      (match_operand:SWI 1 "nonimmediate_operand" "%0,0,rm,r"))
++	      (match_operand:SWI 1 "nonimmediate_operand" "%0,0,rjM,r"))
+ 	    (match_operand:SWI 2 "<general_operand>" "<r><i>,<m>,r<i>,<m>"))
+ 	  (const_int 0)))
+    (set (match_operand:SWI 0 "nonimmediate_operand" "=<r>m,<r>,r,r")
+@@ -9102,7 +9102,7 @@
+ 	  (plus:SI
+ 	    (plus:SI (match_operator:SI 3 "ix86_carry_flag_operator"
+ 		      [(reg FLAGS_REG) (const_int 0)])
+-		     (match_operand:SI 1 "nonimmediate_operand" "%0,r,rm"))
++		     (match_operand:SI 1 "nonimmediate_operand" "%0,r,rjM"))
+ 	    (match_operand:SI 2 "x86_64_general_operand" "rBMe,rBMe,re"))))
+    (clobber (reg:CC FLAGS_REG))]
+   "TARGET_64BIT
+@@ -9515,7 +9515,7 @@
+ 	      (plus:SWI48
+ 		(match_operator:SWI48 5 "ix86_carry_flag_operator"
+ 		  [(match_operand 3 "flags_reg_operand") (const_int 0)])
+-		(match_operand:SWI48 1 "nonimmediate_operand" "%0,rm"))
++		(match_operand:SWI48 1 "nonimmediate_operand" "%0,rjM"))
+ 	      (match_operand:SWI48 2 "x86_64_immediate_operand" "e,e")))
+ 	  (plus:<DWI>
+ 	    (match_operator:<DWI> 4 "ix86_carry_flag_operator"
+@@ -9556,7 +9556,7 @@
+   [(set (match_operand:SWI 0 "nonimmediate_operand" "=<r>m,<r>,r,r")
+ 	(minus:SWI
+ 	  (minus:SWI
+-	    (match_operand:SWI 1 "nonimmediate_operand" "0,0,rm,r")
++	    (match_operand:SWI 1 "nonimmediate_operand" "0,0,rjM,r")
+ 	    (match_operator:SWI 4 "ix86_carry_flag_operator"
+ 	     [(match_operand 3 "flags_reg_operand") (const_int 0)]))
+ 	  (match_operand:SWI 2 "<general_operand>" "<r><i>,<m>,r<i>,<m>")))
+@@ -9631,7 +9631,7 @@
+ 	(compare
+ 	  (minus:SWI
+ 	    (minus:SWI
+-	      (match_operand:SWI 1 "nonimmediate_operand" "0,0,rm,r")
++	      (match_operand:SWI 1 "nonimmediate_operand" "0,0,rjM,r")
+ 	      (match_operator:SWI 4 "ix86_carry_flag_operator"
+ 	       [(match_operand 3 "flags_reg_operand") (const_int 0)]))
+ 	    (match_operand:SWI 2 "<general_operand>" "<r><i>,<m>,r<i>,<m>"))
+@@ -9768,7 +9768,7 @@
+ 	(zero_extend:DI
+ 	  (minus:SI
+ 	    (minus:SI
+-	      (match_operand:SI 1 "nonimmediate_operand" "0,r,rm")
++	      (match_operand:SI 1 "nonimmediate_operand" "0,r,rjM")
+ 	      (match_operator:SI 3 "ix86_carry_flag_operator"
+ 	       [(reg FLAGS_REG) (const_int 0)]))
+ 	    (match_operand:SI 2 "x86_64_general_operand" "rBMe,rBMe,re"))))
+@@ -10163,7 +10163,7 @@
+   [(set (reg:CCC FLAGS_REG)
+ 	(compare:CCC
+ 	  (zero_extend:<DWI>
+-	    (match_operand:SWI48 1 "nonimmediate_operand" "0,rm"))
++	    (match_operand:SWI48 1 "nonimmediate_operand" "0,rjM"))
+ 	  (plus:<DWI>
+ 	    (match_operator:<DWI> 4 "ix86_carry_flag_operator"
+ 	      [(match_operand 3 "flags_reg_operand") (const_int 0)])
+@@ -10326,7 +10326,7 @@
+   [(set (reg:CCC FLAGS_REG)
+ 	(compare:CCC
+ 	  (plus:SWI
+-	    (match_operand:SWI 1 "nonimmediate_operand" "%0,r,rm")
++	    (match_operand:SWI 1 "nonimmediate_operand" "%0,r,rjM")
+ 	    (match_operand:SWI 2 "<general_operand>" "<g>,<g>,re"))
+ 	  (match_dup 1)))
+    (clobber (match_scratch:SWI 0 "=<r>,r,r"))]
+@@ -10401,7 +10401,7 @@
+   [(set (reg:CCC FLAGS_REG)
+ 	(compare:CCC
+ 	  (plus:SI
+-	    (match_operand:SI 1 "nonimmediate_operand" "%0,r,rm")
++	    (match_operand:SI 1 "nonimmediate_operand" "%0,r,rjM")
+ 	    (match_operand:SI 2 "x86_64_general_operand" "rBMe,rBMe,re"))
+ 	  (match_dup 1)))
+    (set (match_operand:DI 0 "register_operand" "=r,r,r")
+@@ -10420,7 +10420,7 @@
+   [(set (reg:CCC FLAGS_REG)
+ 	(compare:CCC
+ 	  (plus:SWI
+-	    (match_operand:SWI 1 "nonimmediate_operand" "%0,r,rm")
++	    (match_operand:SWI 1 "nonimmediate_operand" "%0,r,rjM")
+ 	    (match_operand:SWI 2 "<general_operand>" "<g>,<g>,re"))
+ 	  (match_dup 2)))
+    (clobber (match_scratch:SWI 0 "=<r>,r,r"))]
+@@ -10437,7 +10437,7 @@
+   [(set (reg:CCC FLAGS_REG)
+ 	(compare:CCC
+ 	    (plus:SWI
+-		(match_operand:SWI 1 "nonimmediate_operand" "%0,0,rm,r")
++		(match_operand:SWI 1 "nonimmediate_operand" "%0,0,rjM,r")
+ 		(match_operand:SWI 2 "<general_operand>" "<r><i>,<m>,r<i>,<m>"))
+ 	    (match_dup 2)))
+    (set (match_operand:SWI 0 "nonimmediate_operand" "=<r>m,<r>,r,r")
+@@ -10456,7 +10456,7 @@
+   [(set (reg:CCC FLAGS_REG)
+ 	(compare:CCC
+ 	  (plus:SI
+-	    (match_operand:SI 1 "nonimmediate_operand" "%0,r,rm")
++	    (match_operand:SI 1 "nonimmediate_operand" "%0,r,rjM")
+ 	    (match_operand:SI 2 "x86_64_general_operand" "rBMe,rBMe,re"))
+ 	  (match_dup 2)))
+    (set (match_operand:DI 0 "register_operand" "=r,r,r")
+@@ -10475,7 +10475,7 @@
+   [(set (reg:CCC FLAGS_REG)
+ 	(compare:CCC
+ 	  (plus:<DWI>
+-	    (match_operand:<DWI> 1 "nonimmediate_operand" "%0,0,ro,r,ro,jO,r")
++	    (match_operand:<DWI> 1 "nonimmediate_operand" "%0,0,ro,r,rjO,jO,r")
+ 	    (match_operand:<DWI> 2 "x86_64_hilo_general_operand" "r<di>,o,r,<di>,K,<di>,o"))
+ 	  (match_dup 1)))
+    (set (match_operand:<DWI> 0 "nonimmediate_operand" "=ro,r,&r,&r,&r,&r,&r")
+@@ -11001,7 +11001,7 @@
+ (define_insn "*mul<mode>3_1<nf_name>"
+   [(set (match_operand:SWIM248 0 "register_operand" "=r,r,r,r")
+ 	(mult:SWIM248
+-	  (match_operand:SWIM248 1 "nonimmediate_operand" "%rm,rm,0,r")
++	  (match_operand:SWIM248 1 "nonimmediate_operand" "%rm,r<nf_mem_constraint>,0,r")
+ 	  (match_operand:SWIM248 2 "<general_operand>" "K,<i>,<m>r,<m>r")))]
+   "!(MEM_P (operands[1]) && MEM_P (operands[2]))
+    && <nf_condition>"
+@@ -11052,7 +11052,7 @@
+ (define_insn "*mulsi3_1_zext<nf_name>"
+   [(set (match_operand:DI 0 "register_operand" "=r,r,r,r")
+ 	(zero_extend:DI
+-	  (mult:SI (match_operand:SI 1 "nonimmediate_operand" "%rm,rm,0,r")
++	  (mult:SI (match_operand:SI 1 "nonimmediate_operand" "%rm,r<nf_mem_constraint>,0,r")
+ 		   (match_operand:SI 2 "x86_64_general_operand" "K,e,BMr,BMr"))))]
+   "TARGET_64BIT
+    && !(MEM_P (operands[1]) && MEM_P (operands[2]))
+@@ -12897,7 +12897,7 @@
+ (define_insn_and_split "*and<dwi>3_doubleword"
+   [(set (match_operand:<DWI> 0 "nonimmediate_operand" "=ro,r,&r,&r,&r,&r,&r")
+ 	(and:<DWI>
+-	 (match_operand:<DWI> 1 "nonimmediate_operand" "%0,0,ro,r,ro,jO,r")
++	 (match_operand:<DWI> 1 "nonimmediate_operand" "%0,0,ro,r,rjO,jO,r")
+ 	 (match_operand:<DWI> 2 "x86_64_hilo_general_operand" "r<di>,o,r,<di>,K,<di>,o")))
+    (clobber (reg:CC FLAGS_REG))]
+   "ix86_binary_operator_ok (AND, <DWI>mode, operands, TARGET_APX_NDD)"
+@@ -13298,7 +13298,7 @@
+   [(set (reg FLAGS_REG)
+ 	(compare
+ 	 (and:DI
+-	  (match_operand:DI 1 "nonimmediate_operand" "%0,0,0,r,rm,r")
++	  (match_operand:DI 1 "nonimmediate_operand" "%0,0,0,r,rjM,r")
+ 	  (match_operand:DI 2 "x86_64_szext_general_operand" "Z,re,m,Z,re,m"))
+ 	 (const_int 0)))
+    (set (match_operand:DI 0 "nonimmediate_operand" "=r,rm,r,r,r,r")
+@@ -13331,7 +13331,7 @@
+ (define_insn "*andsi_2_zext"
+   [(set (reg FLAGS_REG)
+ 	(compare (and:SI
+-		  (match_operand:SI 1 "nonimmediate_operand" "%0,rm,r")
++		  (match_operand:SI 1 "nonimmediate_operand" "%0,rjM,r")
+ 		  (match_operand:SI 2 "x86_64_general_operand" "rBMe,re,BM"))
+ 		 (const_int 0)))
+    (set (match_operand:DI 0 "register_operand" "=r,r,r")
+@@ -13391,7 +13391,7 @@
+ (define_insn "*and<mode>_2"
+   [(set (reg FLAGS_REG)
+ 	(compare (and:SWI124
+-		  (match_operand:SWI124 1 "nonimmediate_operand" "%0,0,rm,r")
++		  (match_operand:SWI124 1 "nonimmediate_operand" "%0,0,rjM,r")
+ 		  (match_operand:SWI124 2 "<general_operand>" "<r><i>,<m>,r<i>,<m>"))
+ 		 (const_int 0)))
+    (set (match_operand:SWI124 0 "nonimmediate_operand" "=<r>m,<r>,r,r")
+@@ -13903,7 +13903,7 @@
+ (define_insn_and_split "*<code><dwi>3_doubleword"
+   [(set (match_operand:<DWI> 0 "nonimmediate_operand" "=ro,r,&r,&r,&r,&r,&r")
+ 	(any_or:<DWI>
+-	 (match_operand:<DWI> 1 "nonimmediate_operand" "%0,0,ro,r,ro,jO,r")
++	 (match_operand:<DWI> 1 "nonimmediate_operand" "%0,0,ro,r,rjO,jO,r")
+ 	 (match_operand:<DWI> 2 "x86_64_hilo_general_operand" "r<di>,o,r,<di>,K,<di>,o")))
+    (clobber (reg:CC FLAGS_REG))]
+   "ix86_binary_operator_ok (<CODE>, <DWI>mode, operands, TARGET_APX_NDD)"
+@@ -13983,7 +13983,7 @@
+   [(set (match_operand:SWI248 0 "nonimmediate_operand" "=rm,r,r,r,?k")
+ 	(not:SWI248
+ 	  (xor:SWI248
+-	    (match_operand:SWI248 1 "nonimmediate_operand" "%0,0,rm,r,k")
++	    (match_operand:SWI248 1 "nonimmediate_operand" "%0,0,rjM,r,k")
+ 	    (match_operand:SWI248 2 "<general_operand>" "r<i>,<m>,r<i>,<m>,k"))))
+    (clobber (reg:CC FLAGS_REG))]
+   "ix86_binary_operator_ok (XOR, <MODE>mode, operands, TARGET_APX_NDD)"
+@@ -14140,7 +14140,7 @@
+ (define_insn "*<code>si_1_zext_imm"
+   [(set (match_operand:DI 0 "register_operand" "=r,r")
+ 	(any_or:DI
+-	 (zero_extend:DI (match_operand:SI 1 "nonimmediate_operand" "%0,rm"))
++	 (zero_extend:DI (match_operand:SI 1 "nonimmediate_operand" "%0,rjM"))
+ 	 (match_operand:DI 2 "x86_64_zext_immediate_operand" "Z,Z")))
+    (clobber (reg:CC FLAGS_REG))]
+   "TARGET_64BIT
+@@ -14257,7 +14257,7 @@
+ (define_insn "*<code><mode>_2"
+   [(set (reg FLAGS_REG)
+ 	(compare (any_or:SWI
+-		  (match_operand:SWI 1 "nonimmediate_operand" "%0,0,rm,r")
++		  (match_operand:SWI 1 "nonimmediate_operand" "%0,0,rjM,r")
+ 		  (match_operand:SWI 2 "<general_operand>" "<r><i>,<m>,r<i>,<m>"))
+ 		 (const_int 0)))
+    (set (match_operand:SWI 0 "nonimmediate_operand" "=<r>m,<r>,r,r")
+@@ -14277,7 +14277,7 @@
+ ;; ??? Special case for immediate operand is missing - it is tricky.
+ (define_insn "*<code>si_2_zext"
+   [(set (reg FLAGS_REG)
+-	(compare (any_or:SI (match_operand:SI 1 "nonimmediate_operand" "%0,rm,r")
++	(compare (any_or:SI (match_operand:SI 1 "nonimmediate_operand" "%0,rjM,r")
+ 			    (match_operand:SI 2 "x86_64_general_operand" "rBMe,re,BM"))
+ 		 (const_int 0)))
+    (set (match_operand:DI 0 "register_operand" "=r,r,r")
+@@ -14295,7 +14295,7 @@
+ (define_insn "*<code>si_2_zext_imm"
+   [(set (reg FLAGS_REG)
+ 	(compare (any_or:SI
+-		  (match_operand:SI 1 "nonimmediate_operand" "%0,rm")
++		  (match_operand:SI 1 "nonimmediate_operand" "%0,rjM")
+ 		  (match_operand:SI 2 "x86_64_zext_immediate_operand" "Z,Z"))
+ 		 (const_int 0)))
+    (set (match_operand:DI 0 "register_operand" "=r,r")
+@@ -14632,7 +14632,7 @@
+ 
+ (define_insn_and_split "*neg<dwi>2_doubleword"
+   [(set (match_operand:<DWI> 0 "nonimmediate_operand" "=ro,&r")
+-	(neg:<DWI> (match_operand:<DWI> 1 "nonimmediate_operand" "0,ro")))
++	(neg:<DWI> (match_operand:<DWI> 1 "nonimmediate_operand" "0,rjO")))
+    (clobber (reg:CC FLAGS_REG))]
+   "ix86_unary_operator_ok (NEG, <DWI>mode, operands, TARGET_APX_NDD)"
+   "#"
+@@ -15480,7 +15480,7 @@
+ 
+ (define_insn "*one_cmpl<mode>2_2"
+   [(set (reg FLAGS_REG)
+-	(compare (not:SWI (match_operand:SWI 1 "nonimmediate_operand" "0,rm"))
++	(compare (not:SWI (match_operand:SWI 1 "nonimmediate_operand" "0,rjM"))
+ 		 (const_int 0)))
+    (set (match_operand:SWI 0 "nonimmediate_operand" "=<r>m,r")
+ 	(not:SWI (match_dup 1)))]
+@@ -15507,7 +15507,7 @@
+ 
+ (define_insn "*one_cmplsi2_2_zext"
+   [(set (reg FLAGS_REG)
+-	(compare (not:SI (match_operand:SI 1 "nonimmediate_operand" "0,rm"))
++	(compare (not:SI (match_operand:SI 1 "nonimmediate_operand" "0,rjM"))
+ 		 (const_int 0)))
+    (set (match_operand:DI 0 "register_operand" "=r,r")
+ 	(zero_extend:DI (not:SI (match_dup 1))))]
+@@ -28370,6 +28370,10 @@
+    && optimize_insn_for_speed_p ()
+    && ((GET_MODE (operands[1]) == HImode && ! TARGET_FAST_PREFIX)
+        || (GET_MODE (operands[1]) == QImode && TARGET_PROMOTE_QImode))
++   /* A memory operand is only valid for the APX NDD alternative, whose
++      SImode form must still satisfy jM.  */
++   && (!MEM_P (operands[3])
++       || satisfies_constraint_jM (gen_lowpart (SImode, operands[3])))
+    /* Ensure that the operand will remain sign-extended immediate.  */
+    && ix86_match_ccmode (insn, INTVAL (operands[4]) >= 0 ? CCNOmode : CCZmode)"
+   [(parallel [(set (match_dup 0)
+@@ -28541,7 +28545,11 @@
+ 	    || !memory_displacement_operand (operands[0], <MODE>mode)))
+        || (TARGET_NOT_VECTORMODE
+ 	   && long_memory_operand (operands[0], <MODE>mode)))
+-   && peep2_regno_dead_p (0, FLAGS_REG)"
++   && peep2_regno_dead_p (0, FLAGS_REG)
++   /* XOR with a memory source and another destination needs jM.  */
++   && (!MEM_P (operands[1])
++       || rtx_equal_p (operands[0], operands[1])
++       || satisfies_constraint_jM (operands[1]))"
+   [(parallel [(set (match_dup 0)
+ 		   (xor:SWI124 (match_dup 1) (const_int -1)))
+ 	      (clobber (reg:CC FLAGS_REG))])])
+diff --git a/gcc/config/i386/predicates.md b/gcc/config/i386/predicates.md
+index cf3a68a9fe85..df2642c723c1 100644
+--- a/gcc/config/i386/predicates.md
++++ b/gcc/config/i386/predicates.md
+@@ -2335,51 +2335,96 @@
+ })
+ 
+ ;; Return true if OP is a memory operand that can be also used in APX
+-;; EVEX-encoded patterns (i.e. APX NDD/NF) with immediate operand.  With
+-;; non-default address space, segment register or address size prefix,
+-;; APX EVEX-encoded instruction length can exceed the 15 byte size limit.
++;; EVEX-encoded patterns (i.e. APX NDD/NF) with immediate operand.
++;; EVEX prefix, opcode, ModRM and imm32 take 10 bytes, so segment and
++;; address size prefixes, SIB and displacement must fit in 5 bytes.
++;; The immediate is not visible here, so imm32 is assumed for all modes
++;; of 4 bytes or more, even when the alternative also allows a register
++;; or an imm8.  Doubleword patterns use jO for every memory alternative
++;; whose split halves match a jM alternative.  A pseudo or eliminable
++;; base is assumed to need SIB, so that an operand accepted before
++;; register allocation is still accepted after it.
+ (define_predicate "apx_evex_memory_operand"
+   (match_operand 0 "memory_operand")
+ {
+-  /* OK if immediate operand size < 4 bytes.  */
++  /* OK if immediate operand size < 4 bytes.  EVEX prefix, opcode, ModRM
++     and imm16 take 8 bytes, and prefixes, SIB and disp32 take at most
++     7 bytes.  */
+   if (GET_MODE_SIZE (mode) < 4)
+     return true;
+ 
+-  bool default_addr = ADDR_SPACE_GENERIC_P (MEM_ADDR_SPACE (op));
+-  bool address_size_prefix = TARGET_X32 && Pmode == SImode;
+-
+   struct ix86_address parts;
+-  int ok;
+-
+-  op = XEXP (op, 0);
+-  ok = ix86_decompose_address (op, &parts);
++  rtx addr = XEXP (op, 0);
++  int ok = ix86_decompose_address (addr, &parts);
+   gcc_assert (ok);
+ 
+-  if (default_addr)
++  rtx base = parts.base;
++  rtx index = parts.index;
++  rtx disp = parts.disp;
++
++  if (base && SUBREG_P (base))
++    base = SUBREG_REG (base);
++
++  /* Segment override prefix, for a non-generic address space or a TLS
++     segment.  At most one of them is present.  */
++  int prefixes = (!ADDR_SPACE_GENERIC_P (MEM_ADDR_SPACE (op))
++		  || !ADDR_SPACE_GENERIC_P (parts.seg));
++
++  /* Address size prefix, counted as ix86_print_operand_address_as emits
++     it: for an SImode address, base or index, or for an x32 displacement
++     below -16M, but not for an x32 %esp base without index, which is
++     printed as %rsp.  */
++  if ((base || index)
++      && !(TARGET_X32 && Pmode == SImode && !index
++	   && REG_P (base) && REGNO (base) == SP_REG)
++      && (SImode_address_operand (addr, VOIDmode)
++	  || (parts.base && GET_MODE (parts.base) == SImode)
++	  || (index && GET_MODE (index) == SImode)
++	  || (TARGET_X32 && disp && CONST_INT_P (disp)
++	      && INTVAL (disp) < -16 * 1024 * 1024)))
++    prefixes++;
++
++  /* OK without segment and address size prefixes, since SIB and disp32
++     take at most 5 bytes.  */
++  if (prefixes == 0)
++    return true;
++
++  if (!base)
+     {
+-      /* Default address space.  */
+-
+-      /* Not OK with address size prefix, index register and disp.  */
+-      if (address_size_prefix
+-          && parts.index
+-          && parts.disp
+-          && parts.disp != const0_rtx)
+-        return false;
++      /* Without base, disp32 is needed, and SIB too unless the address
++	 is RIP-relative.  OK only if RIP-relative, which has no index and
++	 no address size prefix, so the segment prefix, disp32 and imm32
++	 make 15 bytes.  */
++      return !index && ix86_rip_relative_addr_p (&parts);
+     }
+-  else
+-    {
+-      /* Non-default address space.  */
+ 
+-      /* Not OK without base register.  */
+-      if (!parts.base)
+-        return false;
++  /* OK without disp or with disp8, since prefixes, SIB and disp8 take
++     at most 4 bytes.  The high half of a split doubleword operand is at
++     disp + UNITS_PER_WORD, which must be a disp8 too.  */
++  HOST_WIDE_INT offset = MAX (GET_MODE_SIZE (mode) - UNITS_PER_WORD, 0);
++  if (!disp
++      || (CONST_INT_P (disp)
++	  && IN_RANGE (INTVAL (disp), -128, 127 - offset)))
++    return true;
+ 
+-      /* Not OK with disp and address size prefix.  */
+-      if (address_size_prefix && parts.disp)
+-        return false;
+-    }
++  /* Now prefix, disp32 and imm32 already make 15 bytes.  Not OK with
++     another prefix, or with index, which needs SIB.  */
++  if (prefixes > 1 || index)
++    return false;
+ 
+-  return true;
++  /* Not OK with pseudo (or virtual) base, which may get rsp, r12, r20 or
++     r28 and then need SIB.  */
++  if (!HARD_REGISTER_P (base))
++    return false;
++
++  /* Not OK with rsp, r12, r20 or r28 as base, which need SIB (the low 3
++     bits of their encoding are 100), or with argp and frame, which may
++     be eliminated to rsp.  */
++  unsigned int regno = REGNO (base);
++  return !(regno == SP_REG || regno == R12_REG
++	   || regno == R20_REG || regno == R28_REG
++	   || regno == ARG_POINTER_REGNUM
++	   || regno == FRAME_POINTER_REGNUM);
+ })
+ 
+ ;; Return true if OP is a memory operand which can be used in APX EVEX-encoded
+diff --git a/gcc/testsuite/gcc.target/i386/apx-insn-len-1.c b/gcc/testsuite/gcc.target/i386/apx-insn-len-1.c
+new file mode 100644
+index 000000000000..f5ef7d26530f
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/apx-insn-len-1.c
+@@ -0,0 +1,187 @@
++/* PR target/129479 */
++/* { dg-do assemble { target { apxf && { { ! ia32 } && { ! *-*-darwin* } } } } } */
++/* { dg-require-effective-target tls } */
++/* { dg-options "-O2 -mapxf -ffixed-rbx -ffixed-rbp" } */
++
++/* EVEX insns with a memory operand and an imm32 must not exceed 15 bytes
++   with a segment override.  rbx and rbp are fixed so that a base register
++   live across a call is r12.  */
++
++#define COLD __attribute__ ((cold))
++
++__thread int a[32];
++__thread long b[32];
++__thread unsigned __int128 d[64];
++extern __thread int c[4096];
++extern void foo (long);
++extern void bar (void);
++
++/* Local-exec TLS: %fs:sym@tpoff+disp32 without base.  */
++
++int
++ccmp_si (void)
++{
++  return (a[16] == 100000) & (a[17] == 100000);
++}
++
++int
++ccmp_di (void)
++{
++  return (b[16] == 100000) & (b[17] == 100000);
++}
++
++unsigned long
++mul_zext_nf (void)
++{
++  return (unsigned) (a[17] * 100000);
++}
++
++#define FOO(TYPE, ARR, NAME, OP, IMM)		\
++COLD TYPE					\
++foo_##NAME##_##TYPE (void)			\
++{						\
++  TYPE x = ARR[17] OP IMM;			\
++  if (x == 0)					\
++    foo (x);					\
++  return x;					\
++}
++
++FOO (int, a, add, +, 100000)
++FOO (long, b, add, +, 100000)
++FOO (int, a, sub, -, 100000)
++FOO (long, b, sub, -, 100000)
++FOO (int, a, and, &, 0x12345)
++FOO (long, b, and, &, 0x12345)
++
++COLD unsigned long
++add_zext (void)
++{
++  unsigned int x = a[17] + 100000;
++  if (x == 0)
++    foo (x);
++  return x;
++}
++
++COLD int
++addv_si (int *r)
++{
++  return __builtin_add_overflow (a[17], 100000, r);
++}
++
++COLD int
++subv_si (int *r)
++{
++  return __builtin_sub_overflow (a[17], 100000, r);
++}
++
++COLD int
++addv_di (long *r)
++{
++  return __builtin_add_overflow (b[17], 100000L, r);
++}
++
++/* Initial-exec TLS: %fs:disp32(base,index).  */
++
++int
++ie_ccmp (long i)
++{
++  return (c[i + 1000] == 100000) & (c[i + 2000] == 100000);
++}
++
++COLD int
++ie_add (long i)
++{
++  return c[i + 1000] + 100000;
++}
++
++COLD int
++ie_add_cc (long i)
++{
++  int x = c[i + 1000] + 100000;
++  if (x == 0)
++    foo (x);
++  return x;
++}
++
++/* Named address space: %gs:disp32(base,index).  */
++
++int
++seg_ccmp (__seg_gs int *p, long i)
++{
++  return (p[i + 1000] == 100000) & (p[i + 2000] == 100000);
++}
++
++COLD int
++seg_add (__seg_gs int *p, long i)
++{
++  return p[i + 1000] + 100000;
++}
++
++COLD int
++seg_add_cc (__seg_gs int *p, long i)
++{
++  int x = p[i + 1000] + 100000;
++  if (x == 0)
++    foo (x);
++  return x;
++}
++
++/* Base register r12 needs SIB: %gs:disp32(%r12).  */
++
++COLD int
++r12_add (__seg_gs int *p)
++{
++  bar ();
++  return p[1000] + 100000;
++}
++
++int
++r12_ccmp (__seg_gs int *p)
++{
++  bar ();
++  return (p[1000] == 100000) & (p[1001] == 100000);
++}
++
++/* Doubleword: both halves must satisfy the APX EVEX memory check.  */
++
++COLD unsigned __int128
++dw_add (__seg_gs unsigned __int128 *p, long i)
++{
++  return p[i + 1000] + 100000;
++}
++
++COLD int
++dw_addv (__seg_gs __int128 *p, long i, __int128 *r)
++{
++  return __builtin_add_overflow (p[i + 1000], (__int128) 100000, r);
++}
++
++COLD unsigned __int128
++dw_add_imm8 (void)
++{
++  return d[33] + 7;
++}
++
++COLD int
++dw_addv_imm8 (unsigned __int128 *r)
++{
++  return __builtin_add_overflow (d[33], (unsigned __int128) 7, r);
++}
++
++COLD unsigned __int128
++dw_and_imm8 (void)
++{
++  return d[33] & 7;
++}
++
++COLD unsigned __int128
++dw_ior_imm8 (void)
++{
++  return d[33] | 7;
++}
++
++COLD unsigned __int128
++dw_xor_imm8 (void)
++{
++  return d[33] ^ 7;
++}
+diff --git a/gcc/testsuite/gcc.target/i386/apx-insn-len-2.c b/gcc/testsuite/gcc.target/i386/apx-insn-len-2.c
+new file mode 100644
+index 000000000000..0b852e43d10f
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/apx-insn-len-2.c
+@@ -0,0 +1,50 @@
++/* PR target/129479 */
++/* { dg-do assemble { target { apxf && { { ! ia32 } && { ! *-*-darwin* } } } } } */
++/* { dg-require-effective-target maybe_x32 } */
++/* { dg-options "-O2 -mapxf -mx32 -maddress-mode=short" } */
++
++/* EVEX insns with a memory operand and an imm32 must not exceed 15 bytes
++   with an address size prefix.  */
++
++#define COLD __attribute__ ((cold))
++
++extern void foo (int);
++
++int
++ccmp (int *p, int i)
++{
++  return (p[i + 1000] == 100000) & (p[i + 2000] == 100000);
++}
++
++COLD int
++add (int *p, int i)
++{
++  int x = p[i + 1000] + 100000;
++  if (x == 0)
++    foo (x);
++  return x;
++}
++
++COLD int
++sub (int *p, int i)
++{
++  int x = p[i + 1000] - 100000;
++  if (x < 0)
++    foo (x);
++  return x;
++}
++
++COLD int
++and (int *p, int i)
++{
++  int x = p[i + 1000] & 0x12345;
++  if (x)
++    foo (x);
++  return x;
++}
++
++COLD int
++addv (int *p, int i, int *r)
++{
++  return __builtin_add_overflow (p[i + 1000], 100000, r);
++}
+diff --git a/gcc/testsuite/gcc.target/i386/apx-insn-len-3.c b/gcc/testsuite/gcc.target/i386/apx-insn-len-3.c
+new file mode 100644
+index 000000000000..6cc8d93dd972
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/apx-insn-len-3.c
+@@ -0,0 +1,70 @@
++/* PR target/129479 */
++/* { dg-do assemble { target { apxf && { { ! ia32 } && { ! *-*-darwin* } } } } } */
++/* { dg-require-effective-target tls } */
++/* { dg-options "-O2 -mapxf" } */
++
++/* Post-reload splitters must not create a memory operand that the split
++   insns reject.  */
++
++#define COLD __attribute__ ((cold, noipa))
++
++__thread __int128 t;
++__thread int ia[100];
++__thread long la[100];
++extern void foo (long);
++
++COLD __int128
++add_dw_zext (unsigned long x)
++{
++  return t + x;
++}
++
++COLD __int128
++sub_dw_zext (unsigned long x)
++{
++  return t - x;
++}
++
++COLD __int128
++neg_dw (void)
++{
++  return -t;
++}
++
++COLD int
++subv_dw (__int128 x, __int128 *r)
++{
++  return __builtin_sub_overflow (t, x, r);
++}
++
++COLD void
++not_si (void)
++{
++  int x = ~ia[17];
++  if (x < 0)
++    foo (x);
++}
++
++COLD void
++not_di (void)
++{
++  long x = ~la[17];
++  if (x < 0)
++    foo (x);
++}
++
++COLD void
++not_si_zext (void)
++{
++  unsigned x = ~ia[17];
++  if ((int) x < 0)
++    foo ((unsigned long) x);
++}
++
++COLD void
++not_si_idx (int i)
++{
++  int x = ~ia[i];
++  if (x < 0)
++    foo (x);
++}
+diff --git a/gcc/testsuite/gcc.target/i386/apx-insn-len-4.c b/gcc/testsuite/gcc.target/i386/apx-insn-len-4.c
+new file mode 100644
+index 000000000000..b5e8889a99dc
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/apx-insn-len-4.c
+@@ -0,0 +1,22 @@
++/* PR target/129479 */
++/* { dg-do assemble { target { apxf && { { ! ia32 } && { ! *-*-darwin* } } } } } */
++/* { dg-require-effective-target tls } */
++/* { dg-options "-O2 -mapxf -mtune-ctrl=not_unpairable" } */
++
++/* The NOT to XOR peephole2 must not create an NDD XOR whose memory
++   operand the insn rejects.  */
++
++extern __thread int a[];
++__thread int b[2000];
++
++int
++f1 (long i)
++{
++  return ~a[i + 2000];
++}
++
++int
++f2 (long i)
++{
++  return ~b[i + 1000];
++}
+diff --git a/gcc/testsuite/gcc.target/i386/apx-insn-len-5.c b/gcc/testsuite/gcc.target/i386/apx-insn-len-5.c
+new file mode 100644
+index 000000000000..0453162cb21d
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/apx-insn-len-5.c
+@@ -0,0 +1,45 @@
++/* PR target/129479 */
++/* { dg-do assemble { target { apxf && { { ! ia32 } && { ! *-*-darwin* } } } } } */
++/* { dg-require-effective-target tls } */
++/* { dg-options "-O2 -mapxf -mtune-ctrl=^memory_mismatch_stall" } */
++
++/* The split that promotes a QImode AND and compare to SImode must not
++   create an NDD AND whose memory operand the insn rejects.  */
++
++void foo (int);
++
++__thread unsigned char a __attribute__ ((aligned (4)));
++extern __thread unsigned char b[] __attribute__ ((aligned (4)));
++extern unsigned char __seg_gs c[] __attribute__ ((aligned (4)));
++
++void
++f1 (void)
++{
++  unsigned char x = a & 0x85;
++  if (x)
++    foo (x);
++}
++
++void
++f2 (void)
++{
++  unsigned char x = a & 0x5;
++  if (x)
++    foo (x);
++}
++
++void
++f3 (long i)
++{
++  unsigned char x = b[i * 4 + 4000] & 0x85;
++  if (x)
++    foo (x);
++}
++
++void
++f4 (long i)
++{
++  unsigned char x = c[i * 4 + 4000] & 0x85;
++  if (x)
++    foo (x);
++}
+diff --git a/gcc/testsuite/gcc.target/i386/apx-insn-len-6.c b/gcc/testsuite/gcc.target/i386/apx-insn-len-6.c
+new file mode 100644
+index 000000000000..42bd29106063
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/apx-insn-len-6.c
+@@ -0,0 +1,89 @@
++/* PR target/129479 */
++/* { dg-do assemble { target { lp64 && apxf } } } */
++/* { dg-options "-O2 -mapx-features=ndd" } */
++
++/* jM rejects these zero-extending AND addresses without a base register,
++   since the address size prefix, SIB and disp32 with an imm32 exceed
++   15 bytes.  LRA must not reload such an address, which it cannot do
++   without APX NF.  C code gets a ZERO_EXTEND address instead, so start
++   at IRA.  */
++
++int __RTL (startwith ("ira")) r1 (unsigned long i)
++{
++(function "r1"
++  (param "i" (DECL_RTL (reg/v:DI <0> [ i ])) (DECL_RTL_INCOMING (reg:DI di [ i ])))
++  (insn-chain
++    (block 2
++      (edge-from entry (flags "FALLTHRU"))
++      (cnote 3 [bb 2] NOTE_INSN_BASIC_BLOCK)
++      (cinsn 4 (set (reg/v:DI <0> [ i ]) (reg:DI di [ i ])))
++      (cnote 2 NOTE_INSN_FUNCTION_BEG)
++      (cinsn 8 (parallel [(set (reg:SI <1>) (plus:SI (mem:SI (and:DI (ashift:DI (reg/v:DI <0> [ i ]) (const_int 2)) (const_int 4294967292)) [1 S4 A32]) (const_int 100000))) (clobber (reg:CC flags))]))
++      (cinsn 13 (set (reg/i:SI ax) (reg:SI <1>)))
++      (cinsn 14 (use (reg/i:SI ax)))
++      (edge-to exit (flags "FALLTHRU"))
++    )
++  )
++  (crtl (return_rtx (reg/i:SI ax)))
++)
++}
++
++int __RTL (startwith ("ira")) r2 (unsigned long i)
++{
++(function "r2"
++  (param "i" (DECL_RTL (reg/v:DI <0> [ i ])) (DECL_RTL_INCOMING (reg:DI di [ i ])))
++  (insn-chain
++    (block 2
++      (edge-from entry (flags "FALLTHRU"))
++      (cnote 3 [bb 2] NOTE_INSN_BASIC_BLOCK)
++      (cinsn 4 (set (reg/v:DI <0> [ i ]) (reg:DI di [ i ])))
++      (cnote 2 NOTE_INSN_FUNCTION_BEG)
++      (cinsn 8 (parallel [(set (reg:SI <1>) (plus:SI (mem:SI (and:DI (ashift:DI (zero_extend:DI (subreg:SI (reg/v:DI <0> [ i ]) 0)) (const_int 2)) (const_int 4294967292)) [1 S4 A32]) (const_int 100000))) (clobber (reg:CC flags))]))
++      (cinsn 13 (set (reg/i:SI ax) (reg:SI <1>)))
++      (cinsn 14 (use (reg/i:SI ax)))
++      (edge-to exit (flags "FALLTHRU"))
++    )
++  )
++  (crtl (return_rtx (reg/i:SI ax)))
++)
++}
++
++int __RTL (startwith ("ira")) r3 (unsigned long i)
++{
++(function "r3"
++  (param "i" (DECL_RTL (reg/v:DI <0> [ i ])) (DECL_RTL_INCOMING (reg:DI di [ i ])))
++  (insn-chain
++    (block 2
++      (edge-from entry (flags "FALLTHRU"))
++      (cnote 3 [bb 2] NOTE_INSN_BASIC_BLOCK)
++      (cinsn 4 (set (reg/v:DI <0> [ i ]) (reg:DI di [ i ])))
++      (cnote 2 NOTE_INSN_FUNCTION_BEG)
++      (cinsn 8 (parallel [(set (reg:SI <1>) (plus:SI (mem:SI (and:DI (plus:DI (mult:DI (reg/v:DI <0> [ i ]) (const_int 4)) (const_int 2147483648)) (const_int 4294967295)) [1 S4 A32]) (const_int 100000))) (clobber (reg:CC flags))]))
++      (cinsn 13 (set (reg/i:SI ax) (reg:SI <1>)))
++      (cinsn 14 (use (reg/i:SI ax)))
++      (edge-to exit (flags "FALLTHRU"))
++    )
++  )
++  (crtl (return_rtx (reg/i:SI ax)))
++)
++}
++
++long __RTL (startwith ("ira")) r4 (unsigned long i)
++{
++(function "r4"
++  (param "i" (DECL_RTL (reg/v:DI <0> [ i ])) (DECL_RTL_INCOMING (reg:DI di [ i ])))
++  (insn-chain
++    (block 2
++      (edge-from entry (flags "FALLTHRU"))
++      (cnote 3 [bb 2] NOTE_INSN_BASIC_BLOCK)
++      (cinsn 4 (set (reg/v:DI <0> [ i ]) (reg:DI di [ i ])))
++      (cnote 2 NOTE_INSN_FUNCTION_BEG)
++      (cinsn 8 (parallel [(set (reg:DI <1>) (plus:DI (mem:DI (and:DI (ashift:DI (reg/v:DI <0> [ i ]) (const_int 3)) (const_int 4294967288)) [1 S8 A32]) (const_int 100000))) (clobber (reg:CC flags))]))
++      (cinsn 13 (set (reg/i:DI ax) (reg:DI <1>)))
++      (cinsn 14 (use (reg/i:DI ax)))
++      (edge-to exit (flags "FALLTHRU"))
++    )
++  )
++  (crtl (return_rtx (reg/i:DI ax)))
++)
++}
