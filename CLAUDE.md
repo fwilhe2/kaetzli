@@ -21,7 +21,7 @@ removed.
   binaries that cannot start); everything else links against Debian's. Go and Rust are
   upstream's release binaries (`builder/toolchains/`), so they never wait for sid; going
   further is `docs/proposals/own-toolchain.md`.
-- **Modern and established, both**: choices a competent engineer would defend in 2026 —
+- **Modern and established, both**: choices a competent engineer would defend today —
   neither decade-old inertia nor last month's GitHub project.
 - **Useful, not merely bootable.** A Kubernetes node is *an* aim, not *the* aim; features are
   judged on whether they serve a general-purpose Linux.
@@ -82,8 +82,8 @@ test/             everything CI runs, plus known-*.txt and size-budget.txt; qemu
                   bash boot harness tools/vm.sh and boot-firecracker/vz.sh source
 tools/            local conveniences and maintenance, not a build — except lib.sh, sourced by
                   build.sh, tools/ and test/
-docs/             design notes, each saying at the top whether it is implemented; how-it-works.md,
-                  debugging.md, linking.md
+docs/             design notes, each saying at the top whether it is implemented: guides/
+                  (how-it-works.md, debugging.md, linking.md, …) and proposals/
 python/           the kaetzli package behind test/ and tools/ .py scripts (python/README.md)
 go/               the launcher, go/cmd/kaetzli (docs/proposals/launcher.md); go/tools pins
                   govulncheck (its own module, so the launcher stays stdlib only)
@@ -132,7 +132,7 @@ policy checks are done).
   container). CI: `actions/setup-python` at baseline; Dependabot proposes lock updates two weeks
   after a release.
 - **Dependencies** established, maintained, locked and argued like a package (*what does it
-  drag in?*): today `requests`, `pyelftools`, `python-debian`, `license-expression`,
+  drag in?*): today `pyelftools`, `python-debian`, `license-expression`,
   `spdx-tools`, `pexpect`, `pytest`. Prefer stdlib, and the `gh` CLI over a GitHub library.
 - **Never in an image.** Assembly-time Python runs in the assembly container on files, imports
   nothing into the tree, is stdlib only (no venv there) and lives beside its caller
