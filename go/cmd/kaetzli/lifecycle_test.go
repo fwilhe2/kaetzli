@@ -370,3 +370,16 @@ func TestASocketDirectoryOfSomeoneElsesIsRefused(t *testing.T) {
 		t.Error("a directory others can write is taken")
 	}
 }
+
+func TestAWrongImageDirectoryLeavesNoMachine(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	// A checkout's output/ with nothing built, only what tools/fetch-image.sh downloaded.
+	out := filepath.Join(t.TempDir(), "output")
+	h.write(filepath.Join(out, "boot-image", "rootfs.erofs"), "", 0o644)
+	h.refused("--image "+filepath.Join(out, "boot-image"), "start", "dev", "--image", out)
+	h.refused("no rootfs.erofs there", "start", "dev", "--image", t.TempDir())
+	if _, err := os.Stat(h.file("")); err == nil {
+		t.Error("a machine was made")
+	}
+}

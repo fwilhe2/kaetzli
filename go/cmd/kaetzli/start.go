@@ -103,6 +103,20 @@ func parseOptions(args []string) options {
 	if o.image != "" && o.snap != "" {
 		die("--image and --snapshot are two different things to boot; give one")
 	}
+	if o.image != "" {
+		// Here, before a machine is made or stopped for it.
+		abs, err := filepath.Abs(o.image)
+		if err != nil {
+			die("--image %s: %v", o.image, err)
+		}
+		if !isFile(filepath.Join(abs, "rootfs.erofs")) {
+			if fetched := filepath.Join(abs, "boot-image"); isFile(filepath.Join(fetched, "rootfs.erofs")) {
+				die("--image %s: no rootfs.erofs there; the one tools/fetch-image.sh downloaded is --image %s", o.image, fetched)
+			}
+			die("--image %s: no rootfs.erofs there", o.image)
+		}
+		o.image = abs
+	}
 	for _, n := range []string{o.mem, o.cpus} {
 		if _, err := strconv.Atoi(n); n != "" && err != nil {
 			die("--mem and --cpus are numbers: '%s'", n)
@@ -158,11 +172,7 @@ func prepare(name string, o options) *boot {
 		c.Exts = o.exts
 	}
 	if o.image != "" {
-		abs, err := filepath.Abs(o.image)
-		if err != nil || !isFile(filepath.Join(abs, "rootfs.erofs")) {
-			die("--image %s: no rootfs.erofs there", o.image)
-		}
-		c.Image = abs
+		c.Image = o.image
 	}
 	if o.snap != "" {
 		c.Image, c.Pin = "", ""

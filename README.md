@@ -180,7 +180,8 @@ kaetzli list
 `ssh` connects as the unprivileged `user`; pass `--root` for administrative access. Options
 to `start` are remembered. `kaetzli help` lists every command.
 
-To boot a local build, point `--image` at it. `run` keeps the console in the terminal, and
+To boot a local build, point `--image` at `output`; an image downloaded with
+`./tools/fetch-image.sh` is in `output/boot-image`. `run` keeps the console in the terminal, and
 `--rm` leaves nothing behind:
 
 ```sh
