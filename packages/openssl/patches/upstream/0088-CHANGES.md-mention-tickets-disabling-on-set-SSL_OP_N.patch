@@ -1,0 +1,52 @@
+From 61cb54fc9ca096367689d45c0d9bd9da816ed6ed Mon Sep 17 00:00:00 2001
+From: Daniel Kubec <kubec@openssl.foundation>
+Date: Mon, 25 May 2026 13:29:48 +0200
+Subject: [PATCH] CHANGES.md: mention tickets disabling on set
+ SSL_OP_NO_TICKET|SSL_SESS_CACHE_OFF
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Complements: e5a18924e261 "TLS1.3: Disable tickets when SSL_OP_NO_TICKET and SSL_SESS_CACHE_OFF are set."
+
+Backported from master (https://github.com/openssl/openssl/pull/31288).
+
+(cherry picked from commit be27d28c61deef2d013eb244cea1b1959ed37a0a)
+Reviewed-by: Viktor Dukhovni <viktor@openssl.org>
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 22 14:05:40 2026
+Merged-from: https://github.com/openssl/openssl/pull/33599
+---
+ CHANGES.md | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/CHANGES.md b/CHANGES.md
+index 1f0f9632c8c5..711e105f897d 100644
+--- a/CHANGES.md
++++ b/CHANGES.md
+@@ -72,6 +72,18 @@ OpenSSL 3.5
+ 
+    *Mounir IDRASSI*
+ 
++ * Do not issue TLS 1.3 session tickets if the server has explicitly disabled
++   them via `SSL_OP_NO_TICKET` and also turned off the session cache with
++   `SSL_SESS_CACHE_OFF`. Both conditions together indicate a clear intent to
++   suppress resumption, so sending `NewSessionTicket` messages would be wasteful
++   and misleading. TLS 1.3 client that does not send the `psk_key_exchange_modes`
++   extension, or that sends it together with [RFC 9149] parameters such as
++   `new_session_count = 0` or `resumption_count = 0`, is effectively signaling
++   no interest in session tickets and session resumption.
++   <!-- https://github.com/openssl/openssl/pull/30639 -->
++
++   *Daniel Kubec*
++
+  * Fixed excessive memory allocation for incomplete DTLS handshake messages.
+ 
+    Severity: Low
+@@ -23205,3 +23217,4 @@ ndif
+ [RFC 8446 Section 4.6.1]: https://datatracker.ietf.org/doc/html/rfc8446#section-4.6.1
+ [RFC 8452]: https://datatracker.ietf.org/doc/html/rfc8452
+ [RFC 9000]: https://datatracker.ietf.org/doc/html/rfc9000
++[RFC 9149]: https://datatracker.ietf.org/doc/html/rfc9149

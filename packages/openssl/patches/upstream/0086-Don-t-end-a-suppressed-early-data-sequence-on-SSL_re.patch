@@ -1,0 +1,246 @@
+From 60c21985b245786ad9780842cf0f12733894242a Mon Sep 17 00:00:00 2001
+From: Viktor Dukhovni <viktor@openssl.org>
+Date: Wed, 9 Dec 2026 01:13:47 +1100
+Subject: [PATCH] Don't end a suppressed early data sequence on SSL_read_ex()
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+When a client suppresses 0-RTT, SSL_write_early_data() keeps reporting
+success until the application leaves the early data sequence.  Any
+SSL_read_ex() call ended that sequence, so a further
+SSL_write_early_data() failed, although the application may interleave
+reads with early data writes.
+
+Only clear the suppressed flag on writes and handshake calls.
+
+Assisted-by: Claude:claude-opus-5-5
+
+Backported from master (https://github.com/openssl/openssl/pull/34299).
+
+(cherry picked from commit 55e571ca7207ece8940e895391e5176d84997b36)
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 22 14:05:40 2026
+Merged-from: https://github.com/openssl/openssl/pull/33599
+---
+ doc/man3/SSL_read_early_data.pod |  10 ++-
+ ssl/statem/statem.c              |  19 +++--
+ test/tls13tickettest.c           | 141 +++++++++++++++++++++++++++++++
+ 3 files changed, 161 insertions(+), 9 deletions(-)
+
+diff --git a/doc/man3/SSL_read_early_data.pod b/doc/man3/SSL_read_early_data.pod
+index 3c23ac2fc644..6d5f1b8dddd1 100644
+--- a/doc/man3/SSL_read_early_data.pod
++++ b/doc/man3/SSL_read_early_data.pod
+@@ -117,10 +117,16 @@ complete the handshake by calling a function such as L<SSL_connect(3)> or
+ L<SSL_do_handshake(3)>. Alternatively you can call a standard write function
+ such as L<SSL_write_ex(3)>, which will transparently complete the connection and
+ write the requested data.
+-Once the client has completed the handshake or written ordinary application
+-data, it has left the early data write sequence, and a subsequent
++Once the client has called a function such as L<SSL_connect(3)> or
++L<SSL_do_handshake(3)>, or has written ordinary application data, it has
++left the early data write sequence, and any subsequent
+ SSL_write_early_data() call fails; calling it at that point is a programming
+ error.
++Calls to L<SSL_read_ex(3)> or L<SSL_read(3)> do not end the sequence.
++When the client does not send the early data (see L</NOTES>), such a call
++may complete the handshake, and SSL_write_early_data() then continues to
++succeed, without sending anything, until the client ends the sequence as
++above.
+ 
+ A server may choose to ignore early data that has been sent to it. Once the
+ connection has been completed you can determine whether the server accepted or
+diff --git a/ssl/statem/statem.c b/ssl/statem/statem.c
+index 174191de1c86..762c9b9361c4 100644
+--- a/ssl/statem/statem.c
++++ b/ssl/statem/statem.c
+@@ -246,15 +246,20 @@ int ossl_statem_check_finish_init(SSL_CONNECTION *s, int sending)
+ {
+     /*
+      * A client that suppressed 0-RTT keeps SSL_write_early_data() reporting
+-     * success while the application streams early data. Any ordinary read,
+-     * write, or handshake call waits for the handshake to complete and so ends
+-     * that sequence: clear the suppressed flag, after which a further
+-     * SSL_write_early_data() returns the normal error instead of masking a
+-     * state-machine mistake. The internal SSL_connect() calls made by
+-     * SSL_write_early_data() either run in the CONNECTING state, and so are
+-     * excluded, or set the flag again afterwards.
++     * success while the application streams early data. An ordinary write or
++     * handshake call ends that sequence: clear the suppressed flag, after
++     * which a further SSL_write_early_data() returns the normal error instead
++     * of masking a state-machine mistake.
++     *
++     * Reads do not end the sequence, since the application may interleave
++     * SSL_read_ex() with SSL_write_early_data() calls.
++     *
++     * The internal SSL_connect() calls made by SSL_write_early_data() either
++     * run in the CONNECTING state, and so are excluded, or set the flag again
++     * afterwards.
+      */
+     if (!s->server
++        && sending != 0
+         && s->ext.early_data_suppressed
+         && s->early_data_state == SSL_EARLY_DATA_NONE)
+         s->ext.early_data_suppressed = 0;
+diff --git a/test/tls13tickettest.c b/test/tls13tickettest.c
+index 49d7b65db175..740f3048712e 100644
+--- a/test/tls13tickettest.c
++++ b/test/tls13tickettest.c
+@@ -1868,6 +1868,146 @@ static int test_tls13_ticket_cipher_mismatch_suppress_early_data(void)
+     return test;
+ }
+ 
++/*
++ * When the client suppresses 0-RTT, the application does not know this until
++ * it checks SSL_get_early_data_status().  Until it ends the early data
++ * sequence with an ordinary write or handshake call, SSL_write_early_data()
++ * keeps reporting success, as it would after a server rejected the early data.
++ * Reads do not end the sequence, as they do not with 0-RTT that *is* sent.
++ *
++ * Here 0-RTT is suppressed because the ticket's cipher is no longer offered.
++ * The client's first read processes the server's flight and sends the client's
++ * Finished.  The server replies:
++ *
++ * idx == 0: after reading the client's Finished, with SSL_write_ex().
++ * idx == 1: before that, as 0.5-RTT data, with SSL_write_early_data().  The
++ *           client sent no early data, so this is like the banner of a
++ *           protocol in which the server speaks first.
++ *
++ * Either way, the reads before and after the reply must not end the sequence.
++ */
++static int test_tls13_suppressed_early_data_read_interleave(int idx)
++{
++    const unsigned char m[] = "message";
++    const unsigned char reply[] = "reply";
++    const unsigned char ordinary[] = "ordinary";
++    unsigned char buf[256];
++    SSL_CTX *c = NULL, *s = NULL;
++    struct tls13_channel initial = { { NULL }, { NULL } };
++    struct tls13_channel resumed = { { NULL }, { NULL } };
++    SSL_SESSION *sess = NULL;
++    size_t w = 0, r = 0;
++    int test;
++
++    test = TEST_true(create_ssl_ctx_pair(NULL, TLS_server_method(), TLS_client_method(),
++               TLS1_3_VERSION, TLS1_3_VERSION, &s, &c, cert, pkey))
++        && TEST_true(set_ctx_callbacks(c, s))
++        && TEST_true(ticket_enable(s))
++        && TEST_true(ticket_enable(c))
++        && TEST_true(SSL_CTX_set_max_early_data(s, SSL3_RT_MAX_PLAIN_LENGTH))
++        && TEST_true(SSL_CTX_set_options(s, SSL_OP_NO_ANTI_REPLAY) != 0)
++        && TEST_true(SSL_CTX_set_ciphersuites(s, "TLS_AES_128_GCM_SHA256"))
++        && TEST_true(SSL_CTX_set_ciphersuites(c, "TLS_AES_128_GCM_SHA256"))
++        && TEST_true(tls_channel_init(c, s, &initial))
++        && TEST_true(create_ssl_connection(initial.s.ssl, initial.c.ssl, 0))
++        && TEST_true(tls_shutdown(&initial))
++        && TEST_ptr(sess = SSL_get1_session(initial.c.ssl))
++        /* Same digest, different cipher: 0-RTT is suppressed. */
++        && TEST_true(SSL_CTX_set_ciphersuites(s, "TLS_AES_128_CCM_SHA256"))
++        && TEST_true(SSL_CTX_set_ciphersuites(c, "TLS_AES_128_CCM_SHA256"))
++        && TEST_true(tls_channel_init(c, s, &resumed))
++        && TEST_true(SSL_set_session(resumed.c.ssl, sess));
++    if (test == 0)
++        goto end;
++    test = 0;
++
++    /*
++     * The ClientHello is sent without early_data.  With 0-RTT suppressed the
++     * client does not stop there to let the application write early data, it
++     * goes on to wait for the ServerHello.
++     */
++    if (!TEST_false(SSL_write_early_data(resumed.c.ssl, m, sizeof(m), &w))
++        || !TEST_int_eq(SSL_get_error(resumed.c.ssl, 0), SSL_ERROR_WANT_READ))
++        goto end;
++
++    /*
++     * No early data to read: the server sends its flight, up to its Finished,
++     * and pauses before reading the client's Finished.
++     */
++    if (!TEST_int_eq(SSL_read_early_data(resumed.s.ssl, buf, sizeof(buf), &r),
++            SSL_READ_EARLY_DATA_FINISH)
++        || !TEST_size_t_eq(r, 0))
++        goto end;
++
++    /*
++     * The client's first read processes the server's flight and sends the
++     * client's Finished.  It returns the 0.5-RTT reply if there is one.
++     */
++    if (idx == 1) {
++        if (!TEST_true(SSL_write_early_data(resumed.s.ssl, reply, sizeof(reply), &w))
++            || !TEST_true(SSL_read_ex(resumed.c.ssl, buf, sizeof(buf), &r))
++            || !TEST_mem_eq(buf, r, reply, sizeof(reply)))
++            goto end;
++    } else {
++        if (!TEST_false(SSL_read_ex(resumed.c.ssl, buf, sizeof(buf), &r))
++            || !TEST_int_eq(SSL_get_error(resumed.c.ssl, 0), SSL_ERROR_WANT_READ))
++            goto end;
++    }
++
++    /* The read did not end the sequence. */
++    if (!TEST_true(SSL_write_early_data(resumed.c.ssl, m, sizeof(m), &w))
++        || !TEST_size_t_eq(w, sizeof(m)))
++        goto end;
++
++    /*
++     * The server reads the client's Finished, completing the handshake, and
++     * replies.  The client's read of the reply also does not end the sequence.
++     */
++    if (idx == 0
++        && (!TEST_int_gt(SSL_accept(resumed.s.ssl), 0)
++            || !TEST_true(SSL_write_ex(resumed.s.ssl, reply, sizeof(reply), &w))
++            || !TEST_true(SSL_read_ex(resumed.c.ssl, buf, sizeof(buf), &r))
++            || !TEST_mem_eq(buf, r, reply, sizeof(reply))
++            || !TEST_true(SSL_write_early_data(resumed.c.ssl, m, sizeof(m), &w))
++            || !TEST_size_t_eq(w, sizeof(m))))
++        goto end;
++
++    /*
++     * An ordinary write ends the sequence, after which SSL_write_early_data()
++     * fails.  None of the early data was sent, only the ordinary write reaches
++     * the server, and nothing follows it.
++     */
++    if (!TEST_true(SSL_write_ex(resumed.c.ssl, ordinary, sizeof(ordinary), &w))
++        || !TEST_false(SSL_write_early_data(resumed.c.ssl, m, sizeof(m), &w)))
++        goto end;
++
++    /*
++     * Before 4.0, SSL_get_error() reports any error left on the queue as
++     * SSL_ERROR_SSL, so drop the one queued by the refused
++     * SSL_write_early_data().
++     */
++    ERR_clear_error();
++    if (!TEST_true(SSL_read_ex(resumed.s.ssl, buf, sizeof(buf), &r))
++        || !TEST_mem_eq(buf, r, ordinary, sizeof(ordinary))
++        || !TEST_false(SSL_has_pending(resumed.s.ssl))
++        || !TEST_false(SSL_read_ex(resumed.s.ssl, buf, sizeof(buf), &r))
++        || !TEST_int_eq(SSL_get_error(resumed.s.ssl, 0), SSL_ERROR_WANT_READ)
++        || !TEST_int_eq(SSL_get_early_data_status(resumed.c.ssl),
++            SSL_EARLY_DATA_REJECTED)
++        || !TEST_true(SSL_session_reused(resumed.c.ssl)))
++        goto end;
++
++    test = 1;
++
++end:
++    SSL_SESSION_free(sess);
++    tls_channel_fini(&initial);
++    tls_channel_fini(&resumed);
++    SSL_CTX_free(c);
++    SSL_CTX_free(s);
++    return test;
++}
++
+ /*
+  * TLS 1.3 0-RTT suppressed when the ticket's ALPN is no longer offered.
+  *
+@@ -3313,6 +3453,7 @@ int setup_tests(void)
+     ADD_TEST(test_tls13_aged_ticket_external_psk_early_data);
+     ADD_TEST(test_tls13_external_psk_sid_ctx_not_shared);
+     ADD_TEST(test_tls13_ticket_cipher_mismatch_suppress_early_data);
++    ADD_ALL_TESTS(test_tls13_suppressed_early_data_read_interleave, 2);
+     ADD_TEST(test_tls13_ticket_alpn_mismatch_suppress_early_data);
+     ADD_TEST(test_tls13_ticket_cipher_retire_external_psk_early_data);
+     ADD_TEST(test_tls13_ticket_cipher_retire_full_handshake);

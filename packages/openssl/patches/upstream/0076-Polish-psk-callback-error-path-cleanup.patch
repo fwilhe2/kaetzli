@@ -1,0 +1,104 @@
+From fad41273fb5f530386f178619b414eaedb319681 Mon Sep 17 00:00:00 2001
+From: Viktor Dukhovni <viktor@openssl.org>
+Date: Wed, 22 Jul 2026 14:00:25 +1000
+Subject: [PATCH] Polish psk callback error path cleanup
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Avoid SSL_SESSION leak
+- Always cleanse the returned PSK secret
+
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Fri Oct  9 13:56:04 2026
+(cherry picked from commit 2e214d3a3b1fbe4a7ac18bafd4ed8a7bcf0d05e6)
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Merged-from: https://github.com/openssl/openssl/pull/33599
+---
+ CHANGES.md                   | 15 +++++++++++++++
+ ssl/statem/extensions_clnt.c | 11 ++++++++---
+ ssl/statem/extensions_srvr.c |  1 +
+ 3 files changed, 24 insertions(+), 3 deletions(-)
+
+diff --git a/CHANGES.md b/CHANGES.md
+index c16f2621aa27..1f0f9632c8c5 100644
+--- a/CHANGES.md
++++ b/CHANGES.md
+@@ -30,6 +30,21 @@ OpenSSL 3.5
+ 
+ ### Changes between 3.5.10 and 3.5.11 [xx XXX xxxx]
+ 
++ * Changed TLS 1.3 clients to offer a PSK, and to attempt 0-RTT early data,
++   only when it can actually be used. A resumption ticket or external PSK is
++   offered only if some offered ciphersuite shares its handshake digest, and
++   0-RTT is attempted only if the first offered PSK's exact ciphersuite and,
++   where recorded, its ALPN protocol are offered and, for a ticket, it has not
++   aged out. When 0-RTT is not viable the client keeps the PSK for a 1-RTT
++   handshake. In particular a client-detected ALPN inconsistency now suppresses
++   0-RTT rather than failing with `SSL_R_INCONSISTENT_EARLY_DATA_ALPN`.
++
++   Fixed TLS 1.3 clients to reject a `psk_use_session` callback PSK whose master
++   key is empty, with `SSL_R_BAD_PSK`, instead of failing later in binder
++   computation.
++
++   *Viktor Dukhovni*
++
+  * Fixed a bug where a TLS 1.3 session ticket could retain a stale ALPN
+    protocol from an earlier connection after a resumption negotiated a
+    different protocol (or none), on both the server and the client,
+diff --git a/ssl/statem/extensions_clnt.c b/ssl/statem/extensions_clnt.c
+index ab2a4bfb4048..025e122b5410 100644
+--- a/ssl/statem/extensions_clnt.c
++++ b/ssl/statem/extensions_clnt.c
+@@ -1021,14 +1021,17 @@ EXT_RETURN tls_construct_ctos_early_data(SSL_CONNECTION *s, WPACKET *pkt,
+             psk, sizeof(psk));
+ 
+         if (psklen > PSK_MAX_PSK_LEN) {
+-            SSLfatal(s, SSL_AD_HANDSHAKE_FAILURE, ERR_R_INTERNAL_ERROR);
++            OPENSSL_cleanse(psk, sizeof(psk));
++            SSLfatal(s, SSL_AD_INTERNAL_ERROR, ERR_R_INTERNAL_ERROR);
+             return EXT_RETURN_FAIL;
+-        } else if (psklen > 0) {
++        }
++        if (psklen > 0) {
+             const unsigned char tls13_aes128gcmsha256_id[] = { 0x13, 0x01 };
+             const SSL_CIPHER *cipher;
+ 
+             idlen = strlen(identity);
+             if (idlen > PSK_MAX_IDENTITY_LEN) {
++                OPENSSL_cleanse(psk, sizeof(psk));
+                 SSLfatal(s, SSL_AD_INTERNAL_ERROR, ERR_R_INTERNAL_ERROR);
+                 return EXT_RETURN_FAIL;
+             }
+@@ -1041,6 +1044,7 @@ EXT_RETURN tls_construct_ctos_early_data(SSL_CONNECTION *s, WPACKET *pkt,
+             cipher = SSL_CIPHER_find(SSL_CONNECTION_GET_SSL(s),
+                 tls13_aes128gcmsha256_id);
+             if (cipher == NULL) {
++                OPENSSL_cleanse(psk, sizeof(psk));
+                 SSLfatal(s, SSL_AD_INTERNAL_ERROR, ERR_R_INTERNAL_ERROR);
+                 return EXT_RETURN_FAIL;
+             }
+@@ -1050,8 +1054,9 @@ EXT_RETURN tls_construct_ctos_early_data(SSL_CONNECTION *s, WPACKET *pkt,
+                 || !SSL_SESSION_set1_master_key(psksess, psk, psklen)
+                 || !SSL_SESSION_set_cipher(psksess, cipher)
+                 || !SSL_SESSION_set_protocol_version(psksess, TLS1_3_VERSION)) {
++                SSL_SESSION_free(psksess);
++                OPENSSL_cleanse(psk, sizeof(psk));
+                 SSLfatal(s, SSL_AD_INTERNAL_ERROR, ERR_R_INTERNAL_ERROR);
+-                OPENSSL_cleanse(psk, psklen);
+                 return EXT_RETURN_FAIL;
+             }
+             OPENSSL_cleanse(psk, psklen);
+diff --git a/ssl/statem/extensions_srvr.c b/ssl/statem/extensions_srvr.c
+index f0604293dde0..dc6cd5b36f9d 100644
+--- a/ssl/statem/extensions_srvr.c
++++ b/ssl/statem/extensions_srvr.c
+@@ -1390,6 +1390,7 @@ int tls_parse_ctos_psk(SSL_CONNECTION *s, PACKET *pkt, unsigned int context,
+                 sizeof(pskdata));
+             OPENSSL_free(pskid);
+             if (pskdatalen > PSK_MAX_PSK_LEN) {
++                OPENSSL_cleanse(pskdata, sizeof(pskdata));
+                 SSLfatal(s, SSL_AD_INTERNAL_ERROR, ERR_R_INTERNAL_ERROR);
+                 return 0;
+             } else if (pskdatalen > 0) {

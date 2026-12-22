@@ -1,0 +1,31 @@
+From d6ac1cb89a5d3ee856b97434271d9130c3a34f5b Mon Sep 17 00:00:00 2001
+From: ndossche <niels.dossche@ugent.be>
+Date: Sat, 12 Dec 2026 15:43:01 +0100
+Subject: [PATCH] Fix leak of already read rows on error in TXT_DB_read()
+
+On error, e.g. a line with the wrong number of fields, only the
+stack of the rows was freed but not the memory of the rows itself.
+
+Reviewed-by: Paul Yang <paulyang.inf@gmail.com>
+Reviewed-by: Matt Caswell <matt@openssl.foundation>
+Merge-date: Tue Dec 22 18:06:06 2026
+Merged-from: https://github.com/openssl/openssl/pull/34385
+(cherry picked from commit 828aba133e7fa6f4421396481bdacb5ec3e835b4)
+---
+ crypto/txt_db/txt_db.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/crypto/txt_db/txt_db.c b/crypto/txt_db/txt_db.c
+index efa33c6f972f..3a31bfc4fe0c 100644
+--- a/crypto/txt_db/txt_db.c
++++ b/crypto/txt_db/txt_db.c
+@@ -116,6 +116,9 @@ TXT_DB *TXT_DB_read(BIO *in, int num)
+ err:
+     BUF_MEM_free(buf);
+     if (ret != NULL) {
++        for (i = 0; i < sk_OPENSSL_PSTRING_num(ret->data); i++)
++            OPENSSL_free(sk_OPENSSL_PSTRING_value(ret->data, i));
++
+         sk_OPENSSL_PSTRING_free(ret->data);
+         OPENSSL_free(ret->index);
+         OPENSSL_free(ret->qual);

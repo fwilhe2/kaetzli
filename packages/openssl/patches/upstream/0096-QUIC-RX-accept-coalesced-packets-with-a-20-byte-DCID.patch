@@ -1,0 +1,41 @@
+From 52c4d15c11ac7d47e762c0bf9f430a15efd510e7 Mon Sep 17 00:00:00 2001
+From: Alexandre Laroche <larochealexandre@hotmail.com>
+Date: Tue, 1 Dec 2026 11:11:24 -0500
+Subject: [PATCH] QUIC RX: accept coalesced packets with a 20-byte DCID
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+qrx_validate_hdr_early() checks that the first packet's DCID length
+is below QUIC_MAX_CONN_ID_LEN before comparing it with the DCIDs of
+the later packets in the datagram. RFC 9000 allows connection IDs of
+exactly 20 bytes, so the check must use <=.
+
+With a 20-byte DCID in the first packet, every later coalesced packet
+in the datagram was dropped. In builds without NDEBUG the ossl_assert()
+also aborted the process. A server reaches this through the client's
+original DCID, which the client chooses and which may be 20 bytes long.
+
+CLA: trivial
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Merge-date: Tue Dec 22 17:43:21 2026
+Merged-from: https://github.com/openssl/openssl/pull/34123
+(cherry picked from commit 9dc664721682bf89eac486125a42019fdfd7f141)
+---
+ ssl/quic/quic_record_rx.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ssl/quic/quic_record_rx.c b/ssl/quic/quic_record_rx.c
+index 1f0b9b5c58ee..73f69488acbe 100644
+--- a/ssl/quic/quic_record_rx.c
++++ b/ssl/quic/quic_record_rx.c
+@@ -712,7 +712,7 @@ static int qrx_validate_hdr_early(OSSL_QRX *qrx, RXE *rxe,
+      * ID must match the one in that packet.
+      */
+     if (first_dcid != NULL) {
+-        if (!ossl_assert(first_dcid->id_len < QUIC_MAX_CONN_ID_LEN)
++        if (!ossl_assert(first_dcid->id_len <= QUIC_MAX_CONN_ID_LEN)
+             || !ossl_quic_conn_id_eq(first_dcid,
+                 &rxe->hdr.dst_conn_id))
+             return 0;

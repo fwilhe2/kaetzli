@@ -1,0 +1,184 @@
+From 98ffb839f98797087f086131574adbe979f986ec Mon Sep 17 00:00:00 2001
+From: Viktor Dukhovni <viktor@openssl.org>
+Date: Sun, 12 Jul 2026 00:35:35 +1000
+Subject: [PATCH] Fix TLS 1.3 PSKs with SSL_VERIFY_PEER and no sid_ctx.
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A server with client certificate verification requested, but no
+session ID context configured, wrongly rejected every TLS 1.3
+PSK-based connection, whether a resumption ticket, or an external
+PSK.  After a full non-PSK handshake the same server issued a
+poison resumption PSK (session ticket) that led to handshake
+failure if/when used.
+
+The session ID context check exists to stop SSL acceptors with
+distinct authentication policies that share a session cache from
+resuming each other's sessions and trusting their authentication
+results; it doesn't apply to a just-validated external PSK, so
+the corresponding sessions are now exempted.  Ticket issuance is
+also suppressed when it's already known that the ticket would lead
+to a handshake failure with the same server's configuration.
+
+Reviewed-by: Bob Beck <beck@openssl.org>
+Reviewed-by: Norbert Pocs <norbertp@openssl.org>
+MergeDate: Tue Jul 21 14:12:04 2026
+
+(cherry picked from commit ecd8d329f3476ee54629416738542df0d626a30f)
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merged-from: https://github.com/openssl/openssl/pull/33599
+---
+ ssl/ssl_local.h              | 15 +++++++++++++++
+ ssl/ssl_sess.c               | 18 ++++++++++++++++--
+ ssl/statem/extensions_srvr.c | 19 ++++++++++++++++---
+ ssl/statem/statem_srvr.c     | 15 +++++++++------
+ 4 files changed, 56 insertions(+), 11 deletions(-)
+
+diff --git a/ssl/ssl_local.h b/ssl/ssl_local.h
+index 2b477b2d09ed..7ae4d56547db 100644
+--- a/ssl/ssl_local.h
++++ b/ssl/ssl_local.h
+@@ -505,6 +505,21 @@ struct ssl_session_st {
+      * to disable session caching and tickets.
+      */
+     int not_resumable;
++    /*
++     * Set when this session's master key was resolved from an external PSK
++     * identity (psk_find_session_cb(), or the legacy psk_server_callback())
++     * rather than from a resumption ticket or session-cache lookup.
++     * ssl_get_prev_session() uses this to exempt such sessions from sid_ctx
++     * checks that only make sense for a real cache lookup.
++     *
++     * Deliberately not part of the SSL_SESSION ASN.1 encoding: it must not
++     * survive a real ticket round-trip (a session reconstructed by
++     * d2i_SSL_SESSION() from a genuine, previously-issued ticket is by
++     * definition not an external-PSK match, and should get the ordinary
++     * sid_ctx treatment). ssl_session_dup() resets it to 0 on every copy,
++     * mirroring not_resumable just above, for the same reason.
++     */
++    int psk_external;
+     /* Peer raw public key, if available */
+     EVP_PKEY *peer_rpk;
+     /* This is the cert and type for the other end. */
+diff --git a/ssl/ssl_sess.c b/ssl/ssl_sess.c
+index a4b8af946e6a..3dff4a5aa168 100644
+--- a/ssl/ssl_sess.c
++++ b/ssl/ssl_sess.c
+@@ -280,8 +280,16 @@ SSL_SESSION *ssl_session_dup(const SSL_SESSION *src, int ticket)
+ {
+     SSL_SESSION *sess = ssl_session_dup_intern(src, ticket);
+ 
+-    if (sess != NULL)
++    if (sess != NULL) {
+         sess->not_resumable = 0;
++        /*
++         * A duplicated session can land in the stateful session cache, and is
++         * not necessarily a live session just built for an external PSK.  The
++         * caller must explicitly set this field non-zero after duplication as
++         * needed.
++         */
++        sess->psk_external = 0;
++    }
+ 
+     return sess;
+ }
+@@ -650,7 +658,13 @@ int ssl_get_prev_session(SSL_CONNECTION *s, CLIENTHELLO_MSG *hello)
+         goto err; /* treat like cache miss */
+     }
+ 
+-    if ((s->verify_mode & SSL_VERIFY_PEER) && s->sid_ctx_length == 0) {
++    /*
++     * sid_ctx exists to keep multiple services that happen to share one
++     * session cache from resuming each other's sessions.  This check is not
++     * relevant to external PSK sessions that are not restored from a cache.
++     */
++    if (!ret->psk_external
++        && (s->verify_mode & SSL_VERIFY_PEER) && s->sid_ctx_length == 0) {
+         /*
+          * We can't be sure if this session is being used out of context,
+          * which is especially important for SSL_VERIFY_PEER. The application
+diff --git a/ssl/statem/extensions_srvr.c b/ssl/statem/extensions_srvr.c
+index c33f646efb4d..fc1a0758be39 100644
+--- a/ssl/statem/extensions_srvr.c
++++ b/ssl/statem/extensions_srvr.c
+@@ -1425,7 +1425,10 @@ int tls_parse_ctos_psk(SSL_CONNECTION *s, PACKET *pkt, unsigned int context,
+ #endif /* OPENSSL_NO_PSK */
+ 
+         if (sess != NULL) {
+-            /* We found a PSK */
++            /*
++             * We found an external (not a resumption) PSK - duplicate the
++             * session, set the session id to our own, and mark it as external.
++             */
+             SSL_SESSION *sesstmp = ssl_session_dup(sess, 0);
+ 
+             if (sesstmp == NULL) {
+@@ -1441,7 +1444,7 @@ int tls_parse_ctos_psk(SSL_CONNECTION *s, PACKET *pkt, unsigned int context,
+              */
+             memcpy(sess->sid_ctx, s->sid_ctx, s->sid_ctx_length);
+             sess->sid_ctx_length = s->sid_ctx_length;
+-            ext = 1;
++            sess->psk_external = ext = 1;
+             if (id == 0)
+                 s->ext.early_data_ok = 1;
+             s->ext.ticket_expected = 1;
+@@ -1512,6 +1515,8 @@ int tls_parse_ctos_psk(SSL_CONNECTION *s, PACKET *pkt, unsigned int context,
+                  */
+                 s->ext.early_data_ok = 1;
+             }
++            /* This PSK is not external, use the correct binder label, ... */
++            ext = 0;
+         }
+ 
+         /*
+@@ -1779,7 +1784,15 @@ EXT_RETURN tls_construct_stoc_session_ticket(SSL_CONNECTION *s, WPACKET *pkt,
+     unsigned int context, X509 *x,
+     size_t chainidx)
+ {
+-    if (!s->ext.ticket_expected || !tls_use_ticket(s)) {
++    /*
++     * Don't tell the client to expect a NewSessionTicket when any
++     * ticket we'd mint would be rejected by ssl_get_prev_session()
++     * whenever SSL_VERIFY_PEER is set with no sid_ctx configured (see
++     * the checks there).  In TLS 1.2, once promised the ticket MUST
++     * be sent.
++     */
++    if (!s->ext.ticket_expected || !tls_use_ticket(s)
++        || ((s->verify_mode & SSL_VERIFY_PEER) != 0 && s->sid_ctx_length == 0)) {
+         s->ext.ticket_expected = 0;
+         return EXT_RETURN_NOT_SENT;
+     }
+diff --git a/ssl/statem/statem_srvr.c b/ssl/statem/statem_srvr.c
+index 3f3c591a40eb..8879983501da 100644
+--- a/ssl/statem/statem_srvr.c
++++ b/ssl/statem/statem_srvr.c
+@@ -598,17 +598,20 @@ static WRITE_TRAN ossl_statem_server13_write_transition(SSL_CONNECTION *s)
+          * session tickets or resumption (e.g. new_session_count = 0 or
+          * resumption_count = 0), this implementation does not currently
+          * interpret or enforce those parameters.
++         *
++         * Also skip issuance when SSL_VERIFY_PEER is set with no sid_ctx
++         * configured: any ticket minted here would be rejected by
++         * ssl_get_prev_session() in that configuration.
+          */
+-        if (((s->options & SSL_OP_NO_TICKET) != 0
++        if (s->num_tickets <= s->sent_tickets
++            || ((s->options & SSL_OP_NO_TICKET) != 0
+                 && (SSL_CONNECTION_GET_CTX(s)->session_cache_mode & SSL_SESS_CACHE_SERVER)
+                     == 0)
+-            || s->ext.psk_kex_mode == TLSEXT_KEX_MODE_FLAG_NONE) {
++            || s->ext.psk_kex_mode == TLSEXT_KEX_MODE_FLAG_NONE
++            || ((s->verify_mode & SSL_VERIFY_PEER) != 0 && s->sid_ctx_length == 0))
+             st->hand_state = TLS_ST_OK;
+-        } else if (s->num_tickets > s->sent_tickets) {
++        else
+             st->hand_state = TLS_ST_SW_SESSION_TICKET;
+-        } else {
+-            st->hand_state = TLS_ST_OK;
+-        }
+         return WRITE_TRAN_CONTINUE;
+ 
+     case TLS_ST_SR_KEY_UPDATE:

@@ -1,0 +1,103 @@
+From 6143ef2e710a32768b04a774747118d4b9850e86 Mon Sep 17 00:00:00 2001
+From: s-sharar <ssharar@uwaterloo.ca>
+Date: Sun, 15 Nov 2026 17:14:21 -0500
+Subject: [PATCH] Fix CMS_decrypt() of empty content created in memory
+
+When nothing is written to the content BIO, as happens for empty content
+with a cipher that adds no padding, ossl_cms_DataFinal() leaves the
+content with a NULL data pointer.  BIO_new_mem_buf() rejects that, so
+reading the structure back, e.g. with CMS_decrypt(), failed with
+"no content".  Return an empty read-only BIO instead, as proposed in
+the issue, and add tests.
+
+Fixes #33623
+
+Assisted-by: Claude Code:claude-fable-5-2
+Reviewed-by: Jakub Zelenka <jakub.zelenka@openssl.foundation>
+Reviewed-by: Matt Caswell <matt@openssl.foundation>
+Merge-date: Tue Dec 22 17:34:33 2026
+Merged-from: https://github.com/openssl/openssl/pull/33755
+(cherry picked from commit 0027d4e4419878197ec8f6a9e840f8e99627ba21)
+---
+ crypto/cms/cms_lib.c |  3 +++
+ test/cmsapitest.c    | 46 ++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 49 insertions(+)
+
+diff --git a/crypto/cms/cms_lib.c b/crypto/cms/cms_lib.c
+index e3fe76e206db..ea5a086c47cd 100644
+--- a/crypto/cms/cms_lib.c
++++ b/crypto/cms/cms_lib.c
+@@ -139,6 +139,9 @@ BIO *ossl_cms_content_bio(CMS_ContentInfo *cms)
+      */
+     if (*pos == NULL || ((*pos)->flags == ASN1_STRING_FLAG_CONT))
+         return BIO_new(BIO_s_mem());
++    /* Empty content may have no data, which BIO_new_mem_buf() rejects */
++    if ((*pos)->data == NULL)
++        return BIO_new_mem_buf("", 0);
+     /* Else content was read in: return read only BIO for it */
+     return BIO_new_mem_buf((*pos)->data, (*pos)->length);
+ }
+diff --git a/test/cmsapitest.c b/test/cmsapitest.c
+index 3c16188e3d71..0021b6e52c2e 100644
+--- a/test/cmsapitest.c
++++ b/test/cmsapitest.c
+@@ -277,6 +277,50 @@ static int test_encrypt_decrypt_aes_256_gcm(void)
+     return test_encrypt_decrypt(EVP_aes_256_gcm());
+ }
+ 
++static int test_encrypt_decrypt_empty(const EVP_CIPHER *cipher)
++{
++    int testresult = 0;
++    STACK_OF(X509) *certstack = sk_X509_new_null();
++    BIO *msgbio = BIO_new_mem_buf("", 0);
++    BIO *outmsgbio = BIO_new(BIO_s_mem());
++    CMS_ContentInfo *content = NULL;
++    char *out = NULL;
++
++    if (!TEST_ptr(certstack) || !TEST_ptr(msgbio) || !TEST_ptr(outmsgbio))
++        goto end;
++
++    if (!TEST_int_gt(sk_X509_push(certstack, cert), 0))
++        goto end;
++
++    content = CMS_encrypt(certstack, msgbio, cipher, CMS_BINARY);
++    if (!TEST_ptr(content))
++        goto end;
++
++    if (!TEST_true(CMS_decrypt(content, privkey, cert, NULL, outmsgbio,
++            CMS_BINARY))
++        || !TEST_long_eq(BIO_get_mem_data(outmsgbio, &out), 0))
++        goto end;
++
++    testresult = 1;
++end:
++    sk_X509_free(certstack);
++    BIO_free(msgbio);
++    BIO_free(outmsgbio);
++    CMS_ContentInfo_free(content);
++
++    return testresult && TEST_int_eq(ERR_peek_error(), 0);
++}
++
++static int test_encrypt_decrypt_empty_aes_ofb(void)
++{
++    return test_encrypt_decrypt_empty(EVP_aes_128_ofb());
++}
++
++static int test_encrypt_decrypt_empty_aes_gcm(void)
++{
++    return test_encrypt_decrypt_empty(EVP_aes_128_gcm());
++}
++
+ static int test_CMS_add1_cert(void)
+ {
+     CMS_ContentInfo *cms = NULL;
+@@ -1438,6 +1482,8 @@ int setup_tests(void)
+     ADD_TEST(test_encrypt_decrypt_aes_128_gcm);
+     ADD_TEST(test_encrypt_decrypt_aes_192_gcm);
+     ADD_TEST(test_encrypt_decrypt_aes_256_gcm);
++    ADD_TEST(test_encrypt_decrypt_empty_aes_ofb);
++    ADD_TEST(test_encrypt_decrypt_empty_aes_gcm);
+     ADD_TEST(test_non_aead_on_auth_envelope_enc);
+     ADD_TEST(test_non_aead_on_auth_envelope_dec);
+     ADD_TEST(test_short_mac_on_auth_envelope_data);

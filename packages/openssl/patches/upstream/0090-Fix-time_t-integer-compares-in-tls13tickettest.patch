@@ -1,0 +1,63 @@
+From 1ba3ca77e0fdb037fc8c01c2d99cb22b1224692e Mon Sep 17 00:00:00 2001
+From: Neil Horman <nhorman@openssl.org>
+Date: Mon, 17 Aug 2026 13:50:37 -0400
+Subject: [PATCH] Fix time_t / integer compares in tls13tickettest
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Coverity flagged a few instances of the above test calling
+SSL_SESSION_set_time_ex and casting the result to an int for comparison,
+but ints are smaller than time_t's so we may get faulty comparisons.
+
+Fix it by using the proper TEST_time_t_gt check instead of TEST_int_gt
+
+Fixes https://scan5.scan.coverity.com/#/project-view/60762/10222?selectedIssue=1700237
+Fixes https://scan5.scan.coverity.com/#/project-view/60762/10222?selectedIssue=1700236
+Fixes https://scan5.scan.coverity.com/#/project-view/60762/10222?selectedIssue=1700235
+Fixes https://scan5.scan.coverity.com/#/project-view/60762/10222?selectedIssue=1700234
+
+Backported from master (https://github.com/openssl/openssl/pull/32410).
+
+(cherry picked from commit f8c7d65c6cea5710acf55e769ee37988c416217a)
+Reviewed-by: Viktor Dukhovni <viktor@openssl.org>
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 22 14:05:41 2026
+Merged-from: https://github.com/openssl/openssl/pull/33599
+---
+ test/tls13tickettest.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/test/tls13tickettest.c b/test/tls13tickettest.c
+index bf1b0add6a73..20a9aee0d8a7 100644
+--- a/test/tls13tickettest.c
++++ b/test/tls13tickettest.c
+@@ -1474,7 +1474,7 @@ static int test_tls13_ticket_client_age_mismatch_reject_early_data_retry(void)
+         && TEST_uint_eq(initial.c.stats.ch_has_psk_kex_modes, 1)
+         && TEST_uint_eq(initial.s.stats.ch_has_psk_kex_modes, 1)
+         && TEST_ptr(sess = SSL_get1_session(initial.c.ssl))
+-        && TEST_int_gt((int)SSL_SESSION_set_time_ex(sess, time(NULL) - 10), 0)
++        && TEST_time_t_gt(SSL_SESSION_set_time_ex(sess, time(NULL) - 10), 0)
+         && TEST_true(tls_channel_init(c, s, &resumed))
+         && TEST_true(SSL_set_session(resumed.c.ssl, sess))
+         && TEST_true(tls_early_data_retry(&resumed))
+@@ -1546,7 +1546,7 @@ static int test_tls13_ticket_server_age_mismatch_reject_early_data(void)
+         && TEST_uint_eq(initial.c.stats.ch_has_psk_kex_modes, 1)
+         && TEST_uint_eq(initial.s.stats.ch_has_psk_kex_modes, 1)
+         && TEST_ptr(sess = SSL_get1_session(initial.c.ssl))
+-        && TEST_int_gt((int)SSL_SESSION_set_time_ex(sess, time(NULL) - 10), 0)
++        && TEST_time_t_gt(SSL_SESSION_set_time_ex(sess, time(NULL) - 10), 0)
+         && TEST_true(tls_channel_init(c, s, &resumed))
+         && TEST_true(SSL_set_session(resumed.c.ssl, sess))
+         && TEST_true(SSL_write_early_data(resumed.c.ssl, m, sizeof(m), &w))
+@@ -1613,7 +1613,7 @@ static int test_tls13_ticket_client_age_mismatch_reject_early_data_outer(void)
+         && TEST_uint_eq(initial.c.stats.ch_has_psk_kex_modes, 1)
+         && TEST_uint_eq(initial.s.stats.ch_has_psk_kex_modes, 1)
+         && TEST_ptr(sess = SSL_get1_session(initial.c.ssl))
+-        && TEST_int_gt((int)SSL_SESSION_set_time_ex(sess, time(NULL) - 10), 0)
++        && TEST_time_t_gt(SSL_SESSION_set_time_ex(sess, time(NULL) - 10), 0)
+         && TEST_true(tls_channel_init(c, s, &resumed))
+         && TEST_true(SSL_set_session(resumed.c.ssl, sess))
+         && TEST_true(tls_early_data_retry(&resumed))

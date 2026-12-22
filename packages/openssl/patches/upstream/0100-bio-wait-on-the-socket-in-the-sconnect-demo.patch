@@ -1,0 +1,88 @@
+From ee43f04821783d144f848278ed37b48364962bb4 Mon Sep 17 00:00:00 2001
+From: Jakub Zelenka <jakub.zelenka@openssl.foundation>
+Date: Wed, 25 Nov 2026 20:11:25 +0100
+Subject: [PATCH] bio: wait on the socket in the sconnect demo
+
+The sconnect demo slept for a second and called the BIO again whenever
+a retry was requested. The BIO_s_connect documentation asks the
+application to wait until the underlying socket is ready instead, in
+particular while the connection is being established.
+
+Use BIO_wait() to wait for the socket and give up when it does not
+become ready within a timeout. Also report a pending connect
+separately from a delayed write.
+
+Assisted-by: Claude:claude-fable-5-2
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 22 17:55:10 2026
+Merged-from: https://github.com/openssl/openssl/pull/34318
+(cherry picked from commit f915e6a27f0e69eb8d27732b23c31de6026b7cb0)
+---
+ demos/bio/sconnect.c | 33 ++++++++++++++++++++-------------
+ 1 file changed, 20 insertions(+), 13 deletions(-)
+
+diff --git a/demos/bio/sconnect.c b/demos/bio/sconnect.c
+index d9b099d0e6a3..d9c25f912d29 100644
+--- a/demos/bio/sconnect.c
++++ b/demos/bio/sconnect.c
+@@ -18,17 +18,21 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <errno.h>
++#include <time.h>
+ #include <openssl/err.h>
+ #include <openssl/ssl.h>
+-#if !defined(OPENSSL_SYS_WINDOWS)
+-#include <unistd.h>
+-#else
+-#include <windows.h>
+-#define sleep(x) Sleep(x * 1000)
+-#endif
+ 
+ #define HOSTPORT "localhost:4433"
+ #define CAFILE "root.pem"
++/* Maximum number of seconds to wait for the socket before giving up */
++#define TIMEOUT 10
++
++/* Wait until the socket is ready for the operation that is to be retried */
++static int wait_for_retry(BIO *bio)
++{
++    /* Waits for reading if BIO_should_read(), else (e.g. connect) for writing */
++    return BIO_wait(bio, time(NULL) + TIMEOUT, 100) > 0;
++}
+ 
+ int main(int argc, char *argv[])
+ {
+@@ -89,12 +93,15 @@ int main(int argc, char *argv[])
+         i = BIO_write(out, &(p[off]), len);
+         if (i <= 0) {
+             if (BIO_should_retry(out)) {
+-                fprintf(stderr, "write DELAY\n");
+-                sleep(1);
+-                continue;
+-            } else {
+-                goto err;
++                if (BIO_should_io_special(out)
++                    && BIO_get_retry_reason(out) == BIO_RR_CONNECT)
++                    fprintf(stderr, "connect DELAY\n");
++                else
++                    fprintf(stderr, "write DELAY\n");
++                if (wait_for_retry(out))
++                    continue;
+             }
++            goto err;
+         }
+         off += i;
+         len -= i;
+@@ -109,8 +116,8 @@ int main(int argc, char *argv[])
+         if (i < 0) {
+             if (BIO_should_retry(out)) {
+                 fprintf(stderr, "read DELAY\n");
+-                sleep(1);
+-                continue;
++                if (wait_for_retry(out))
++                    continue;
+             }
+             goto err;
+         }

@@ -1,0 +1,37 @@
+From 59078141a4a1463d17be83c76705a0c94651e98b Mon Sep 17 00:00:00 2001
+From: Jakub Zelenka <jakub.zelenka@openssl.foundation>
+Date: Fri, 4 Dec 2026 22:21:17 +0100
+Subject: [PATCH] ec: document that the curve name NID is not validated
+
+EC_GROUP_get_curve_name() returns the stored NID even if the domain
+parameters of the group were modified after it was created from a named
+curve. Document this and point to EC_GROUP_check_named_curve().
+
+Fixes #31616
+
+Assisted-by: Claude:claude-fable-5-2
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+Reviewed-by: Billy Bob Brumley <bbb@iki.fi>
+Merge-date: Tue Dec 22 17:48:22 2026
+Merged-from: https://github.com/openssl/openssl/pull/34222
+(cherry picked from commit fe4a0d6bfd9a6346573db158ea24bfb4b5125574)
+---
+ doc/man3/EC_GROUP_copy.pod | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/doc/man3/EC_GROUP_copy.pod b/doc/man3/EC_GROUP_copy.pod
+index e525fad0bf6b..f7d560b1a53b 100644
+--- a/doc/man3/EC_GROUP_copy.pod
++++ b/doc/man3/EC_GROUP_copy.pod
+@@ -99,6 +99,11 @@ The functions EC_GROUP_set_curve_name() and EC_GROUP_get_curve_name(), set and g
+ (see L<EC_GROUP_new(3)>). If a curve does not have a NID associated with it, then EC_GROUP_get_curve_name
+ will return NID_undef.
+ 
++The NID is not checked against the domain parameters of B<group> and it is
++not cleared if they are later modified, for example by EC_GROUP_set_generator().
++Use EC_GROUP_check_named_curve() to determine whether the domain parameters
++match a built-in curve.
++
+ The asn1_flag value is used to determine whether the curve encoding uses
+ explicit parameters or a named curve using an ASN1 OID: many applications only
+ support the latter form. If asn1_flag is B<OPENSSL_EC_NAMED_CURVE> then the

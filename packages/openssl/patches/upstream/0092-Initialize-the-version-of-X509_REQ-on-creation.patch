@@ -1,0 +1,156 @@
+From a7aad301b2eafc0dc53c8a21359e22f3ff28bec5 Mon Sep 17 00:00:00 2001
+From: leogarci42 <lg9752247@gmail.com>
+Date: Thu, 12 Nov 2026 15:14:53 +0100
+Subject: [PATCH] Initialize the version of X509_REQ on creation
+
+When a certificate request (X509_REQ) is created via X509_REQ_new()
+and signed without an explicit call to X509_REQ_set_version(), the
+version field was left uninitialized (-1). Since OpenSSL 3.4.0 added
+a strict version check in X509_REQ_verify_ex(), such validly built
+requests fail verification with an "unsupported version" error.
+
+Changes:
+
+crypto/x509/x_req.c: Initialize rinf->version to X509_REQ_VERSION_1
+(v1/0) inside the rinf_cb() ASN.1 callback function when allocating
+a new X509_REQ_INFO.
+crypto/x509/x509_req.c: Remove the old manual, leak-prone workaround
+(ri->version->data allocation) from X509_to_X509_REQ(), as new
+requests now handle this natively on creation.
+test/x509_req_test.c: Add unit test test_x509_req_new_version to verify
+that newly created and signed CSRs report version 0 and pass
+X509_REQ_verify().
+
+Fixes #33665
+
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Matt Caswell <matt@openssl.foundation>
+Reviewed-by: Jakub Zelenka <jakub.zelenka@openssl.foundation>
+Merge-date: Tue Dec 22 17:30:34 2026
+Merged-from: https://github.com/openssl/openssl/pull/33735
+(cherry picked from commit 81b4b9d71ee1a77aac35cd579e859b0abe4ef7a8)
+---
+ crypto/x509/x509_req.c |  9 -------
+ crypto/x509/x_req.c    |  2 ++
+ test/x509_req_test.c   | 54 ++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 56 insertions(+), 9 deletions(-)
+
+diff --git a/crypto/x509/x509_req.c b/crypto/x509/x509_req.c
+index b968c3f41ba0..833a6dfd0069 100644
+--- a/crypto/x509/x509_req.c
++++ b/crypto/x509/x509_req.c
+@@ -22,7 +22,6 @@
+ X509_REQ *X509_to_X509_REQ(X509 *x, EVP_PKEY *pkey, const EVP_MD *md)
+ {
+     X509_REQ *ret;
+-    X509_REQ_INFO *ri;
+     int i;
+     EVP_PKEY *pktmp;
+ 
+@@ -32,14 +31,6 @@ X509_REQ *X509_to_X509_REQ(X509 *x, EVP_PKEY *pkey, const EVP_MD *md)
+         goto err;
+     }
+ 
+-    ri = &ret->req_info;
+-
+-    ri->version->length = 1;
+-    ri->version->data = OPENSSL_malloc(1);
+-    if (ri->version->data == NULL)
+-        goto err;
+-    ri->version->data[0] = 0; /* version == 0 */
+-
+     if (!X509_REQ_set_subject_name(ret, X509_get_subject_name(x)))
+         goto err;
+ 
+diff --git a/crypto/x509/x_req.c b/crypto/x509/x_req.c
+index 2b542782f464..12b680a4f074 100644
+--- a/crypto/x509/x_req.c
++++ b/crypto/x509/x_req.c
+@@ -41,6 +41,8 @@ static int rinf_cb(int operation, ASN1_VALUE **pval, const ASN1_ITEM *it,
+         rinf->attributes = sk_X509_ATTRIBUTE_new_null();
+         if (!rinf->attributes)
+             return 0;
++        if (!ASN1_INTEGER_set(rinf->version, X509_REQ_VERSION_1))
++            return 0;
+     }
+     return 1;
+ }
+diff --git a/test/x509_req_test.c b/test/x509_req_test.c
+index 3eedd71e759c..fa37b480a6f7 100644
+--- a/test/x509_req_test.c
++++ b/test/x509_req_test.c
+@@ -8,6 +8,7 @@
+  */
+ 
+ #include <openssl/core_names.h>
++#include <openssl/evp.h>
+ #include <openssl/pem.h>
+ #include <openssl/x509.h>
+ #include <openssl/x509v3.h>
+@@ -55,6 +56,57 @@ err:
+     return ret;
+ }
+ 
++/*
++ * A newly created CSR must already have its mandatory PKCS#10 version set
++ * to v1(0) so that signing it produces a request that can be verified.
++ */
++static int test_x509_req_new_version(void)
++{
++    X509_REQ *req = NULL;
++    EVP_PKEY *pkey = NULL;
++    int ret = 0;
++
++    if (!TEST_ptr(req = X509_REQ_new())
++        || !TEST_long_eq(X509_REQ_get_version(req), X509_REQ_VERSION_1)
++        || !TEST_ptr(pkey = EVP_PKEY_Q_keygen(NULL, NULL, "RSA", (size_t)2048))
++        || !TEST_true(X509_REQ_set_pubkey(req, pkey))
++        || !TEST_int_gt(X509_REQ_sign(req, pkey, EVP_sha256()), 0)
++        || !TEST_int_gt(X509_REQ_verify(req, pkey), 0))
++        goto err;
++    ret = 1;
++err:
++    X509_REQ_free(req);
++    EVP_PKEY_free(pkey);
++    return ret;
++}
++
++/*
++ * X509_to_X509_REQ() relies on X509_REQ_new() setting the mandatory
++ * PKCS#10 version.  Check the returned request directly, before any
++ * DER round trip can mask the problem.
++ */
++static int test_x509_to_x509_req_version(void)
++{
++    X509 *cert = NULL;
++    X509_REQ *req = NULL;
++    EVP_PKEY *pkey = NULL;
++    int ret = 0;
++
++    if (!TEST_ptr(pkey = EVP_PKEY_Q_keygen(NULL, NULL, "RSA", (size_t)2048))
++        || !TEST_ptr(cert = X509_new())
++        || !TEST_true(X509_set_pubkey(cert, pkey))
++        || !TEST_ptr(req = X509_to_X509_REQ(cert, pkey, EVP_sha256()))
++        || !TEST_long_eq(X509_REQ_get_version(req), X509_REQ_VERSION_1)
++        || !TEST_int_gt(X509_REQ_verify(req, pkey), 0))
++        goto err;
++    ret = 1;
++err:
++    X509_REQ_free(req);
++    X509_free(cert);
++    EVP_PKEY_free(pkey);
++    return ret;
++}
++
+ static int add_ext(STACK_OF(X509_EXTENSION) *sk, int nid, char *value)
+ {
+     X509_EXTENSION *ex;
+@@ -143,6 +195,8 @@ int setup_tests(void)
+     if (!TEST_ptr(certsDir = test_get_argument(0)))
+         return 0;
+ 
++    ADD_TEST(test_x509_req_new_version);
++    ADD_TEST(test_x509_to_x509_req_version);
+     ADD_TEST(test_x509_req_detect_invalid_version);
+     ADD_TEST(test_x509_req_add_exts);
+     return 1;
