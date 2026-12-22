@@ -142,7 +142,7 @@ def from_host(guest: Guest, ssh_dir: str) -> None:
     """As `user`, whose home is now the first boot's. sshd may still be making host keys,
     hence the retries."""
     while True:
-        out, rc = host_ssh(ssh_dir, "-o", "ConnectTimeout=10", KEPT)
+        out, rc = host_ssh(ssh_dir, "user", KEPT)
         if rc == 0 and out == "user kept":
             return
         if guest.clock() >= guest.deadline:
