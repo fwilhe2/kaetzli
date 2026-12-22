@@ -1,0 +1,144 @@
+From c81678d84b8df901ed8e18a43a4053a19b8a9d28 Mon Sep 17 00:00:00 2001
+From: Uros Bizjak <ubizjak@gmail.com>
+Date: Fri, 18 Dec 2026 17:02:50 +0100
+Subject: [PATCH] i386: Print segment prefix in movabs patterns [PR129668]
+
+When a constant address is propagated into a MEM in the __seg_fs or
+__seg_gs address space, or into a TLS MEM rewritten to the %fs address
+space, the access can match *movabs<mode>_1 or *movabs<mode>_2.  These
+patterns print the address with the %P modifier, which never prints the
+segment prefix, so for example
+
+	return *(__seg_fs long *) 0x7ffffffffL;
+
+is compiled to
+
+	movabsq	34359738367, %rax
+
+and the load uses the default segment instead of %fs.
+
+The movabs moffs forms accept a segment override prefix, so print it
+with the %v modifier, as the string instructions already do.  %v at the
+start of the template would be taken as the AVX mnemonic prefix, so put
+%^, which prints nothing for TARGET_LP64, in front of it.  Also
+account for the prefix in the length_address attribute.  The above
+now compiles to
+
+	fs movabsq	34359738367, %rax
+
+Assisted-by: Claude Opus 5.5
+
+	PR target/129668
+
+gcc/ChangeLog:
+
+	* config/i386/i386.md (*movabs<mode>_1): Print segment override
+	prefix of operand 0 in the movabs alternative.  Add the length
+	of the prefix to length_address.
+	(*movabs<mode>_2): Print segment override prefix of operand 1 in
+	the movabs alternative.  Add the length of the prefix to
+	length_address.
+
+gcc/testsuite/ChangeLog:
+
+	* gcc.target/i386/pr129668-1.c: New test.
+	* gcc.target/i386/pr129668-2.c: Ditto.
+
+(cherry picked from commit e265a1d5d1f8d8268fd5d174fa489c73eaefb454)
+---
+ gcc/config/i386/i386.md                    | 20 ++++++++++++++++----
+ gcc/testsuite/gcc.target/i386/pr129668-1.c | 11 +++++++++++
+ gcc/testsuite/gcc.target/i386/pr129668-2.c | 14 ++++++++++++++
+ 3 files changed, 41 insertions(+), 4 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr129668-1.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr129668-2.c
+
+diff --git a/gcc/config/i386/i386.md b/gcc/config/i386/i386.md
+index 3c4b0001e90b..aef382bc5f5a 100644
+--- a/gcc/config/i386/i386.md
++++ b/gcc/config/i386/i386.md
+@@ -3349,7 +3349,9 @@
+   switch (which_alternative)
+     {
+     case 0:
+-      return "movabs{<imodesuffix>}\t{%1, %P0|<iptrsize> PTR [%P0], %1}";
++      /* %^ is a no-op here.  It keeps %v from being taken as the AVX
++	 mnemonic prefix at the start of the template.  */
++      return "%^%v0movabs{<imodesuffix>}\t{%1, %P0|<iptrsize> PTR [%P0], %1}";
+     case 1:
+       return "mov{<imodesuffix>}\t{%1, %0|%0, %1}";
+     default:
+@@ -3358,7 +3360,11 @@
+ }
+   [(set_attr "type" "imov")
+    (set_attr "modrm" "0,*")
+-   (set_attr "length_address" "8,0")
++   (set (attr "length_address")
++	(if_then_else (eq_attr "alternative" "0")
++	  (symbol_ref "8 + !ADDR_SPACE_GENERIC_P
++			     (MEM_ADDR_SPACE (SET_DEST (PATTERN (insn))))")
++	  (const_int 0)))
+    (set_attr "length_immediate" "0,*")
+    (set_attr "memory" "store")
+    (set_attr "mode" "<MODE>")])
+@@ -3373,7 +3379,9 @@
+   switch (which_alternative)
+     {
+     case 0:
+-      return "movabs{<imodesuffix>}\t{%P1, %0|%0, <iptrsize> PTR [%P1]}";
++      /* %^ is a no-op here.  It keeps %v from being taken as the AVX
++	 mnemonic prefix at the start of the template.  */
++      return "%^%v1movabs{<imodesuffix>}\t{%P1, %0|%0, <iptrsize> PTR [%P1]}";
+     case 1:
+       return "mov{<imodesuffix>}\t{%1, %0|%0, %1}";
+     default:
+@@ -3382,7 +3390,11 @@
+ }
+   [(set_attr "type" "imov")
+    (set_attr "modrm" "0,*")
+-   (set_attr "length_address" "8,0")
++   (set (attr "length_address")
++	(if_then_else (eq_attr "alternative" "0")
++	  (symbol_ref "8 + !ADDR_SPACE_GENERIC_P
++			     (MEM_ADDR_SPACE (SET_SRC (PATTERN (insn))))")
++	  (const_int 0)))
+    (set_attr "length_immediate" "0")
+    (set_attr "memory" "load")
+    (set_attr "mode" "<MODE>")])
+diff --git a/gcc/testsuite/gcc.target/i386/pr129668-1.c b/gcc/testsuite/gcc.target/i386/pr129668-1.c
+new file mode 100644
+index 000000000000..58312cb3bc7e
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr129668-1.c
+@@ -0,0 +1,11 @@
++/* PR target/129668 */
++/* { dg-do compile { target { ! ia32 } } } */
++/* { dg-options "-O2 -masm=att" } */
++
++long
++foo (void)
++{
++  return *(__seg_fs long *) 0x7ffffffffL;
++}
++
++/* { dg-final { scan-assembler "fs movabsq\[ \t\]+34359738367, %rax" { target lp64 } } } */
+diff --git a/gcc/testsuite/gcc.target/i386/pr129668-2.c b/gcc/testsuite/gcc.target/i386/pr129668-2.c
+new file mode 100644
+index 000000000000..52719962fd42
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr129668-2.c
+@@ -0,0 +1,14 @@
++/* PR target/129668 */
++/* { dg-do compile { target { *-*-linux* && { ! ia32 } } } } */
++/* { dg-require-effective-target tls_native } */
++/* { dg-options "-O2 -fno-pie -mtls-direct-seg-refs -masm=att" } */
++
++_Thread_local long b;
++
++long
++foo (void)
++{
++  return *(long *) (0x7ffffffff + (char *) &b);
++}
++
++/* { dg-final { scan-assembler "fs movabsq\[ \t\]+b@tpoff\\+34359738367, %rax" { target { lp64 && nonpic } } } } */

@@ -1,0 +1,148 @@
+From 93de262257efb03ca8373ad9d9bb06a1652e502b Mon Sep 17 00:00:00 2001
+From: Uros Bizjak <ubizjak@gmail.com>
+Date: Fri, 18 Dec 2026 17:22:06 +0100
+Subject: [PATCH] i386: Handle TLS offsets that don't fit in 32 bits in PIC
+ code [PR114621]
+
+For x86_64 local-exec TLS, legitimize_tls_address returns
+(plus tp (const (unspec [sym] UNSPEC_NTPOFF))).  When the address has
+an offset that doesn't fit in a sign-extended 32-bit immediate, the
+offset is folded into the CONST and the expander has to load
+(const (plus (unspec [sym] UNSPEC_NTPOFF) (const_int ...))) into a
+register.  With -fpic/-fpie, general_operand requires
+legitimate_pic_operand_p to accept this constant, but that function
+only knows UNSPEC_TPOFF, so the move insn is unrecognizable.
+
+UNSPEC_NTPOFF is a link-time constant that doesn't depend on the load
+address, and ix86_legitimate_constant_p already accepts it.
+*movdi_internal emits such a constant with movabs (R_X86_64_TPOFF64),
+which is also what is emitted without -fpic/-fpie, so accept
+UNSPEC_NTPOFF in legitimate_pic_operand_p.  Also accept UNSPEC_DTPOFF
+for local-dynamic symbols, so the list of unspecs that are valid as
+"constants" matches the one in ix86_legitimate_constant_p.
+
+In addition, in 64-bit mode ix86_legitimate_address_p accepts a
+displacement of the form (const (plus (unspec [sym] UNSPEC_DTPOFF)
+(const_int ...))), and the same with UNSPEC_NTPOFF or UNSPEC_SECREL32,
+together with a base or index register under -fpic/-fpie, without
+checking that the offset fits in the 32-bit displacement field.  The
+range check at the end of the function is part of the else-if chain
+that the is_legitimate_pic path skips.  For local-dynamic TLS this
+results in
+
+	movzbl	34359738367+b@dtpoff(%rax), %eax
+
+which is assembled into an R_X86_64_DTPOFF32 relocation with an addend
+that can't fit in its 32-bit field.  Reject offsets that don't fit in
+a sign-extended 32-bit displacement, like legitimate_pic_address_disp_p
+does for the same unspecs.  The offset is now loaded into an index
+register instead:
+
+	movabsq	$34359738367, %rdx
+	movzbl	b@dtpoff(%rdx,%rax), %eax
+
+The two changes depend on each other: with only the first one,
+addresses with such displacements are formed and then split into
+unrecognizable add insns when LEA is avoided, and with only the second
+one, the rejected displacement is loaded into a register with a move
+that legitimate_pic_operand_p doesn't accept.
+
+Assisted-by: Claude Opus 5.5
+
+	PR target/114621
+
+gcc/ChangeLog:
+
+	* config/i386/i386.cc (legitimate_pic_operand_p): Handle
+	UNSPEC_NTPOFF and UNSPEC_DTPOFF.
+	(ix86_legitimate_address_p): Reject 64-bit PIC displacements
+	with an offset that doesn't fit in a sign-extended 32-bit field.
+
+gcc/testsuite/ChangeLog:
+
+	* gcc.target/i386/pr114621-1.c: New test.
+	* gcc.target/i386/pr114621-2.c: Ditto.
+
+(cherry picked from commit 39ade0ca3b5b3fe1b1399efd525e26a93fe7b04a)
+---
+ gcc/config/i386/i386.cc                    | 10 ++++++++++
+ gcc/testsuite/gcc.target/i386/pr114621-1.c | 14 ++++++++++++++
+ gcc/testsuite/gcc.target/i386/pr114621-2.c | 17 +++++++++++++++++
+ 3 files changed, 41 insertions(+)
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr114621-1.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr114621-2.c
+
+diff --git a/gcc/config/i386/i386.cc b/gcc/config/i386/i386.cc
+index 4bb961d41dd9..2a824c74e85a 100644
+--- a/gcc/config/i386/i386.cc
++++ b/gcc/config/i386/i386.cc
+@@ -11834,9 +11834,14 @@ legitimate_pic_operand_p (rtx x)
+ 	  case UNSPEC_PLTOFF:
+ 	    return TARGET_64BIT;
+ 	  case UNSPEC_TPOFF:
++	  case UNSPEC_NTPOFF:
+ 	    x = XVECEXP (inner, 0, 0);
+ 	    return (SYMBOL_REF_P (x)
+ 		    && SYMBOL_REF_TLS_MODEL (x) == TLS_MODEL_LOCAL_EXEC);
++	  case UNSPEC_DTPOFF:
++	    x = XVECEXP (inner, 0, 0);
++	    return (SYMBOL_REF_P (x)
++		    && SYMBOL_REF_TLS_MODEL (x) == TLS_MODEL_LOCAL_DYNAMIC);
+ 	  case UNSPEC_SECREL32:
+ 	    x = XVECEXP (inner, 0, 0);
+ 	    return SYMBOL_REF_P (x);
+@@ -12330,6 +12335,11 @@ ix86_legitimate_address_p (machine_mode, rtx addr, bool strict,
+ 		      && XINT (XEXP (XEXP (disp, 0), 0), 1) != UNSPEC_SECREL32))
+ 		/* Non-constant pic memory reference.  */
+ 		return false;
++
++	      /* Displacement is out of range.  */
++	      HOST_WIDE_INT offset = INTVAL (XEXP (XEXP (disp, 0), 1));
++	      if (trunc_int_for_mode (offset, SImode) != offset)
++		return false;
+ 	    }
+ 	  else if ((!TARGET_MACHO || flag_pic)
+ 		    && ! legitimate_pic_address_disp_p (disp))
+diff --git a/gcc/testsuite/gcc.target/i386/pr114621-1.c b/gcc/testsuite/gcc.target/i386/pr114621-1.c
+new file mode 100644
+index 000000000000..b7f3e61763ad
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr114621-1.c
+@@ -0,0 +1,14 @@
++/* PR target/114621 */
++/* { dg-do compile { target { ! ia32 } } } */
++/* { dg-require-effective-target tls } */
++/* { dg-require-effective-target pie } */
++/* { dg-options "-O -fpie" } */
++
++char a;
++_Thread_local char b;
++
++int
++foo (void)
++{
++  return __builtin_memcmp (0x7ffffffff + &b, &a, 1);
++}
+diff --git a/gcc/testsuite/gcc.target/i386/pr114621-2.c b/gcc/testsuite/gcc.target/i386/pr114621-2.c
+new file mode 100644
+index 000000000000..d2a1f0697c3c
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr114621-2.c
+@@ -0,0 +1,17 @@
++/* PR target/114621 */
++/* { dg-do compile { target { ! ia32 } } } */
++/* { dg-require-effective-target tls_native } */
++/* { dg-require-effective-target fpic } */
++/* { dg-require-visibility "" } */
++/* { dg-options "-O -fpic -ftls-model=local-dynamic -masm=att" } */
++
++char a;
++__attribute__((visibility ("hidden"))) _Thread_local char b;
++
++int
++foo (void)
++{
++  return __builtin_memcmp (0x7ffffffff + &b, &a, 1);
++}
++
++/* { dg-final { scan-assembler-not "34359738367\\+b@dtpoff" } } */
