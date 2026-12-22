@@ -1,0 +1,219 @@
+From a576e524fe4c9f4f97d5b5396b9244e0da02608b Mon Sep 17 00:00:00 2001
+From: Viktor Dukhovni <viktor@openssl.org>
+Date: Wed, 9 Dec 2026 03:33:54 +1100
+Subject: [PATCH] Gate ticket issuance on the session's sid_ctx
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The server withholds tickets when SSL_VERIFY_PEER is set without a
+session id context, as such tickets would make the next handshake
+fail in ssl_get_prev_session() rather than fall back to a full
+handshake.  That check read the connection's sid_ctx when the ticket
+is issued, but a ticket carries the sid_ctx of its session, set
+when the session was created, before the servername callback runs.
+
+Changing the connection's session id context in the servername
+callback, directly or by switching to an SSL_CTX with a different
+one, has no effect on the session.  The gate could then withhold
+tickets that would resume, or issue tickets with an empty sid_ctx
+that fail the next handshake.
+
+Test the session's sid_ctx instead, for both TLS 1.3 tickets and the
+TLS 1.2 session_ticket extension, as ssl_update_cache() already does
+for the session cache.
+
+Assisted-by: Claude:claude-opus-5-5
+
+Backported from master (https://github.com/openssl/openssl/pull/34301).
+
+(cherry picked from commit 566517e171d6049d124361699e69442ff7c2e459)
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 22 14:05:40 2026
+Merged-from: https://github.com/openssl/openssl/pull/33599
+---
+ ssl/ssl_lib.c                |  3 +-
+ ssl/ssl_local.h              | 15 ++++++++
+ ssl/statem/extensions_srvr.c | 10 ++---
+ ssl/statem/statem_srvr.c     |  7 ++--
+ test/tls13tickettest.c       | 71 ++++++++++++++++++++++++++++++++++++
+ 5 files changed, 94 insertions(+), 12 deletions(-)
+
+diff --git a/ssl/ssl_lib.c b/ssl/ssl_lib.c
+index 1581f811547e..ab639acc9250 100644
+--- a/ssl/ssl_lib.c
++++ b/ssl/ssl_lib.c
+@@ -4784,8 +4784,7 @@ void ssl_update_cache(SSL_CONNECTION *s, int mode)
+      * Do not cache (on the server) these sessions that are not resumable
+      * (clients can set SSL_VERIFY_PEER without needing a sid_ctx set).
+      */
+-    if (s->server && s->session->sid_ctx_length == 0
+-        && (s->verify_mode & SSL_VERIFY_PEER) != 0)
++    if (s->server && ssl_session_lacks_sid_ctx(s))
+         return;
+ 
+     i = s->session_ctx->session_cache_mode;
+diff --git a/ssl/ssl_local.h b/ssl/ssl_local.h
+index f7c9310138a4..4cb7dbaa7944 100644
+--- a/ssl/ssl_local.h
++++ b/ssl/ssl_local.h
+@@ -2636,6 +2636,21 @@ static ossl_inline int ssl_has_any_cert(const SSL_CONNECTION *s)
+     return 0;
+ }
+ 
++/*
++ * A server must not cache or issue a ticket for a session that has no
++ * sid_ctx when SSL_VERIFY_PEER is set: resuming it fails the handshake in
++ * ssl_get_prev_session().  The test uses the session's sid_ctx, which a
++ * ticket carries, and not the connection's, which a servername callback
++ * that switches the SSL_CTX can change after the session is created.
++ *
++ * Returns 1 if the session must not be offered for resumption, 0 otherwise.
++ */
++static ossl_inline int ssl_session_lacks_sid_ctx(const SSL_CONNECTION *s)
++{
++    return (s->verify_mode & SSL_VERIFY_PEER) != 0
++        && s->session->sid_ctx_length == 0;
++}
++
+ static ossl_inline void tls1_get_peer_groups(SSL_CONNECTION *s,
+     const uint16_t **pgroups,
+     size_t *pgroupslen)
+diff --git a/ssl/statem/extensions_srvr.c b/ssl/statem/extensions_srvr.c
+index 4e6cbd6e1046..480cf58c54ef 100644
+--- a/ssl/statem/extensions_srvr.c
++++ b/ssl/statem/extensions_srvr.c
+@@ -1822,14 +1822,12 @@ EXT_RETURN tls_construct_stoc_session_ticket(SSL_CONNECTION *s, WPACKET *pkt,
+     size_t chainidx)
+ {
+     /*
+-     * Don't tell the client to expect a NewSessionTicket when any
+-     * ticket we'd mint would be rejected by ssl_get_prev_session()
+-     * whenever SSL_VERIFY_PEER is set with no sid_ctx configured (see
+-     * the checks there).  In TLS 1.2, once promised the ticket MUST
+-     * be sent.
++     * Don't tell the client to expect a NewSessionTicket for a session that
++     * can't be resumed, see ssl_session_lacks_sid_ctx().  In TLS 1.2, once
++     * promised the ticket MUST be sent.
+      */
+     if (!s->ext.ticket_expected || !tls_use_ticket(s)
+-        || ((s->verify_mode & SSL_VERIFY_PEER) != 0 && s->sid_ctx_length == 0)) {
++        || ssl_session_lacks_sid_ctx(s)) {
+         s->ext.ticket_expected = 0;
+         return EXT_RETURN_NOT_SENT;
+     }
+diff --git a/ssl/statem/statem_srvr.c b/ssl/statem/statem_srvr.c
+index e881fdc256f1..e0d88f62fd54 100644
+--- a/ssl/statem/statem_srvr.c
++++ b/ssl/statem/statem_srvr.c
+@@ -599,16 +599,15 @@ static WRITE_TRAN ossl_statem_server13_write_transition(SSL_CONNECTION *s)
+          * resumption_count = 0), this implementation does not currently
+          * interpret or enforce those parameters.
+          *
+-         * Also skip issuance when SSL_VERIFY_PEER is set with no sid_ctx
+-         * configured: any ticket minted here would be rejected by
+-         * ssl_get_prev_session() in that configuration.
++         * Also skip issuance when SSL_VERIFY_PEER is set and the session has
++         * no sid_ctx, see ssl_session_lacks_sid_ctx().
+          */
+         if (s->num_tickets <= s->sent_tickets
+             || ((s->options & SSL_OP_NO_TICKET) != 0
+                 && (s->session_ctx->session_cache_mode & SSL_SESS_CACHE_SERVER)
+                     == 0)
+             || s->ext.psk_kex_mode == TLSEXT_KEX_MODE_FLAG_NONE
+-            || ((s->verify_mode & SSL_VERIFY_PEER) != 0 && s->sid_ctx_length == 0))
++            || ssl_session_lacks_sid_ctx(s))
+             st->hand_state = TLS_ST_OK;
+         else
+             st->hand_state = TLS_ST_SW_SESSION_TICKET;
+diff --git a/test/tls13tickettest.c b/test/tls13tickettest.c
+index 740f3048712e..bf1b0add6a73 100644
+--- a/test/tls13tickettest.c
++++ b/test/tls13tickettest.c
+@@ -2973,6 +2973,76 @@ static int test_tls13_ticket_sni_session_ctx(void)
+     return test;
+ }
+ 
++/*
++ * A ticket carries its session's id context, set when the session is created,
++ * before the servername callback runs.  A callback that switches to an SSL_CTX
++ * with a different sid_ctx changes the connection's sid_ctx, but not the
++ * session's.  With SSL_VERIFY_PEER set, resuming a ticket with no sid_ctx fails
++ * the handshake, so the server must decide from the session's sid_ctx:
++ *
++ * idx 0, 2: the original context has a sid_ctx and the new one has none.  The
++ *           ticket carries the original sid_ctx and resumes, so it must be
++ *           issued.
++ * idx 1, 3: the original context has no sid_ctx and the new one has one.  The
++ *           ticket would carry an empty sid_ctx, so it must not be issued, and
++ *           the next handshake must fall back to a full handshake.
++ *
++ * idx 0, 1 use TLS 1.3 tickets, idx 2, 3 TLS 1.2 tickets.
++ */
++static int test_tls13_ticket_sni_sid_ctx(int idx)
++{
++    static const unsigned char sid_ctx[] = "sid_ctx";
++    int version = idx < 2 ? TLS1_3_VERSION : TLS1_2_VERSION;
++    int issued = (idx & 1) == 0;
++    SSL_CTX *c = NULL, *s = NULL, *vhost = NULL;
++    struct tls13_channel initial = { { NULL }, { NULL } };
++    struct tls13_channel resumed = { { NULL }, { NULL } };
++    SSL_SESSION *sess = NULL;
++    unsigned int sid_ctx_len = 0;
++    int test;
++
++    test = TEST_true(create_ssl_ctx_pair(NULL, TLS_server_method(), TLS_client_method(),
++               version, version, &s, &c, cert, pkey))
++        && TEST_true(create_ssl_ctx_pair(NULL, TLS_server_method(), NULL,
++            version, version, &vhost, NULL, cert, pkey))
++        && TEST_true(set_ctx_callbacks(c, s))
++        && TEST_true(ticket_enable(s))
++        && TEST_true(ticket_enable(c))
++        && TEST_true(SSL_CTX_set_session_id_context(issued ? s : vhost,
++            sid_ctx, sizeof(sid_ctx)))
++        && TEST_true(SSL_CTX_set_tlsext_servername_callback(s, sni_switch_cb))
++        && TEST_true(SSL_CTX_set_tlsext_servername_arg(s, vhost));
++    if (test == 0)
++        goto end;
++    SSL_CTX_set_verify(s, SSL_VERIFY_PEER, NULL);
++
++    test = TEST_true(tls_channel_init(c, s, &initial))
++        && TEST_true(SSL_set_tlsext_host_name(initial.c.ssl, "vhost.example"))
++        && TEST_true(create_ssl_connection(initial.s.ssl, initial.c.ssl, 0))
++        && TEST_ptr_eq(SSL_get_SSL_CTX(initial.s.ssl), vhost)
++        /* The session keeps the sid_ctx of the original context. */
++        && TEST_ptr(SSL_SESSION_get0_id_context(SSL_get_session(initial.s.ssl),
++            &sid_ctx_len))
++        && TEST_uint_eq(sid_ctx_len, issued ? sizeof(sid_ctx) : 0)
++        && TEST_true(tls_shutdown(&initial))
++        && TEST_ptr(sess = SSL_get1_session(initial.c.ssl))
++        && TEST_int_eq(SSL_SESSION_has_ticket(sess), issued)
++        && TEST_true(tls_channel_init(c, s, &resumed))
++        && TEST_true(SSL_set_tlsext_host_name(resumed.c.ssl, "vhost.example"))
++        && TEST_true(SSL_set_session(resumed.c.ssl, sess))
++        && TEST_true(create_ssl_connection(resumed.s.ssl, resumed.c.ssl, 0))
++        && TEST_int_eq(SSL_session_reused(resumed.c.ssl), issued);
++
++end:
++    SSL_SESSION_free(sess);
++    tls_channel_fini(&initial);
++    tls_channel_fini(&resumed);
++    SSL_CTX_free(c);
++    SSL_CTX_free(s);
++    SSL_CTX_free(vhost);
++    return test;
++}
++
+ /*
+  * A client psk_use_session callback that returns a session with no master key
+  * must be rejected (SSL_ERROR_SSL), not used to build a binder from an empty
+@@ -3461,6 +3531,7 @@ int setup_tests(void)
+     ADD_TEST(test_tls13_external_psk_digest_not_offered);
+     ADD_TEST(test_tls13_external_psk_no_master_key);
+     ADD_TEST(test_tls13_ticket_sni_session_ctx);
++    ADD_ALL_TESTS(test_tls13_ticket_sni_sid_ctx, 4);
+     ADD_ALL_TESTS(test_tls13_ticket_unknown_late_cert, 2);
+     ADD_ALL_TESTS(test_tls13_psk_unknown_identity_alert, 4);
+     ADD_ALL_TESTS(test_tls13_psk_unknown_identity_callbacks, 3);

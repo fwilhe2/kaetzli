@@ -1,0 +1,44 @@
+From 5e97253af0296ad84d053eaced2fd6ecf6093ab6 Mon Sep 17 00:00:00 2001
+From: Matt Caswell <matt@openssl.foundation>
+Date: Tue, 28 Apr 2026 09:56:20 +0100
+Subject: [PATCH] According to RFC8446 there must always be one identity in the
+ list
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+We were silently accepting a list with zero identities. Technically this
+is a syntax error so we should fail with a decode_error in this case.
+
+Fixes #31006
+
+Reviewed-by: Eugene Syromiatnikov <esyr@openssl.org>
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+MergeDate: Sun May  3 15:19:27 2026
+
+(cherry picked from commit 593c79ba8e470c1a91b0c06183fe92878d2ade98)
+Reviewed-by: Viktor Dukhovni <viktor@openssl.org>
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merged-from: https://github.com/openssl/openssl/pull/33599
+---
+ ssl/statem/extensions_srvr.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/ssl/statem/extensions_srvr.c b/ssl/statem/extensions_srvr.c
+index 7b3c97a51c1f..4c73edbaf568 100644
+--- a/ssl/statem/extensions_srvr.c
++++ b/ssl/statem/extensions_srvr.c
+@@ -1344,6 +1344,11 @@ int tls_parse_ctos_psk(SSL_CONNECTION *s, PACKET *pkt, unsigned int context,
+         SSLfatal(s, SSL_AD_DECODE_ERROR, SSL_R_BAD_EXTENSION);
+         return 0;
+     }
++    /* There must always be at least one identity in the list */
++    if (PACKET_remaining(&identities) == 0) {
++        SSLfatal(s, SSL_AD_DECODE_ERROR, SSL_R_BAD_EXTENSION);
++        goto err;
++    }
+ 
+     s->ext.ticket_expected = 0;
+     for (id = 0; PACKET_remaining(&identities) != 0 && id < MAX_PRE_SHARED_KEYS; id++) {

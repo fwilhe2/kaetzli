@@ -1,0 +1,324 @@
+From 0adbcb2ff109d88cdb63e4169701531294ec3acb Mon Sep 17 00:00:00 2001
+From: Viktor Dukhovni <viktor@openssl.org>
+Date: Mon, 23 Nov 2026 19:51:01 +1100
+Subject: [PATCH] Collect ClientHello extensions again after the PSK and ticket
+ callbacks
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The collected ClientHello extensions are indexed by the custom extensions
+of the SSL_CTX in use when they were collected.  They are already collected
+again after the ClientHello callback, which may switch to another SSL_CTX.
+The PSK callbacks and the ticket key and decrypt callbacks run later and
+may do the same.
+
+Collect the extensions once more just before the remaining ones are parsed,
+which is when custom extensions are first used.  The built-in extensions
+parsed by then stay marked as parsed, so the PSK extension is not processed
+twice.  Both collections are skipped unless SSL_set_SSL_CTX() actually
+switched to another SSL_CTX.
+
+Add a test where the PSK find session callback switches to an SSL_CTX with
+a different set of custom extensions.
+
+Assisted-by: Claude:claude-mythos-5-2
+Assisted-by: Claude:claude-opus-5-5
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Andrew Dinh <andrewd@openssl.org>
+Merge-date: Tue Dec  8 07:35:45 2026
+(cherry picked from commit 5642f3fbbbd9e81412ff7f4a3c430de3aac92770)
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merged-from: https://github.com/openssl/openssl/pull/33599
+---
+ ssl/ssl_lib.c            |   8 ++++
+ ssl/ssl_local.h          |   2 +
+ ssl/statem/statem_srvr.c | 101 +++++++++++++++++++++++++++++----------
+ test/tls13tickettest.c   |  96 +++++++++++++++++++++++++++++++++++++
+ 4 files changed, 181 insertions(+), 26 deletions(-)
+
+diff --git a/ssl/ssl_lib.c b/ssl/ssl_lib.c
+index 9ef8079e6478..1581f811547e 100644
+--- a/ssl/ssl_lib.c
++++ b/ssl/ssl_lib.c
+@@ -5623,6 +5623,14 @@ SSL_CTX *SSL_set_SSL_CTX(SSL *ssl, SSL_CTX *ctx)
+     SSL_CTX_free(ssl->ctx); /* decrement reference count */
+     ssl->ctx = ctx;
+ 
++    /*
++     * The ClientHello extensions collected so far are indexed by the custom
++     * extensions of the previous SSL_CTX.  Have them collected again before
++     * any custom extension is parsed.
++     */
++    if (sc->clienthello != NULL)
++        sc->clienthello->ctx_switched = 1;
++
+     return ssl->ctx;
+ 
+ err:
+diff --git a/ssl/ssl_local.h b/ssl/ssl_local.h
+index eb989b13cc6d..f7c9310138a4 100644
+--- a/ssl/ssl_local.h
++++ b/ssl/ssl_local.h
+@@ -667,6 +667,8 @@ typedef struct {
+     PACKET extensions;
+     size_t pre_proc_exts_len;
+     RAW_EXTENSION *pre_proc_exts;
++    /* Set when SSL_set_SSL_CTX() switches to another SSL_CTX */
++    int ctx_switched;
+ } CLIENTHELLO_MSG;
+ 
+ /*
+diff --git a/ssl/statem/statem_srvr.c b/ssl/statem/statem_srvr.c
+index b8583a8c729c..e881fdc256f1 100644
+--- a/ssl/statem/statem_srvr.c
++++ b/ssl/statem/statem_srvr.c
+@@ -1748,6 +1748,66 @@ err:
+     return MSG_PROCESS_ERROR;
+ }
+ 
++/*
++ * Collect the ClientHello extensions again, after a callback that may have
++ * switched the connection to another SSL_CTX.
++ *
++ * The collected extensions are indexed by the custom extensions of the SSL_CTX
++ * in use when they were collected, and the new SSL_CTX may have a different
++ * set.  Nothing is done when the SSL_CTX has not been switched since they
++ * were last collected, or when neither set has any custom extensions.
++ *
++ * The built-in extensions keep their positions.  Those already parsed stay
++ * marked as parsed, so that they are not parsed a second time.
++ *
++ * Custom extensions do not keep their positions, and their parsed state is
++ * not carried over.  This must therefore not be called once any custom
++ * extension has been parsed, which first happens in
++ * tls_parse_all_extensions().
++ *
++ * It is called twice for each ClientHello: after the ClientHello callback,
++ * and again after the session lookup, immediately before
++ * tls_parse_all_extensions().  The collected extensions are freed when
++ * processing of the ClientHello ends, so it is not called after that.
++ *
++ * Returns 1 on success, or 0 on error with SSLfatal() already called.
++ */
++static int recollect_client_hello_exts(SSL_CONNECTION *s,
++    CLIENTHELLO_MSG *clienthello)
++{
++    PACKET extensions = clienthello->extensions;
++    void (*debug_cb)(SSL *, int, int, const unsigned char *, int, void *)
++        = s->ext.debug_cb;
++    RAW_EXTENSION *old = clienthello->pre_proc_exts;
++    size_t i;
++    int ret;
++
++    if (!clienthello->ctx_switched)
++        return 1;
++    clienthello->ctx_switched = 0;
++    if (clienthello->pre_proc_exts_len == TLSEXT_IDX_num_builtins
++        && s->cert->custext.meths_count == 0)
++        return 1;
++
++    clienthello->pre_proc_exts = NULL;
++    clienthello->pre_proc_exts_len = 0;
++    /*
++     * The first collection has already initialised the built-in extensions
++     * and passed the extensions to the debug callback.
++     */
++    s->ext.debug_cb = NULL;
++    ret = tls_collect_extensions(s, &extensions, SSL_EXT_CLIENT_HELLO,
++        &clienthello->pre_proc_exts,
++        &clienthello->pre_proc_exts_len, 0);
++    s->ext.debug_cb = debug_cb;
++    if (ret) {
++        for (i = 0; i < TLSEXT_IDX_num_builtins; i++)
++            clienthello->pre_proc_exts[i].parsed = old[i].parsed;
++    }
++    OPENSSL_free(old);
++    return ret;
++}
++
+ static int early_post_process_client_hello(SSL_CONNECTION *s)
+ {
+     unsigned int j;
+@@ -1792,33 +1852,11 @@ static int early_post_process_client_hello(SSL_CONNECTION *s)
+     /*
+      * The callback may have switched to an SSL_CTX with a different set of
+      * custom extensions, possibly in an earlier call that returned
+-     * SSL_CLIENT_HELLO_RETRY. The collected extensions are indexed by the
+-     * custom extensions in use when they were collected, so collect them
+-     * again unless neither set has any.
++     * SSL_CLIENT_HELLO_RETRY.
+      */
+-    if (clienthello->pre_proc_exts_len != TLSEXT_IDX_num_builtins
+-        || s->cert->custext.meths_count != 0) {
+-        PACKET extensions = clienthello->extensions;
+-        void (*debug_cb)(SSL *, int, int, const unsigned char *, int, void *)
+-            = s->ext.debug_cb;
+-        int ret;
+-
+-        OPENSSL_free(clienthello->pre_proc_exts);
+-        clienthello->pre_proc_exts = NULL;
+-        clienthello->pre_proc_exts_len = 0;
+-        /*
+-         * The first collection has already initialised the built-in
+-         * extensions and passed the extensions to the debug callback.
+-         */
+-        s->ext.debug_cb = NULL;
+-        ret = tls_collect_extensions(s, &extensions, SSL_EXT_CLIENT_HELLO,
+-            &clienthello->pre_proc_exts,
+-            &clienthello->pre_proc_exts_len, 0);
+-        s->ext.debug_cb = debug_cb;
+-        if (!ret) {
+-            /* SSLfatal already been called */
+-            goto err;
+-        }
++    if (!recollect_client_hello_exts(s, clienthello)) {
++        /* SSLfatal() already called */
++        goto err;
+     }
+ 
+     /* Set up the client_random */
+@@ -2048,6 +2086,17 @@ static int early_post_process_client_hello(SSL_CONNECTION *s)
+     if (s->options & SSL_OP_SAFARI_ECDHE_ECDSA_BUG)
+         ssl_check_for_safari(s, clienthello);
+ 
++    /*
++     * The callbacks called since the extensions were last collected, such as
++     * the PSK callbacks and the ticket key and decrypt callbacks, may also
++     * have switched to another SSL_CTX.  No custom extension has been parsed
++     * yet.
++     */
++    if (!recollect_client_hello_exts(s, clienthello)) {
++        /* SSLfatal() already called */
++        goto err;
++    }
++
+     /* TLS extensions */
+     if (!tls_parse_all_extensions(s, SSL_EXT_CLIENT_HELLO,
+             clienthello->pre_proc_exts, NULL, 0, 1)) {
+diff --git a/test/tls13tickettest.c b/test/tls13tickettest.c
+index d5a4b9ffcbb3..6aa4d04ed27e 100644
+--- a/test/tls13tickettest.c
++++ b/test/tls13tickettest.c
+@@ -2534,10 +2534,12 @@ end:
+ }
+ 
+ static SSL_CTX *switch_target;
++static int switch_find_calls;
+ 
+ static int switch_ctx_find_cb(SSL *ssl, const unsigned char *id, size_t idlen,
+     SSL_SESSION **sess)
+ {
++    switch_find_calls++;
+     *sess = NULL;
+     return SSL_set_SSL_CTX(ssl, switch_target) != NULL;
+ }
+@@ -2617,6 +2619,99 @@ end:
+     return test;
+ }
+ 
++#define SWITCH_EXT_BASE 0xff10
++#define SWITCH_EXT_OTHER 0xff80
++#define SWITCH_EXT_COUNT 8
++
++static int switch_ext_parse_calls;
++
++static int switch_ext_parse_cb(SSL *ssl, unsigned int ext_type,
++    unsigned int context, const unsigned char *in, size_t inlen, X509 *x,
++    size_t chainidx, int *al, void *arg)
++{
++    switch_ext_parse_calls++;
++    return 1;
++}
++
++/* Add |count| custom ClientHello extensions, with types starting at |base| */
++static int add_switch_exts(SSL_CTX *ctx, unsigned int base, int count)
++{
++    int i;
++
++    for (i = 0; i < count; i++) {
++        if (!TEST_true(SSL_CTX_add_custom_ext(ctx, base + i,
++                SSL_EXT_CLIENT_HELLO, NULL, NULL, NULL,
++                switch_ext_parse_cb, NULL)))
++            return 0;
++    }
++    return 1;
++}
++
++/*
++ * A PSK find session callback switches the connection to a context with a
++ * different set of custom extensions, and reports that it has no PSK.  The
++ * client sends one custom extension, which only the new context knows.  That
++ * extension must be parsed, once, and the PSK callback must not be called a
++ * second time.
++ *
++ * With idx 0 the original context has no custom extensions and the new one
++ * has several.  With idx 1 the original context has several and the new one
++ * has only the one the client sends.
++ */
++static int test_tls13_psk_cb_switches_custom_exts(int idx)
++{
++    SSL_CTX *c = NULL, *s = NULL, *target = NULL, *vhost = NULL;
++    struct tls13_channel conn = { { NULL }, { NULL } };
++    int ntarget = idx == 0 ? SWITCH_EXT_COUNT : 1;
++    int test;
++
++    late_cert_calls = switch_find_calls = switch_ext_parse_calls = 0;
++    test = TEST_true(create_ssl_ctx_pair(NULL, TLS_server_method(), TLS_client_method(),
++               TLS1_3_VERSION, TLS1_3_VERSION, &s, &c, NULL, NULL))
++        && TEST_true(create_ssl_ctx_pair(NULL, TLS_server_method(), NULL,
++            TLS1_3_VERSION, TLS1_3_VERSION, &target, NULL, NULL, NULL))
++        && TEST_true(create_ssl_ctx_pair(NULL, TLS_server_method(), NULL,
++            TLS1_3_VERSION, TLS1_3_VERSION, &vhost, NULL, cert, pkey))
++        && TEST_true(set_ctx_callbacks(c, s))
++        && TEST_true(SSL_CTX_set_tlsext_servername_callback(target, late_sni_cb))
++        && TEST_true(SSL_CTX_set_tlsext_servername_arg(target, vhost))
++        && TEST_true(add_switch_exts(target, SWITCH_EXT_BASE, ntarget))
++        && TEST_true(SSL_CTX_add_custom_ext(c, SWITCH_EXT_BASE + ntarget - 1,
++            SSL_EXT_CLIENT_HELLO, NULL, NULL, NULL, NULL, NULL));
++    if (test == 0)
++        goto end;
++    if (idx != 0
++        && !TEST_true(add_switch_exts(s, SWITCH_EXT_OTHER, SWITCH_EXT_COUNT))) {
++        test = 0;
++        goto end;
++    }
++
++    test = TEST_true(tls_channel_init(c, s, &conn));
++    if (test == 0)
++        goto end;
++
++    switch_target = target;
++    probe_known = 0;
++    probe_wrong_key = 0;
++    SSL_set_psk_use_session_callback(conn.c.ssl, probe_psk_use_cb);
++    SSL_set_psk_find_session_callback(conn.s.ssl, switch_ctx_find_cb);
++    test = TEST_true(SSL_set_tlsext_host_name(conn.c.ssl, "review.example"))
++        && TEST_true(create_ssl_connection(conn.s.ssl, conn.c.ssl, 0))
++        && TEST_int_eq(switch_find_calls, 1)
++        && TEST_int_eq(switch_ext_parse_calls, 1)
++        && TEST_int_eq(late_cert_calls, 1)
++        && TEST_false(SSL_session_reused(conn.c.ssl));
++
++end:
++    switch_target = NULL;
++    tls_channel_fini(&conn);
++    SSL_CTX_free(c);
++    SSL_CTX_free(s);
++    SSL_CTX_free(target);
++    SSL_CTX_free(vhost);
++    return test;
++}
++
+ static int sni_session_ctx_setup(SSL_CTX *c, SSL_CTX *s, SSL_CTX *vhost)
+ {
+     SSL_CTX_set_options(s, SSL_OP_NO_TICKET);
+@@ -3168,6 +3263,7 @@ int setup_tests(void)
+ #else
+     ADD_ALL_TESTS(test_tls13_psk_cb_switches_ctx, 2);
+ #endif
++    ADD_ALL_TESTS(test_tls13_psk_cb_switches_custom_exts, 2);
+ #if !defined(OPENSSL_NO_CHACHA) && !defined(OPENSSL_NO_POLY1305)
+     ADD_ALL_TESTS(test_tls13_suppress_early_data_want_write, 2);
+ #endif

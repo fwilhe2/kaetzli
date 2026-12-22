@@ -1,0 +1,51 @@
+From b0f5d0dfd657e835de15ce48d8dee58800fa3afd Mon Sep 17 00:00:00 2001
+From: Tobias Philipp <tphilipp@gmail.com>
+Date: Wed, 16 Dec 2026 18:29:03 +0100
+Subject: [PATCH] poly1305/x86_64: pair the AVX2 blocks routine with the base
+ 2^26 emit
+
+poly1305_init selected poly1305_blocks_avx together with poly1305_emit_avx
+on the AVX bit, then let the AVX2 bit override only the blocks routine to
+poly1305_blocks_avx2, leaving the scalar poly1305_emit in place. The AVX and
+AVX2 block routines keep the accumulator in base 2^26, while poly1305_emit
+reads it as base 2^64. With that mismatch a message that ends on a full
+16-byte block (>= 128 bytes) is finalized from the wrong internal
+representation and the authentication tag is wrong; ChaCha20-Poly1305
+inherits the error. A trailing partial block converts the state back to
+base 2^64 and hides the problem.
+
+Normal CPU detection never produces AVX2 without AVX: x86_64cpuid.pl clears
+the AVX2 and AVX-512 bits together with AVX when YMM state is unavailable.
+The combination is only reachable through an OPENSSL_ia32cap override that
+disables AVX while leaving AVX2 enabled, because the mask is applied after
+detection.
+
+Select the base 2^26 emit (poly1305_emit_avx, already held in %rcx) whenever
+the AVX2 blocks routine is selected, so the blocks and emit routines always
+share a representation. Normal detection behaviour is unchanged.
+
+Fixes: #34426
+
+Assisted-by: Claude:claude-opus-4-8
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 22 18:24:40 2026
+Merged-from: https://github.com/openssl/openssl/pull/34506
+(cherry picked from commit ae59e93796ff87a04009a57695539f1812f5f297)
+---
+ crypto/poly1305/asm/poly1305-x86_64.pl | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/crypto/poly1305/asm/poly1305-x86_64.pl b/crypto/poly1305/asm/poly1305-x86_64.pl
+index 081fe4117ad9..f0936702fa26 100755
+--- a/crypto/poly1305/asm/poly1305-x86_64.pl
++++ b/crypto/poly1305/asm/poly1305-x86_64.pl
+@@ -201,6 +201,7 @@ $code.=<<___	if ($avx>1);
+ 	lea	poly1305_blocks_avx2(%rip),%rax
+ 	bt	\$`5+32`,%r9		# AVX2?
+ 	cmovc	%rax,%r10
++	cmovc	%rcx,%r11		# emit_avx, keep blocks/emit in base 2^26
+ ___
+ $code.=<<___	if ($avx>3 && !$win64);
+ 	mov	\$`(1<<31|1<<21|1<<16)`,%rax

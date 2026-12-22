@@ -1,0 +1,57 @@
+From 61b46f54bf83b672f4ab27899bb34e0a31f49134 Mon Sep 17 00:00:00 2001
+From: Daniel Kubec <kubec@openssl.foundation>
+Date: Mon, 7 Dec 2026 07:01:29 +0000
+Subject: [PATCH] Fix ossl_crypto_mutex_try_lock() reporting a lock it did not
+ take
+
+The POSIX implementation treated every pthread_mutex_trylock() result
+other than EBUSY as success. EBUSY is the usual failure but not the only
+one, so any other error told the caller it held a mutex it did not hold.
+The caller would then run its critical section unprotected and unlock a
+mutex it does not own.
+
+- Report success only when pthread_mutex_trylock() returns zero. The
+  Windows implementation already does this.
+
+- Nothing in the tree calls this function yet, so no existing code path
+  changes behaviour.
+
+Fixes: 4574a7fd8dda "crypto: add preemptive threading support"
+Reviewed-by: Matt Caswell <matt@openssl.foundation>
+Reviewed-by: Igor Ustinov <igus@openssl.foundation>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 22 17:53:21 2026
+Merged-from: https://github.com/openssl/openssl/pull/34259
+(cherry picked from commit b132c766492c8ea900beb49369cfa00723ecb0f4)
+---
+ crypto/thread/arch/thread_posix.c | 10 +---------
+ 1 file changed, 1 insertion(+), 9 deletions(-)
+
+diff --git a/crypto/thread/arch/thread_posix.c b/crypto/thread/arch/thread_posix.c
+index 1b285a690e48..441c5f32ee9e 100644
+--- a/crypto/thread/arch/thread_posix.c
++++ b/crypto/thread/arch/thread_posix.c
+@@ -11,7 +11,6 @@
+ 
+ #if defined(OPENSSL_THREADS_POSIX)
+ #define _GNU_SOURCE
+-#include <errno.h>
+ #include <sys/types.h>
+ #include <unistd.h>
+ 
+@@ -108,14 +107,7 @@ CRYPTO_MUTEX *ossl_crypto_mutex_new(void)
+ 
+ int ossl_crypto_mutex_try_lock(CRYPTO_MUTEX *mutex)
+ {
+-    pthread_mutex_t *mutex_p;
+-
+-    mutex_p = (pthread_mutex_t *)mutex;
+-
+-    if (pthread_mutex_trylock(mutex_p) == EBUSY)
+-        return 0;
+-
+-    return 1;
++    return pthread_mutex_trylock((pthread_mutex_t *)mutex) == 0;
+ }
+ 
+ void ossl_crypto_mutex_lock(CRYPTO_MUTEX *mutex)

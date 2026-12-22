@@ -1,0 +1,44 @@
+From 8ff3187becb3df0f853d6362457e828bcc17dd2c Mon Sep 17 00:00:00 2001
+From: Tobias Philipp <tphilipp@gmail.com>
+Date: Wed, 16 Dec 2026 18:29:03 +0100
+Subject: [PATCH] doc: OPENSSL_ia32cap: note CPU-feature dependencies when
+ overriding
+
+When detected capabilities are overridden through OPENSSL_ia32cap the mask
+is applied after detection without re-checking dependencies between CPU
+features, for example that AVX2 implies AVX. An inconsistent override can
+select mismatched code paths and make OpenSSL produce incorrect results.
+Document that respecting these dependencies is the user's responsibility.
+
+Relates to #34426
+
+Assisted-by: Claude:claude-opus-4-8
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 22 18:24:40 2026
+Merged-from: https://github.com/openssl/openssl/pull/34506
+(cherry picked from commit 64be32e3aea792dddcd4166b5a18f438dfddb7d0)
+---
+ doc/man3/OPENSSL_ia32cap.pod | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/doc/man3/OPENSSL_ia32cap.pod b/doc/man3/OPENSSL_ia32cap.pod
+index 2b0dc93d494c..cf2ddf2fef84 100644
+--- a/doc/man3/OPENSSL_ia32cap.pod
++++ b/doc/man3/OPENSSL_ia32cap.pod
+@@ -208,6 +208,14 @@ the rest of the logical vectors unchanged:
+ 
+ C<env OPENSSL_ia32cap=~0x200000000000000:~0x20000000000:~0x0:~0x0:~0x0>
+ 
++When overriding the detected capabilities it is the responsibility of the
++user to respect the dependencies between CPU features. For example AVX2
++implies AVX, so clearing the AVX bit while leaving AVX2 set describes a
++processor that cannot exist. The B<OPENSSL_ia32cap> mask is applied after
++detection without re-checking such dependencies, so an inconsistent override
++may select mismatched code paths and cause OpenSSL to produce incorrect
++results.
++
+ =head1 NOTES
+ 
+ Not all capability bits are copied from CPUID output verbatim. An example

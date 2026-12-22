@@ -1,0 +1,250 @@
+From 5894d0758642a45e67a894d638c3ee60fc8cb2af Mon Sep 17 00:00:00 2001
+From: Viktor Dukhovni <viktor@openssl.org>
+Date: Tue, 8 Dec 2026 22:40:38 +1100
+Subject: [PATCH] Don't fetch an external PSK when resuming a pre-TLS 1.3
+ session
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+When the session to resume is older than TLS 1.3, the client sends no
+pre_shared_key extension, so an external PSK from the PSK callbacks is
+never offered.  The callbacks were still called, and early data could
+then be keyed on that external PSK: with no binder to derive the early
+secret, the handshake failed with an internal error.
+
+Skip the external PSK callbacks in that case, so 0-RTT is suppressed and
+reported as rejected, as with other unusable PSKs.  The session version
+check is now shared by the early_data and pre_shared_key extensions, and
+is a floor rather than an exact match.
+
+Assisted-by: Claude:claude-opus-5-5
+
+Backported from master (https://github.com/openssl/openssl/pull/34294).
+
+(cherry picked from commit 7f00648a72ad3e8241c46bd8b9d70ef3fd3b16a5)
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 22 14:05:40 2026
+Merged-from: https://github.com/openssl/openssl/pull/33599
+---
+ doc/man3/SSL_CTX_set_psk_client_callback.pod | 20 +++++-
+ doc/man3/SSL_read_early_data.pod             |  4 ++
+ ssl/statem/extensions_clnt.c                 | 30 +++++++--
+ test/tls13tickettest.c                       | 66 ++++++++++++++++++++
+ 4 files changed, 112 insertions(+), 8 deletions(-)
+
+diff --git a/doc/man3/SSL_CTX_set_psk_client_callback.pod b/doc/man3/SSL_CTX_set_psk_client_callback.pod
+index 2cc9f9198f94..990d3df589a8 100644
+--- a/doc/man3/SSL_CTX_set_psk_client_callback.pod
++++ b/doc/man3/SSL_CTX_set_psk_client_callback.pod
+@@ -44,6 +44,12 @@ appropriate. These functions cannot be used for TLSv1.2 and below PSKs.
+ 
+ The callback function is given a pointer to the SSL connection in B<ssl>.
+ 
++The B<SSL_psk_use_session_cb_func> callback is not called when a session
++negotiated with TLSv1.2 or below has been set for resumption via
++L<SSL_set_session(3)>.
++Such a connection offers no TLSv1.3 PSK, not even an external one, and sends
++no early data.
++
+ The first time the callback is called for a connection the B<md> parameter is
+ NULL. In some circumstances the callback will be called a second time. In that
+ case the server will have specified a ciphersuite to use already and the PSK
+@@ -143,9 +149,17 @@ and it will use that in preference. If no such callback is present then it will
+ check to see if a callback has been set via SSL_CTX_set_psk_client_callback() or
+ SSL_set_psk_client_callback() and use that. In this case the B<hint> value will
+ always be NULL and the handshake digest will default to SHA-256 for any returned
+-PSK. TLSv1.3 early data exchanges are possible in PSK connections only with the
+-B<SSL_psk_use_session_cb_func> callback, and are not possible with the
+-B<SSL_psk_client_cb_func> callback.
++PSK. The session the client builds for that PSK has a maximum early data value
++of zero, so TLSv1.3 early data is possible only with the
++B<SSL_psk_use_session_cb_func> callback, and then only if the session it returns
++has a nonzero value, see L<SSL_SESSION_set_max_early_data(3)>.
++
++As with the B<SSL_psk_use_session_cb_func> callback, the client does not call
++the B<SSL_psk_client_cb_func> callback for a TLSv1.3 PSK when a session
++negotiated with TLSv1.2 or below has been set for resumption. If the server
++declines to resume that session and negotiates TLSv1.2 or below with a PSK
++ciphersuite, the callback is still called when the client sends the
++ClientKeyExchange message.
+ 
+ =head1 NOTES
+ 
+diff --git a/doc/man3/SSL_read_early_data.pod b/doc/man3/SSL_read_early_data.pod
+index cbf6dfb26a1e..3c23ac2fc644 100644
+--- a/doc/man3/SSL_read_early_data.pod
++++ b/doc/man3/SSL_read_early_data.pod
+@@ -300,6 +300,10 @@ When the PSK remains usable for the handshake but 0-RTT specifically is not
+ viable, the client silently omits the early data and completes an ordinary
+ 1-RTT handshake; SSL_get_early_data_status() then reports
+ SSL_EARLY_DATA_REJECTED.
++The same happens when a session negotiated with TLSv1.2 or below has been set
++for resumption via L<SSL_set_session(3)>: the client then offers no TLSv1.3 PSK,
++not even an external one, and does not call the PSK callbacks to obtain one (see
++L<SSL_CTX_set_psk_use_session_callback(3)>).
+ When more than one PSK is available, the maximum early data value that applies
+ is that of this first-offered PSK.
+ Note that even when the client does send early data the server may still reject
+diff --git a/ssl/statem/extensions_clnt.c b/ssl/statem/extensions_clnt.c
+index 47cc64009f9d..91b0318958a0 100644
+--- a/ssl/statem/extensions_clnt.c
++++ b/ssl/statem/extensions_clnt.c
+@@ -910,6 +910,18 @@ static int tls13_digest_offered(SSL_CONNECTION *s, const SSL_CIPHER *cipher)
+     return 0;
+ }
+ 
++/*
++ * PSKs are offered only when s->session is a TLS 1.3 or later session:
++ * either a new session, which takes the highest version we offer, or a
++ * TLS 1.3 session we are trying to resume.  With an older session loaded for
++ * resumption, no PSK is offered at all, not even an external one.
++ */
++static int tls13_session_allows_psk(SSL_CONNECTION *s)
++{
++    return s->session != NULL
++        && ssl_version_cmp(s, s->session->ssl_version, TLS1_3_VERSION) >= 0;
++}
++
+ /*
+  * Mirrors the ticket-resumption gating checks in tls_construct_ctos_psk() so
+  * that early_data is only advertised when the resumption PSK will actually
+@@ -920,8 +932,7 @@ static int tls13_check_resumption_psk(SSL_CONNECTION *s, const EVP_MD *handmd)
+     SSL_CTX *sctx = SSL_CONNECTION_GET_CTX(s);
+     const EVP_MD *mdres;
+ 
+-    if (s->session == NULL
+-        || s->session->ssl_version != TLS1_3_VERSION
++    if (!tls13_session_allows_psk(s)
+         || s->session->ext.ticklen == 0
+         || s->session->cipher == NULL)
+         return 0;
+@@ -1000,6 +1011,7 @@ EXT_RETURN tls_construct_ctos_early_data(SSL_CONNECTION *s, WPACKET *pkt,
+     SSL_SESSION *edsess = NULL;
+     const EVP_MD *handmd = NULL;
+     SSL *ussl = SSL_CONNECTION_GET_USER_SSL(s);
++    int psk_wanted;
+ 
+     s->ext.tick_age_checked = 0;
+ 
+@@ -1012,7 +1024,15 @@ EXT_RETURN tls_construct_ctos_early_data(SSL_CONNECTION *s, WPACKET *pkt,
+     if (s->hello_retry_request == SSL_HRR_PENDING)
+         handmd = ssl_handshake_md(s);
+ 
+-    if (s->psk_use_session_cb != NULL
++    /*
++     * With a session older than TLS 1.3 loaded no pre_shared_key extension is
++     * sent, see tls13_session_allows_psk(), so don't ask the application for
++     * an external PSK that would only be dropped.
++     */
++    psk_wanted = tls13_session_allows_psk(s);
++
++    if (psk_wanted
++        && s->psk_use_session_cb != NULL
+         && (!s->psk_use_session_cb(ussl, handmd, &id, &idlen, &psksess)
+             || (psksess != NULL
+                 && (psksess->ssl_version != TLS1_3_VERSION
+@@ -1023,7 +1043,7 @@ EXT_RETURN tls_construct_ctos_early_data(SSL_CONNECTION *s, WPACKET *pkt,
+     }
+ 
+ #ifndef OPENSSL_NO_PSK
+-    if (psksess == NULL && s->psk_client_callback != NULL) {
++    if (psk_wanted && psksess == NULL && s->psk_client_callback != NULL) {
+         unsigned char psk[PSK_MAX_PSK_LEN];
+         size_t psklen = 0;
+ 
+@@ -1309,7 +1329,7 @@ EXT_RETURN tls_construct_ctos_psk(SSL_CONNECTION *s, WPACKET *pkt,
+      * If this is an incompatible or new session then we have nothing to resume
+      * so don't add this extension.
+      */
+-    if (s->session->ssl_version != TLS1_3_VERSION
++    if (!tls13_session_allows_psk(s)
+         || (s->session->ext.ticklen == 0 && s->psksession == NULL))
+         return EXT_RETURN_NOT_SENT;
+ 
+diff --git a/test/tls13tickettest.c b/test/tls13tickettest.c
+index 6aa4d04ed27e..49d7b65db175 100644
+--- a/test/tls13tickettest.c
++++ b/test/tls13tickettest.c
+@@ -2043,6 +2043,71 @@ static int test_tls13_ticket_cipher_retire_full_handshake(void)
+     return test;
+ }
+ 
++static int counted_psk_use_calls = 0;
++
++static int counted_psk_use_cb(SSL *ssl, const EVP_MD *md,
++    const unsigned char **id, size_t *idlen, SSL_SESSION **sess)
++{
++    counted_psk_use_calls++;
++    return ext_psk_use_cb(ssl, md, id, idlen, sess);
++}
++
++static int enable_counted_psk(SSL *cssl, SSL *sssl)
++{
++    counted_psk_use_calls = 0;
++    SSL_set_psk_use_session_callback(cssl, counted_psk_use_cb);
++    SSL_set_psk_find_session_callback(sssl, ext_psk_find_cb);
++    return 1;
++}
++
++/*
++ * A client resuming a TLS 1.2 session sends no pre_shared_key extension, so
++ * the psk_use_session callback is not consulted for an external PSK.  Early
++ * data is then suppressed, and with the server now willing to negotiate
++ * TLS 1.3, a full handshake results.
++ */
++static int test_tls13_tls12_session_external_psk_early_data(void)
++{
++    SSL_CTX *c = NULL, *s = NULL;
++    struct tls13_channel initial = { { NULL }, { NULL } };
++    struct tls13_channel resumed = { { NULL }, { NULL } };
++    SSL_SESSION *sess = NULL;
++    int test;
++
++    test = TEST_true(create_ssl_ctx_pair(NULL, TLS_server_method(), TLS_client_method(),
++               TLS1_2_VERSION, TLS1_3_VERSION, &s, &c, cert, pkey))
++        && TEST_true(set_ctx_callbacks(c, s))
++        && TEST_true(ticket_enable(s))
++        && TEST_true(ticket_enable(c))
++        && TEST_true(SSL_CTX_set_max_early_data(s, SSL3_RT_MAX_PLAIN_LENGTH))
++        && TEST_true(SSL_CTX_set_options(s, SSL_OP_NO_ANTI_REPLAY) != 0)
++        && TEST_true(tls_channel_init(c, s, &initial))
++        && TEST_true(SSL_set_max_proto_version(initial.s.ssl, TLS1_2_VERSION))
++        && TEST_true(create_ssl_connection(initial.s.ssl, initial.c.ssl, 0))
++        && TEST_true(tls_shutdown(&initial))
++        && TEST_ptr(sess = SSL_get1_session(initial.c.ssl))
++        && TEST_int_eq(SSL_SESSION_get_protocol_version(sess), TLS1_2_VERSION)
++        && TEST_true(SSL_SESSION_is_resumable(sess))
++        && TEST_true(tls_channel_init(c, s, &resumed))
++        && TEST_true(SSL_set_session(resumed.c.ssl, sess))
++        && TEST_true(enable_counted_psk(resumed.c.ssl, resumed.s.ssl))
++        && TEST_true(tls_early_data_retry(&resumed))
++        && TEST_int_eq(counted_psk_use_calls, 0)
++        && TEST_int_eq(SSL_get_early_data_status(resumed.c.ssl),
++            SSL_EARLY_DATA_REJECTED)
++        && TEST_int_eq(SSL_version(resumed.c.ssl), TLS1_3_VERSION)
++        && TEST_false(SSL_session_reused(resumed.c.ssl))
++        && TEST_uint_eq(resumed.c.stats.ch_has_psk, 0)
++        && TEST_uint_eq(resumed.c.stats.ch_has_early_data, 0);
++
++    SSL_SESSION_free(sess);
++    tls_channel_fini(&initial);
++    tls_channel_fini(&resumed);
++    SSL_CTX_free(c);
++    SSL_CTX_free(s);
++    return test;
++}
++
+ /*
+  * TLS 1.3 external PSK from the callback dropped when no offered ciphersuite
+  * carries its digest: it is treated as if the callback returned nothing, so no
+@@ -3251,6 +3316,7 @@ int setup_tests(void)
+     ADD_TEST(test_tls13_ticket_alpn_mismatch_suppress_early_data);
+     ADD_TEST(test_tls13_ticket_cipher_retire_external_psk_early_data);
+     ADD_TEST(test_tls13_ticket_cipher_retire_full_handshake);
++    ADD_TEST(test_tls13_tls12_session_external_psk_early_data);
+     ADD_TEST(test_tls13_external_psk_digest_not_offered);
+     ADD_TEST(test_tls13_external_psk_no_master_key);
+     ADD_TEST(test_tls13_ticket_sni_session_ctx);

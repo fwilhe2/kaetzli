@@ -1,0 +1,295 @@
+From 70213e37e6a0ae6502859ffee423c80e27616620 Mon Sep 17 00:00:00 2001
+From: Viktor Dukhovni <viktor@openssl.org>
+Date: Thu, 17 Dec 2026 13:46:26 +1100
+Subject: [PATCH] Collect ClientHello extensions again after
+ SSL_copy_session_id()
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+SSL_copy_session_id() replaces the connection's CERT, and with it the
+custom extensions, but unlike SSL_set_SSL_CTX() it did not mark the
+collected ClientHello extensions to be collected again.  When a
+ClientHello callback called it, tls_parse_all_extensions() sized its
+loop from the custom extensions of the new CERT, but walked the array
+collected for the old one.  When the new CERT had more custom
+extensions, the loop read and wrote past the end of the array.  When it
+had the same number, the extensions only the new CERT knows were not
+parsed.
+
+Set the flag there too, and rename it from ctx_switched to
+cert_replaced.  Before the parse, also check that the array has one
+entry for each custom extension of the current CERT.
+
+The test is adapted from one by Vivek Kumar in #34403, with a case
+added where both CERTs have the same number of custom extensions.
+SSL_copy_session_id() is not deprecated on this branch, so the test is
+not under OPENSSL_NO_DEPRECATED_4_2.
+
+Fixes #34361
+
+Co-authored-by: Vivek Kumar <vivekjha7424@gmail.com>
+Assisted-by: Claude:claude-opus-5-5
+
+Backported from master (https://github.com/openssl/openssl/pull/34415).
+
+(cherry picked from commit ab056904134ab9f6e6b624426531e3331ce46e5e)
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Tue Dec 22 14:05:41 2026
+Merged-from: https://github.com/openssl/openssl/pull/33599
+---
+ ssl/ssl_lib.c            |  15 ++++--
+ ssl/ssl_local.h          |   7 ++-
+ ssl/statem/statem_srvr.c |  32 +++++++-----
+ test/sslapitest.c        | 104 +++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 142 insertions(+), 16 deletions(-)
+
+diff --git a/ssl/ssl_lib.c b/ssl/ssl_lib.c
+index ab639acc9250..e91e17899820 100644
+--- a/ssl/ssl_lib.c
++++ b/ssl/ssl_lib.c
+@@ -2064,6 +2064,15 @@ int SSL_copy_session_id(SSL *t, const SSL *f)
+     CRYPTO_UP_REF(&fsc->cert->references, &i);
+     ssl_cert_free(tsc->cert);
+     tsc->cert = fsc->cert;
++
++    /*
++     * The ClientHello extensions collected so far are indexed by the custom
++     * extensions of the previous CERT.  Have them collected again before any
++     * custom extension is parsed.
++     */
++    if (tsc->clienthello != NULL)
++        tsc->clienthello->cert_replaced = 1;
++
+     if (!SSL_set_session_id_context(t, fsc->sid_ctx, (int)fsc->sid_ctx_length)) {
+         return 0;
+     }
+@@ -5624,11 +5633,11 @@ SSL_CTX *SSL_set_SSL_CTX(SSL *ssl, SSL_CTX *ctx)
+ 
+     /*
+      * The ClientHello extensions collected so far are indexed by the custom
+-     * extensions of the previous SSL_CTX.  Have them collected again before
+-     * any custom extension is parsed.
++     * extensions of the previous CERT.  Have them collected again before any
++     * custom extension is parsed.
+      */
+     if (sc->clienthello != NULL)
+-        sc->clienthello->ctx_switched = 1;
++        sc->clienthello->cert_replaced = 1;
+ 
+     return ssl->ctx;
+ 
+diff --git a/ssl/ssl_local.h b/ssl/ssl_local.h
+index 4cb7dbaa7944..39cd574f7c89 100644
+--- a/ssl/ssl_local.h
++++ b/ssl/ssl_local.h
+@@ -667,8 +667,11 @@ typedef struct {
+     PACKET extensions;
+     size_t pre_proc_exts_len;
+     RAW_EXTENSION *pre_proc_exts;
+-    /* Set when SSL_set_SSL_CTX() switches to another SSL_CTX */
+-    int ctx_switched;
++    /*
++     * Set when SSL_set_SSL_CTX() or SSL_copy_session_id() replaces the
++     * connection's CERT, and with it the custom extensions
++     */
++    int cert_replaced;
+ } CLIENTHELLO_MSG;
+ 
+ /*
+diff --git a/ssl/statem/statem_srvr.c b/ssl/statem/statem_srvr.c
+index e0d88f62fd54..3f185f070239 100644
+--- a/ssl/statem/statem_srvr.c
++++ b/ssl/statem/statem_srvr.c
+@@ -1749,12 +1749,13 @@ err:
+ 
+ /*
+  * Collect the ClientHello extensions again, after a callback that may have
+- * switched the connection to another SSL_CTX.
++ * replaced the connection's CERT, by switching to another SSL_CTX with
++ * SSL_set_SSL_CTX(), or with SSL_copy_session_id().
+  *
+- * The collected extensions are indexed by the custom extensions of the SSL_CTX
+- * in use when they were collected, and the new SSL_CTX may have a different
+- * set.  Nothing is done when the SSL_CTX has not been switched since they
+- * were last collected, or when neither set has any custom extensions.
++ * The collected extensions are indexed by the custom extensions of the CERT
++ * in use when they were collected, and the new CERT may have a different
++ * set.  Nothing is done when the CERT has not been replaced since they were
++ * last collected, or when neither set has any custom extensions.
+  *
+  * The built-in extensions keep their positions.  Those already parsed stay
+  * marked as parsed, so that they are not parsed a second time.
+@@ -1781,9 +1782,9 @@ static int recollect_client_hello_exts(SSL_CONNECTION *s,
+     size_t i;
+     int ret;
+ 
+-    if (!clienthello->ctx_switched)
++    if (!clienthello->cert_replaced)
+         return 1;
+-    clienthello->ctx_switched = 0;
++    clienthello->cert_replaced = 0;
+     if (clienthello->pre_proc_exts_len == TLSEXT_IDX_num_builtins
+         && s->cert->custext.meths_count == 0)
+         return 1;
+@@ -1849,8 +1850,8 @@ static int early_post_process_client_hello(SSL_CONNECTION *s)
+     }
+ 
+     /*
+-     * The callback may have switched to an SSL_CTX with a different set of
+-     * custom extensions, possibly in an earlier call that returned
++     * The callback may have replaced the CERT with one that has a different
++     * set of custom extensions, possibly in an earlier call that returned
+      * SSL_CLIENT_HELLO_RETRY.
+      */
+     if (!recollect_client_hello_exts(s, clienthello)) {
+@@ -2088,14 +2089,23 @@ static int early_post_process_client_hello(SSL_CONNECTION *s)
+     /*
+      * The callbacks called since the extensions were last collected, such as
+      * the PSK callbacks and the ticket key and decrypt callbacks, may also
+-     * have switched to another SSL_CTX.  No custom extension has been parsed
+-     * yet.
++     * have replaced the CERT.  No custom extension has been parsed yet.
+      */
+     if (!recollect_client_hello_exts(s, clienthello)) {
+         /* SSLfatal() already called */
+         goto err;
+     }
+ 
++    /*
++     * The parse below indexes the collected extensions by the custom
++     * extensions of the current CERT, so their numbers must agree.
++     */
++    if (!ossl_assert(clienthello->pre_proc_exts_len
++            == TLSEXT_IDX_num_builtins + s->cert->custext.meths_count)) {
++        SSLfatal(s, SSL_AD_INTERNAL_ERROR, ERR_R_INTERNAL_ERROR);
++        goto err;
++    }
++
+     /* TLS extensions */
+     if (!tls_parse_all_extensions(s, SSL_EXT_CLIENT_HELLO,
+             clienthello->pre_proc_exts, NULL, 0, 1)) {
+diff --git a/test/sslapitest.c b/test/sslapitest.c
+index e4cdf946ebe2..732cc562899e 100644
+--- a/test/sslapitest.c
++++ b/test/sslapitest.c
+@@ -12383,6 +12383,109 @@ end:
+     return testresult;
+ }
+ 
++/*
++ * SSL_copy_session_id() replaces the connection's CERT, and with it the custom
++ * extensions, but the connection keeps its own SSL_CTX.  When the ClientHello
++ * callback calls it, the ClientHello extensions must be collected again for
++ * the new CERT, as they are after SSL_set_SSL_CTX(), and the copied CERT must
++ * get the custom extension the client sent.
++ */
++struct copy_session_id_cust_ext_st {
++    SSL *src; /* Its CERT has the custom extension the client sends */
++    int retry;
++    int copied;
++};
++
++static int copy_session_id_ch_cb(SSL *s, int *al, void *arg)
++{
++    struct copy_session_id_cust_ext_st *data = arg;
++
++    if (data->copied)
++        return SSL_CLIENT_HELLO_SUCCESS;
++    data->copied = 1;
++    if (!SSL_copy_session_id(s, data->src)) {
++        *al = SSL_AD_INTERNAL_ERROR;
++        return SSL_CLIENT_HELLO_ERROR;
++    }
++    return data->retry ? SSL_CLIENT_HELLO_RETRY : SSL_CLIENT_HELLO_SUCCESS;
++}
++
++/*
++ * Test 0: The copied CERT has 64 custom extensions and the original none, and
++ *         the callback returns success
++ * Test 1: As test 0, but the callback returns retry, so the handshake goes on
++ *         in a later call of the callback
++ * Test 2: Both CERTs have one custom extension, but not the same one
++ */
++static int test_copy_session_id_custom_exts(int idx)
++{
++    SSL_CTX *sctx = NULL, *newsctx = NULL, *cctx = NULL;
++    SSL *serverssl = NULL, *clientssl = NULL, *src = NULL;
++    struct copy_session_id_cust_ext_st cbdata;
++    int parsed = 0; /* Times the copied CERT parsed the client's extension */
++    unsigned int i, first = idx == 2 ? 0x3f : 0;
++    int testresult = 0;
++
++    memset(&cbdata, 0, sizeof(cbdata));
++
++    if (!TEST_true(create_ssl_ctx_pair(libctx, TLS_server_method(),
++            TLS_client_method(), 0, 0, &sctx, &cctx, cert, privkey))
++        || !TEST_true(create_ssl_ctx_pair(libctx, TLS_server_method(), NULL,
++            0, 0, &newsctx, NULL, cert, privkey)))
++        goto end;
++
++    /* newsctx has 0xff10 to 0xff4f, or just 0xff4f in test 2 */
++    for (i = first; i < 0x40; i++)
++        if (!TEST_true(SSL_CTX_add_custom_ext(newsctx, 0xff10 + i,
++                SSL_EXT_CLIENT_HELLO, NULL, NULL, NULL,
++                cust_ext_switch_parse_cb, &parsed)))
++            goto end;
++
++    /* In test 2 sctx has 0xff10, which the client does not send */
++    if (idx == 2
++        && !TEST_true(SSL_CTX_add_custom_ext(sctx, 0xff10,
++            SSL_EXT_CLIENT_HELLO, NULL, NULL, NULL, NULL, NULL)))
++        goto end;
++
++    /* The client sends 0xff4f empty */
++    if (!TEST_true(SSL_CTX_add_custom_ext(cctx, 0xff4f, SSL_EXT_CLIENT_HELLO,
++            NULL, NULL, NULL, NULL, NULL)))
++        goto end;
++
++    if (!TEST_ptr(src = SSL_new(newsctx)))
++        goto end;
++    cbdata.src = src;
++    cbdata.retry = idx == 1;
++    SSL_CTX_set_client_hello_cb(sctx, copy_session_id_ch_cb, &cbdata);
++
++    if (!TEST_true(create_ssl_objects(sctx, cctx, &serverssl, &clientssl,
++            NULL, NULL)))
++        goto end;
++
++    if (cbdata.retry
++        && (!TEST_false(create_ssl_connection(serverssl, clientssl,
++                SSL_ERROR_WANT_CLIENT_HELLO_CB))
++            || !TEST_int_eq(SSL_get_error(serverssl, -1),
++                SSL_ERROR_WANT_CLIENT_HELLO_CB)))
++        goto end;
++
++    if (!TEST_true(create_ssl_connection(serverssl, clientssl,
++            SSL_ERROR_NONE))
++        || !TEST_ptr_eq(SSL_get_SSL_CTX(serverssl), sctx)
++        || !TEST_int_eq(parsed, 1))
++        goto end;
++
++    testresult = 1;
++end:
++    SSL_free(serverssl);
++    SSL_free(clientssl);
++    SSL_free(src);
++    SSL_CTX_free(sctx);
++    SSL_CTX_free(newsctx);
++    SSL_CTX_free(cctx);
++    return testresult;
++}
++
+ /*
+  * A callback run during the handshake may switch the connection to another
+  * SSL_CTX with SSL_set_SSL_CTX(). Subsequent accesses to the current context
+@@ -16353,6 +16456,7 @@ int setup_tests(void)
+     ADD_ALL_TESTS(test_ctx_switch_frees_old_ctx, 5);
+     ADD_ALL_TESTS(test_sigalg_ctx_switch_cert_cb, 2);
+     ADD_TEST(test_copy_session_id_ctx_mismatch);
++    ADD_ALL_TESTS(test_copy_session_id_custom_exts, 3);
+ #ifndef OPENSSL_NO_TLS1_2
+     ADD_TEST(test_sigalg_ctx_switch_reneg);
+ #endif
