@@ -1,0 +1,106 @@
+From f0c60eb2fff0765eec5c99a730de9a0a2b6c1d9c Mon Sep 17 00:00:00 2001
+From: Uros Bizjak <ubizjak@gmail.com>
+Date: Thu, 17 Dec 2026 16:32:03 +0100
+Subject: [PATCH] i386: Do not convert volatile stores to and/or with -Oz
+ [PR129634]
+
+With -Oz, a peephole2 pattern converts "mov $0,mem" to the shorter
+"and $0,mem" and "mov $-1,mem" to the shorter "or $-1,mem".  Unlike
+the move, these instructions also read their memory operand, so a
+store to a volatile object gains a read of that object.
+
+The *mov<mode>_and and *mov<mode>_or insns can also be matched after
+reload by passes that re-recognize a store with an added flags clobber,
+such as late-combine and fold-mem-offsets.  With -Oz they are not split
+back to a move.
+
+Reject volatile memory locations in the peephole2 pattern and in the
+*mov<mode>_and and *mov<mode>_or insn conditions.  While there, use
+const0_or_m1_operand predicate for the constant operand of the
+peephole2 pattern.
+
+	PR target/129634
+
+gcc/ChangeLog:
+
+	* config/i386/i386.md (*mov<mode>_and): Reject volatile memory
+	locations.
+	(*mov<mode>_or): Ditto.
+	(-Oz mov $0,mem and mov $-1,mem peephole2): Ditto.  Use
+	const0_or_m1_operand predicate for operand 1.
+
+gcc/testsuite/ChangeLog:
+
+	* gcc.target/i386/pr129634.c: New test.
+
+(cherry picked from commit 5c26d5f506db0c53ebbf068e8b724c333ee1b3db)
+---
+ gcc/config/i386/i386.md                  | 12 +++++++-----
+ gcc/testsuite/gcc.target/i386/pr129634.c | 19 +++++++++++++++++++
+ 2 files changed, 26 insertions(+), 5 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr129634.c
+
+diff --git a/gcc/config/i386/i386.md b/gcc/config/i386/i386.md
+index b3f0d560c123..3c4b0001e90b 100644
+--- a/gcc/config/i386/i386.md
++++ b/gcc/config/i386/i386.md
+@@ -2451,7 +2451,7 @@
+   [(set (match_operand:SWI248 0 "memory_operand" "=m")
+ 	(match_operand:SWI248 1 "const0_operand"))
+    (clobber (reg:CC FLAGS_REG))]
+-  "reload_completed"
++  "reload_completed && !MEM_VOLATILE_P (operands[0])"
+   "and{<imodesuffix>}\t{%1, %0|%0, %1}"
+   "&& !(optimize_insn_for_size_p () && optimize_size > 1)"
+   [(set (match_dup 0) (match_dup 1))]
+@@ -2466,7 +2466,8 @@
+   [(set (match_operand:SWI248 0 "nonimmediate_operand" "=rm")
+ 	(match_operand:SWI248 1 "constm1_operand"))
+    (clobber (reg:CC FLAGS_REG))]
+-  "reload_completed"
++  "reload_completed
++   && !(MEM_P (operands[0]) && MEM_VOLATILE_P (operands[0]))"
+   "or{<imodesuffix>}\t{%1, %0|%0, %1}"
+   "&& !(optimize_insn_for_size_p () && optimize_size > 1)"
+   [(set (match_dup 0) (match_dup 1))]
+@@ -3008,11 +3009,12 @@
+ 
+ ;; With -Oz, transform mov $0,mem to the shorter and $0,mem.
+ ;; Likewise, transform mov $-1,mem to the shorter or $-1,mem.
++;; Reject volatile locations, and/or would also read the memory.
+ (define_peephole2
+   [(set (match_operand:SWI248 0 "memory_operand")
+-	(match_operand:SWI248 1 "const_int_operand"))]
+-  "(operands[1] == const0_rtx || operands[1] == constm1_rtx)
+-   && optimize_insn_for_size_p () && optimize_size > 1
++	(match_operand:SWI248 1 "const0_or_m1_operand"))]
++  "optimize_insn_for_size_p () && optimize_size > 1
++   && !MEM_VOLATILE_P (operands[0])
+    && peep2_regno_dead_p (0, FLAGS_REG)"
+   [(parallel [(set (match_dup 0) (match_dup 1))
+               (clobber (reg:CC FLAGS_REG))])])
+diff --git a/gcc/testsuite/gcc.target/i386/pr129634.c b/gcc/testsuite/gcc.target/i386/pr129634.c
+new file mode 100644
+index 000000000000..0e2086bde8b2
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr129634.c
+@@ -0,0 +1,19 @@
++/* PR target/129634 */
++/* { dg-do compile } */
++/* { dg-options "-Oz -masm=att" } */
++/* { dg-final { scan-assembler-not "\tand\[wlq\]\t" } } */
++/* { dg-final { scan-assembler-not "\tor\[wlq\]\t" } } */
++
++/* A store to a volatile object must not read the object, so -Oz
++   must not use the shorter "and $0,mem" and "or $-1,mem" forms.  */
++
++volatile int vint;
++volatile short vshort;
++volatile long vlong;
++
++void zero_int (void) { vint = 0; }
++void ones_int (void) { vint = -1; }
++void zero_short (void) { vshort = 0; }
++void ones_short (void) { vshort = -1; }
++void zero_long (void) { vlong = 0; }
++void ones_long (void) { vlong = -1; }
