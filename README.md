@@ -10,13 +10,12 @@ tools without changing the base image.
 
 ![kaetzli logo](./kaetzli.jpeg)
 
-kaetzli runs in QEMU and Firecracker on Linux, and in Apple's Virtualization.framework on
-Apple silicon. Its EROFS root is read-only and needs a separate kernel and command line to
-boot. Builds use pinned source archives and a pinned Debian builder image, with Go and Rust
-toolchains pinned separately. kaetzli is not a self-hosting Linux From Scratch build. The
-base system includes systemd, glibc, bash, coreutils, networking tools, and the libraries
-and utilities required by `crun`. It has no package manager and is not intended for physical
-hardware.
+kaetzli runs in QEMU on Linux and macOS. Its EROFS root is read-only and needs a separate
+kernel and command line to boot. Builds use pinned source archives and a pinned Debian
+builder image, with Go and Rust toolchains pinned separately. kaetzli is not a self-hosting
+Linux From Scratch build. The base system includes systemd, glibc, bash, coreutils,
+networking tools, and the libraries and utilities required by `crun`. It has no package
+manager and is not intended for physical hardware.
 
 ## Images and extensions
 
@@ -83,8 +82,7 @@ top of kaetzli, and [`examples/grind`](examples/grind/README.md) for a finished 
 The project builds and publishes OCI images for `amd64` and `arm64`. Building from source
 requires Podman. Fetching a release snapshot requires `curl`; fetching artifacts from a CI
 run with `fetch-image.sh --run` also requires an authenticated GitHub CLI (`gh`). QEMU can
-run with or without KVM, though KVM improves performance. Firecracker requires KVM on Linux.
-Virtualization.framework support is for Apple silicon. The Kubernetes demo needs KVM and
+run with or without KVM, though KVM improves performance. The Kubernetes demo needs KVM and
 about 8 GB of RAM.
 
 ## Build

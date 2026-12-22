@@ -10,9 +10,8 @@ The image already provides a read-only dm-verity root, persistent `/var`, Podman
 rootless container support in extensions, and SSH access through boot credentials. Its
 kernel includes virtiofs, vsock, balloon, RNG, and virtio-console support for this VM path.
 
-`tools/boot-vz.sh` provides a manual vfkit boot path for Apple silicon. It does not manage
-VM lifecycles or provide the host socket, port forwarding, and file sharing expected of a
-container host.
+The launcher runs named VMs with QEMU on macOS. It does not provide the host socket,
+dynamic port forwarding, and file sharing expected of a container host.
 
 ## Work required
 

@@ -1,5 +1,5 @@
 """A stand-in for the host's ssh client in python/tests/test_boot_golden.py, for
-tools/ssh.sh's `ssh -F config -l <login> kaetzli ...`: it answers as argv[1]'s JSON says
+kaetzli.boot.ssh's `ssh -F config -l <login> kaetzli ...`: it answers as argv[1]'s JSON says
 for that login, {"root": [stdout, rc], ...}, and refuses a login it does not name."""
 
 import json

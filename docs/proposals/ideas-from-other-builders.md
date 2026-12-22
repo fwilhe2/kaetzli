@@ -483,8 +483,7 @@ done with it, not before.
   kernel already has `BINFMT_MISC` and `VIRTIO_FS`. systemd is built `-Dbinfmt=false`,
   so either ship a small oneshot unit like podman-machine-os does (it is a shell script,
   which constraint 5 allows) or enable systemd-binfmt and ship a `binfmt.d` file; the
-  latter cannot do the mount, so the unit is simpler. vfkit needs `--device rosetta,...`
-  in `tools/boot-vz.sh`.
+  latter cannot do the mount, so the unit is simpler. vfkit needs `--device rosetta,...`.
 - **Clock correction after host sleep.** LinuxKit, `pkg/host-timesync-daemon/`: a daemon
   listening on an `AF_VSOCK` port that, on each connection, reads `/dev/rtc0` and sets the
   system time, so the host can resync the guest after a suspend that leaves the clock too

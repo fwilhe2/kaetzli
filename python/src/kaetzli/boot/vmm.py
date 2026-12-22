@@ -73,7 +73,7 @@ def vsock_usable() -> bool:
 
 
 def extract_vmlinux(bzimage: str, out: str) -> None:
-    """tools/lib.sh's extract_vmlinux: the ELF in the bzImage's gzip payload."""
+    """The ELF in the bzImage's gzip payload."""
     data = Path(bzimage).read_bytes()
     off = data.find(b"\x1f\x8b\x08")
     if off < 0:

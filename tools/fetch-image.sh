@@ -113,7 +113,7 @@ fi
 
 die() { echo "error: $*" >&2; exit 1; }
 
-# sha256sum on Linux, shasum on macOS, where boot-vz.sh users run this: bash 3.2, BSD tools.
+# sha256sum on Linux, shasum on macOS, where the launcher runs too: bash 3.2, BSD tools.
 sha256() {
     if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }

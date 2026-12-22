@@ -1,6 +1,6 @@
 """test/ssh.py: boot the image with systemd as PID 1 and log into it over ssh, so that a
 change which leaves the image with a daemon that will not start, no host key, a PAM stack
-that refuses or a tools/ssh.sh that cannot get in fails CI instead of being discovered by
+that refuses or a login from the host that cannot get in fails CI instead of being discovered by
 somebody trying to use the machine.
 
     ./test/ssh.py [rootfs.erofs] [bzImage]
@@ -28,17 +28,16 @@ pam_systemd) with no forward and no host in the way, which is why it also checks
 $XDG_SESSION_ID, the one cheap piece of evidence that the session was registered with
 logind rather than merely authenticated.
 
-The third is the way somebody actually uses it: from the host, through tools/ssh.sh,
-with the ephemeral key Machine.ssh_setup generated and the guest was handed as a systemd
+The third is the way somebody actually uses it: from the host, with ssh and the
+ephemeral key Machine.ssh_setup generated and the guest was handed as a systemd
 credential at boot. That is the qemu port forward, the kernel-command-line credential
 and the Match block in sshd_config, none of which the second round touches. It runs
 *after* the second on purpose: that round overwrote /root/.ssh/authorized_keys with the
 guest's own key, so whatever systemd's provision.conf copied there at boot is gone, and
 a login now can only have been authorized by the credential where PID 1 put it, in
 /run/credentials/@system, which is the path every later boot of the same disk depends
-on. It needs an ssh client on the host, which every CI runner image has. That round
-passes --root; a last login with tools/ssh.sh's default then has to arrive as `user`
-with /run/user/1000, its own session.
+on. It needs an ssh client on the host, which every CI runner image has. That round is
+root's; a last login then has to arrive as `user` with /run/user/1000, its own session.
 
 A fourth, only when PREBUILT names a directory of binaries test/prebuilt.sh compiled:
 copy them in over that same login and run them. It rides on this test because this is
@@ -112,12 +111,21 @@ DIAGNOSE = (
 _NOTHING = r"(?!)"
 
 
-def host_ssh(ssh_dir: str, *args: str) -> tuple[str, int]:
-    """tools/ssh.sh's answer (stdout and stderr together, without the final newlines, as
+def host_ssh(ssh_dir: str, login: str, command: str) -> tuple[str, int]:
+    """The host's ssh client's answer (stdout and stderr together, without the final newlines, as
     bash's $(...) has it) and its status."""
     p = subprocess.run(
-        ["tools/ssh.sh", *args],
-        env={**os.environ, "SSH_DIR": ssh_dir},
+        [
+            "ssh",
+            "-F",
+            f"{ssh_dir}/config",
+            "-l",
+            login,
+            "kaetzli",
+            "-o",
+            "ConnectTimeout=10",
+            command,
+        ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -127,25 +135,20 @@ def host_ssh(ssh_dir: str, *args: str) -> tuple[str, int]:
 
 
 def from_host(guest: Guest, ssh_dir: str, port: int | None) -> None:
-    """Rounds three and four: tools/ssh.sh as root, retried, then as user, once."""
+    """Rounds three and four: ssh as root, retried, then as user, once."""
     print(
-        f">> logging in from the host, through tools/ssh.sh and the forward on port {port}",
+        f">> logging in from the host, through the forward on port {port}",
         flush=True,
     )
     # `id -un` and whether there is a session id, in one answer, so a single connection
     # proves both. No marker: this is ssh's stdout, not a console that echoes what is
     # typed, and the comparison is exact.
     while True:
-        out, rc = host_ssh(
-            ssh_dir, "--root", "-o", "ConnectTimeout=10",
-            'echo "$(id -un) ${XDG_SESSION_ID:+session}"',
-        )  # fmt: skip
+        out, rc = host_ssh(ssh_dir, "root", 'echo "$(id -un) ${XDG_SESSION_ID:+session}"')
         if rc == 0 and out == "root session":
             break
         if guest.clock() >= guest.deadline:
-            guest.fail(
-                f"tools/ssh.sh could not log in from the host (last answer: {out or 'nothing'})"
-            )
+            guest.fail(f"ssh could not log in from the host (last answer: {out or 'nothing'})")
         status = guest.watch(_NOTHING, min(RETRY, guest.deadline - guest.clock()))
         if status == "died":
             guest.fail("the guest died")
@@ -156,17 +159,13 @@ def from_host(guest: Guest, ssh_dir: str, port: int | None) -> None:
         flush=True,
     )
 
-    # And tools/ssh.sh's default, `user`, through the copy of the same credential
+    # And as `user`, through the copy of the same credential
     # kaetzli-home.conf made in /run/ssh-authorized-keys. The runtime directory is the
     # point: it is what rootless podman needs and what `su user` from a root session does
     # not give it, so the answer has to name /run/user/1000, not merely the account.
-    out, _ = host_ssh(
-        ssh_dir, "-o", "ConnectTimeout=10", 'echo "$(id -un) ${XDG_RUNTIME_DIR:-none}"'
-    )
+    out, _ = host_ssh(ssh_dir, "user", 'echo "$(id -un) ${XDG_RUNTIME_DIR:-none}"')
     if out != "user /run/user/1000":
-        guest.fail(
-            f"tools/ssh.sh did not log in as user with its own session (answer: {out or 'nothing'})"
-        )
+        guest.fail(f"ssh did not log in as user with its own session (answer: {out or 'nothing'})")
     print(">> ssh as user OK: its own session, with /run/user/1000", flush=True)
 
     prebuilt = os.environ.get("PREBUILT")
@@ -212,8 +211,7 @@ def main(argv: list[str]) -> int:
             raise Refused("ssh not found (install an openssh client)")
         b.machine.setup()
         b.machine.preflight()
-        # Its own directory rather than output/ssh, so running this does not take the key
-        # out from under a guest tools/boot-firecracker.sh is running. Gone with the guest.
+        # Its own directory, gone with the guest.
         ssh_dir = tempfile.mkdtemp()
         try:
             port = b.machine.ssh_setup(

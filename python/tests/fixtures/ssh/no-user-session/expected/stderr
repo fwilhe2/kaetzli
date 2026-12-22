@@ -1,4 +1,4 @@
->> ssh test FAILED: tools/ssh.sh did not log in as user with its own session (answer: user none)
+>> ssh test FAILED: ssh did not log in as user with its own session (answer: user none)
 >> last 80 lines of the console:
 [    0.000000] Linux version 7.3.1
 [    0.100000] Run /bin/bash as init process

@@ -22,8 +22,7 @@ command line:
 kaetzli start dev --credential example=value    # for this boot
 ```
 
-The guest reads the credential from `/run/credentials/@system/example`. This setting
-applies to QEMU boots. Firecracker and vfkit do not provide fw_cfg.
+The guest reads the credential from `/run/credentials/@system/example`.
 
 For a boot that does not get as far as ssh, use a shell as PID 1:
 `kaetzli run --rm --init /bin/bash`.
@@ -162,7 +161,7 @@ and source. Forward the guest port over SSH; gdbserver has no authentication.
 gdbserver 127.0.0.1:2345 --attach "$(pidof <program>)"
 
 # Host
-ssh -F output/ssh/config -N -L 2345:127.0.0.1:2345 kaetzli
+kaetzli ssh dev -N -L 2345:127.0.0.1:2345
 gdb -ex 'set sysroot rootfs' -ex 'target remote :2345' rootfs/usr/bin/<program>
 ```
 

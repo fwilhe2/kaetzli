@@ -3,8 +3,7 @@ and forward, a /var disk, system extensions.
 
 The launcher (go/internal/qemu) has the pc profile's command line too, for machines people
 keep: python/tests/test_launcher.py holds the two equal, and test_qemu_machine.py holds
-this one to a golden. tools/boot-firecracker.sh and boot-vz.sh give their VMMs the same
-kernel arguments.
+this one to a golden.
 
 The profile is the machine's shape, approximating the VMMs the kernel is built for by the
 devices they give a guest:

@@ -109,8 +109,8 @@ policy checks are done).
 
 - **Bash** for command sequences and exit codes: anything a package build sources
   (`builder/build-package.sh`, `packages/*/build.sh`, `env.sh`), thin podman/qemu/git
-  wrappers, scripts inside the assembly image. `tools/boot-vz.sh` and what it sources: bash 3.2
-  and BSD tools (macOS).
+  wrappers, scripts inside the assembly image. `tools/fetch-image.sh` also runs
+  on macOS: bash 3.2, BSD tools.
 - **Python** for the rest — parsing JSON or tool output, HTTP/GitHub, versions, joins, reports,
   CLIs with subcommands and state (`k8s-demo.py`). The default for new host code.
 - **Go** only where a static binary is the point (no Python there). The launcher, for Linux and
@@ -236,8 +236,6 @@ policy checks are done).
 # running and maintenance
 go run ./go/cmd/kaetzli start|run|ssh|console|stop|restart|list|update|snapshot ... [name]  # the launcher from go/: machines keeping /var; --image output
 go run ./go/cmd/kaetzli run --rm --image output  # once, console here (Ctrl-a x); --init /bin/bash
-./tools/boot-firecracker.sh           # KVM, ssh over vsock; boot-vz.sh (macOS, vfkit)
-./tools/ssh.sh [--root] [cmd...]      # passwordless ssh into those two
 ./tools/demo.sh [reset]               # fresh `kaetzli-demo` machine: verity, identity, sysext, a container
 ./tools/k8s-demo.py up|ps|kubectl|ssh|restart|down  # 3-node cluster, this checkout's build if any
 ./tools/build-extension.sh sysext|confext <name> <dir>  # → output/extensions|confexts/<name>.raw

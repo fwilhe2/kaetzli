@@ -179,13 +179,10 @@ and `argparse` plus dataclasses would make them much shorter. With `pytest`, the
 tests become test functions sharing fixtures (a booted machine, an ssh session), and
 `CONSOLE_BAD` becomes a fixture finaliser.
 
-Two constraints shape it. `tools/boot-vz.sh` runs on macOS and sources `qemu-lib.sh`;
-it can keep a small bash copy of what it needs or run the Python harness on macOS's own
-python3 (uv, which would have brought one, is ruled out: CLAUDE.md, *Host-side code*). And
-`tools/boot-qemu.sh` has to keep booting *the same machine* as CI, so the harness must
-expose its argv-building for interactive boots. Port it after 1–6 have settled the
-module layout, and keep the bash and Python harnesses side by side until every boot test
-has moved.
+One constraint shapes it: `tools/boot-qemu.sh` has to keep booting *the same machine* as
+CI, so the harness must expose its argv-building for interactive boots. Port it after
+1–6 have settled the module layout, and keep the bash and Python harnesses side by side
+until every boot test has moved.
 
 Begun. `kaetzli.qemu` is the harness: `machine` builds the command line (qemu_setup,
 qemu_preflight, qemu_ssh_setup, qemu_var_disk, qemu_sysexts, qemu_argv) and `console`
@@ -224,8 +221,8 @@ seven guests (clean, ss's `*` for IPv6, two rounds, an extra listener, a missing
 none, ss never done). One deliberate difference: a listener nobody expected now points at
 `EXPECTED` in `kaetzli.boot.listeners`, where the list lives, rather than the script.
 
-`test/ssh.sh` is `test/ssh.py`, its three rounds and PREBUILT's as before; the host's
-logins still go through `tools/ssh.sh`. Its golden adds a fake ssh client
+`test/ssh.sh` is `test/ssh.py`, its three rounds and PREBUILT's as before; the host logs
+in with plain `ssh`. Its golden adds a fake ssh client
 (`tests/fixtures/qemu/fake_ssh.py`) to the fake qemu, for seven guests: clean, a panic,
 no daemon, no login inside, the host refused, a root login without a session, `user`
 without its runtime directory. On a local image it agrees, with PREBUILT too, in ten
@@ -275,8 +272,7 @@ Its golden is three guests (clean, bpftool seeing nothing, a panic under perf); 
 local image it agrees in 19 seconds where bash took 33.
 
 `test/vmm.sh` is `test/vmm.py`, its microvm and vz rounds as before, with
-`extract_vmlinux` in Python beside it (`tools/lib.sh` keeps its own for
-`tools/boot-firecracker.sh`). Its golden is seven runs (both rounds, degraded, PCI on a
+`extract_vmlinux` in Python beside it. Its golden is seven runs (both rounds, degraded, PCI on a
 microvm, no entropy device, a login not on hvc0, a vmlinux without a PVH note, an unknown
 profile) against a fixture bzImage, a gzip payload holding a tiny ELF with (or without)
 the Xen note; it was recorded without the host's virtiofsd and vsock, by a worktree whose
@@ -312,10 +308,10 @@ than orphaning it with its key deleted, and `kaetzli.qemu` reads a machine-id fi
 trailing newline as bash's `$(cat)` did, not into the kernel command line.
 
 Since then `tools/vm.sh` and `tools/boot-qemu.py` have been replaced by the Go launcher
-([launcher.md](launcher.md)), and the bash harness is gone: `test_qemu_machine.py` holds the
-Python to a golden recorded from it, and `tools/vmm-lib.sh` is the little that
-`tools/boot-firecracker.sh` and `boot-vz.sh` share. Whether the tests become pytest functions sharing a booted machine
-is decided when there are enough of them to share one.
+([launcher.md](launcher.md)), and the bash harness is gone: `test_qemu_machine.py` holds
+the Python to a golden recorded from it. The Firecracker and vfkit boot scripts and
+`tools/ssh.sh` were deleted. Whether the tests become pytest functions sharing a booted
+machine is decided when there are enough of them to share one.
 
 Dependencies: `pexpect` (and `ptyprocess` through it), `pytest`.
 
@@ -337,7 +333,7 @@ Dependencies: `pexpect` (and `ptyprocess` through it), `pytest`.
 | `tools/prep.sh`, `fetch-sources.sh`, `build-image.sh`, `build-extension.sh`, `publish-oci.sh`, `merge-staging.sh`, `clean.sh`, `image-tags.sh`, `build-node-e2e.sh` | podman, tar and file operations in sequence |
 | `tools/dispatch-ci.sh` | `gh` and `git` in sequence: a check run, a dispatch, finding the run |
 | `tools/check-patches.sh`, `sync-patches.sh`, `patch-cves.sh` | patch and git invocations; `sync-patches.sh` is the largest and could move later |
-| `tools/boot-firecracker.sh`, `boot-vz.sh`, `ssh.sh`, `demo.sh` | thin wrappers that exec a VMM or ssh; `boot-vz.sh` must run on macOS's bash 3.2 |
+| `tools/demo.sh` | launcher and ssh commands in sequence |
 | `test/check-tree-hygiene.sh` | runs inside the assembly image; a few `find` calls |
 | `test/reproducible.sh`, `prebuilt.sh`, `oci.sh` | podman and git orchestration; they move only if the harness (item 7) gives them something |
 | inline `run:` steps in `.github/workflows/` | short; a step that outgrows a few lines becomes a script, and then this page applies |

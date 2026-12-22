@@ -86,7 +86,7 @@ when a newer one exists. It does not update itself.
 
 ## Open questions
 
-- **macOS Virtualization.framework**: `tools/boot-vz.sh` boots it through vfkit, and
+- **macOS Virtualization.framework**: the kernel has its devices (`test/vmm.py`), and
   [container-host.md](container-host.md) is about using the image as a Podman VM there. qemu
   with HVF is enough to start with; VZ would be a second backend, added when qemu falls
   short.
