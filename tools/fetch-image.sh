@@ -4,6 +4,7 @@
 #
 #     ./tools/fetch-image.sh                       # the latest snapshot release
 #     ./tools/fetch-image.sh --snapshot NAME       # an older one (docs/proposals/release.md)
+#     ./tools/fetch-image.sh --min-age 3d          # the newest that is at least that old (3d, 12h)
 #     ./tools/fetch-image.sh --run ID              # a CI run's artifacts (needs gh)
 #     ./tools/fetch-image.sh --disk [...]          # the bootable disk instead
 #
@@ -74,18 +75,23 @@ source tools/lib.sh
 
 REPO="fwilhe2/kaetzli"
 
-SNAPSHOT= RUN_ARG= DISK=0
+SNAPSHOT= RUN_ARG= DISK=0 MIN_AGE=
 while [ $# -gt 0 ]; do
     case "$1" in
         --snapshot) SNAPSHOT=${2:?--snapshot needs a name}; shift 2 ;;
         --run)      RUN_ARG=${2:?--run needs a run id}; shift 2 ;;
+        --min-age)  MIN_AGE=${2:?--min-age needs an age, 3d or 12h}; shift 2 ;;
         --disk)     DISK=1; shift ;;
-        -h|--help)  sed -n '5,8p' "$0" | sed 's/^#     //'; exit 0 ;;
+        -h|--help)  sed -n '5,9p' "$0" | sed 's/^#     //'; exit 0 ;;
         *) echo "error: unknown argument: $1 (see --help)" >&2; exit 2 ;;
     esac
 done
 [ -z "$SNAPSHOT" ] || [ -z "$RUN_ARG" ] || { echo "error: --snapshot or --run, not both" >&2; exit 2; }
 RUN_ARG=${RUN_ARG:-${ROOTFS_RUN:-}}
+[ -z "$MIN_AGE" ] || [ -z "$SNAPSHOT$RUN_ARG" ] ||
+    { echo "error: --min-age picks a snapshot; not with --snapshot or --run" >&2; exit 2; }
+[ -z "$MIN_AGE" ] || [[ "$MIN_AGE" =~ ^[0-9]{1,4}[dh]$ ]] ||
+    { echo "error: --min-age $MIN_AGE: not an age (3d or 12h)" >&2; exit 2; }
 
 # Defaults to the host's own architecture. ci.yml builds and boot-tests both amd64 and
 # arm64 in every run, tagging each artifact with the arch that produced it, so this has
@@ -178,9 +184,37 @@ latest_snapshot() {
         sed -n 's|.*/releases/tag/||p'
 }
 
+# The newest snapshot at least $1 (3d, 12h) old. A snapshot's name is its commit's time, UTC,
+# so names compare as times do. From GitHub's API: only the latest has a redirect to read.
+snapshot_older_than() {
+    local hours=$((10#${1%?})) cutoff api page=1 names found
+    case "$1" in *d) hours=$((hours * 24)) ;; esac
+    cutoff=$(($(date +%s) - hours * 3600))
+    # GNU date, or BSD's.
+    cutoff=$(date -u -d "@$cutoff" +%Y%m%d.%H%M%S 2>/dev/null || date -u -r "$cutoff" +%Y%m%d.%H%M%S)
+    case "$releases" in
+        https://github.com/*/releases) api="https://api.github.com/repos/${releases#https://github.com/}" ;;
+        *) echo "error: --min-age needs GitHub's list of releases, and $releases is none" >&2; return 1 ;;
+    esac
+    # Newest first, so the first page with one old enough has the newest such.
+    while :; do
+        fetch "$api?per_page=100&page=$page" "$tmp/releases.json" || return 1
+        names=$(grep -o '"tag_name": *"[0-9]\{8\}\.[0-9]\{6\}-[0-9][0-9]*"' "$tmp/releases.json" |
+            sed 's/.*"\([^"]*\)"$/\1/' || true)
+        [ -n "$names" ] || return 0
+        found=$(awk -v c="$cutoff" '(substr($0, 1, 15) "") <= (c "")' <<< "$names" | LC_ALL=C sort | tail -n 1)
+        if [ -n "$found" ]; then echo "$found"; return 0; fi
+        page=$((page + 1))
+    done
+}
+
 if [ -z "$RUN_ARG" ]; then
     command -v curl >/dev/null || die "curl not found"
     name=$SNAPSHOT
+    if [ -n "$MIN_AGE" ]; then
+        name=$(snapshot_older_than "$MIN_AGE") || die "could not list the snapshots of $releases"
+        [ -n "$name" ] || die "no published snapshot is $MIN_AGE old"
+    fi
     if [ -z "$name" ]; then
         name=$(latest_snapshot) || die "could not reach $releases/latest"
     fi
