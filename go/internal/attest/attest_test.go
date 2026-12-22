@@ -199,3 +199,43 @@ func TestFetchAsksTheAPIForTheDigest(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestGetSendsATokenOnlyWhenThereIsOne(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Authorization")
+	}))
+	defer srv.Close()
+	for _, c := range []struct{ gh, github, want string }{
+		{"", "", ""},
+		{"", "b", "Bearer b"},
+		{"a", "b", "Bearer a"},
+	} {
+		t.Setenv("GH_TOKEN", c.gh)
+		t.Setenv("GITHUB_TOKEN", c.github)
+		resp, err := Get(srv.Client(), srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got != c.want {
+			t.Errorf("GH_TOKEN=%q GITHUB_TOKEN=%q: sent %q, want %q", c.gh, c.github, got, c.want)
+		}
+	}
+}
+
+func TestARateLimitSaysWhatLiftsIt(t *testing.T) {
+	remaining := "0"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", remaining)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	if _, err := Fetch(srv.Client(), srv.URL, "o/r", [32]byte{}); err == nil || !strings.Contains(err.Error(), "GH_TOKEN") {
+		t.Errorf("rate limited: %v", err)
+	}
+	remaining = "7"
+	if _, err := Fetch(srv.Client(), srv.URL, "o/r", [32]byte{}); err == nil || strings.Contains(err.Error(), "GH_TOKEN") {
+		t.Errorf("another 403: %v", err)
+	}
+}

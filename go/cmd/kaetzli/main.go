@@ -1037,6 +1037,7 @@ host's is emulated). For one boot: --no-backup (a start on another image than th
 and -- ARGS for qemu itself.
 
 Machines: KAETZLI_HOME (default: the platform's data directory). Images: KAETZLI_CACHE.
+GH_TOKEN, if set, lifts the rate limit of GitHub's API, which attestations come from.
 `
 
 func main() {

@@ -104,8 +104,17 @@ func (c *Client) Names(api string) ([]string, error) {
 	const perPage = 100
 	var out []string
 	for page := 1; ; page++ {
-		var buf bytes.Buffer
-		if err := c.get(fmt.Sprintf("%s/repos/%s/releases?per_page=%d&page=%d", api, c.Repo, perPage, page), &buf); err != nil {
+		url := fmt.Sprintf("%s/repos/%s/releases?per_page=%d&page=%d", api, c.Repo, perPage, page)
+		resp, err := attest.Get(c.HTTP, url)
+		if err != nil {
+			return nil, err
+		}
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, attest.StatusError(url, resp)
+		}
+		if err != nil {
 			return nil, err
 		}
 		var releases []struct {
@@ -113,7 +122,7 @@ func (c *Client) Names(api string) ([]string, error) {
 			Draft      bool   `json:"draft"`
 			Prerelease bool   `json:"prerelease"`
 		}
-		if err := json.Unmarshal(buf.Bytes(), &releases); err != nil {
+		if err := json.Unmarshal(data, &releases); err != nil {
 			return nil, fmt.Errorf("the list of releases: %w", err)
 		}
 		for _, r := range releases {
