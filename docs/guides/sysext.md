@@ -18,6 +18,8 @@ incompatible base change requires extensions to be rebuilt.
   shim, running crun), crictl, and CNI plugins. Its configuration extension supplies the
   matching `/etc` entries, `/etc/containerd/config.toml` among them. containerd starts at
   boot, before a cloud's [user data](user-data.md) runs.
+- **`kubernetes-1.37`**: the same with the previous minor version's kubelet, kubeadm and
+  kubectl. Attach one of the two, not both ([Kubernetes versions](#kubernetes-versions)).
 - **`debug`**: strace, perf, bpftool, tcpdump, gdbserver, socat, and jq.
 
 The base provides the kernel, `crun`, `conmon`, and the libraries used by these extensions.
@@ -67,6 +69,27 @@ To build an extension from an existing directory tree:
 
 A sysext tree may contain `/usr` and `/opt`; a confext tree contains `/etc`. For a staged
 package tree, the image build uses `./tools/build-extension.sh staged <name>` internally.
+
+Several names in `EXTENSION="a b"` install the package's files into each.
+
+## Kubernetes versions
+
+`kubernetes` is the newest release, and moves to a new minor version when upstream does. A
+kubelet must not be newer than its API server, so a cluster that is still on the previous
+minor attaches that one's extension, which gets its patch releases:
+
+```sh
+./tools/vm.sh start node --ext kubernetes-1.37
+```
+
+To move a cluster up, run the newer `kubeadm upgrade apply` first, then replace the nodes
+with ones that attach `kubernetes`.
+
+When Kubernetes releases a minor version, the update's pull request fails
+`test/check-kubernetes-minors.py` until `packages/kubernetes-<minor>` exists for the one it
+leaves: copy the older package, set its version, checksum, `EXTENSION` and `UPSTREAM_NUM`,
+and name it in the `EXTENSION` of containerd, cri-tools and cni-plugins. Delete the oldest
+in the same change unless a cluster still needs it.
 
 ## Kubernetes node and demo
 

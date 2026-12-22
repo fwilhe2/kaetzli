@@ -9,6 +9,6 @@ URL="https://github.com/containerd/containerd/archive/refs/tags/v${VERSION}.tar.
 SHA256="8358a8a09b482f86dd16398503ec76841bb8ea9bc6facc3322d83a55fbd6dac4"
 LICENSE="Apache-2.0"
 CPE="cpe:2.3:a:linuxfoundation:containerd:${VERSION}:*:*:*:*:*:*:*"
-EXTENSION=kubernetes
+EXTENSION="kubernetes kubernetes-1.37"
 UPSTREAM_GITHUB="containerd/containerd"
 UPSTREAM_SED='s/^v//'

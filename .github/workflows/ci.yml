@@ -407,6 +407,10 @@ jobs:
       # python/'s venv on the 3.12 baseline (python/README.md).
       - *setup-python
 
+      # Not about the tree, but a bump to a new Kubernetes minor has to fail before it merges.
+      - name: Check the Kubernetes minor before the newest is kept
+        run: ./test/check-kubernetes-minors.py
+
       # Static checks; each is cheaper than finding the same thing in qemu.
       - name: Check for unresolved library dependencies
         run: ./test/check-rootfs-deps.py rootfs

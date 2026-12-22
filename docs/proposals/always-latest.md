@@ -127,11 +127,10 @@ Version skew is the largest of them.
    the new image. Either the first replaced control-plane node runs it, with a kubelet
    one minor ahead for the length of the upgrade (kubeadm's own guide upgrades kubeadm
    before the kubelet too), or the new kubeadm runs on an old node from `/var` or a
-   container. Needed, as well as one of those: a kubernetes extension per supported
-   minor version (`kubernetes-1.37`, `kubernetes-1.38` in the same snapshot), so the base
-   updates nightly while the cluster decides when to move to the next minor. "Latest
-   base" and "latest Kubernetes" are different decisions, and patch releases within a
-   minor can then follow nightly like everything else.
+   container. The base can update nightly while the cluster decides when to move to the
+   next minor, since the previous one has an extension of its own in the same snapshot
+   ([Kubernetes versions](../guides/sysext.md#kubernetes-versions)). "Latest base" and
+   "latest Kubernetes" are different decisions. Still missing: tooling for step 1.
 9. **No HA control plane in the tooling.** kubeadm supports several control-plane nodes,
    and replacing them one at a time needs that. `k8s-demo.py` makes one, so replacing it
    means a new cluster. What it would take:

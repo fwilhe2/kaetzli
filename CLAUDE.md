@@ -181,6 +181,7 @@ policy checks are done).
 ./test/kernel-parity.py <amd64> <arm64>   # the arches' kernel configs agree
 ./test/kernel-config-diff.py <old> <new> [src]  # what a kernel build turned on/off
 ./test/check-licenses.py
+./test/check-kubernetes-minors.py         # the minor before packages/kubernetes' has a package and extension
 ./test/check-image-files.sh               # assembled images vs test/image-files/
 ./test/check-tree-hygiene.sh <tree>       # nothing world-writable, no dangling symlink, no #! but sh/bash/nft/awk
 ./test/check-sbom.py                      # SPDX 2.3, provenance, describes the image
@@ -518,6 +519,12 @@ merge reloads PID 1: one that starts at boot needs `UpheldBy=` as well as `Wante
 - **netavark needs kernel symbols Docker's rules do not** (`NFT_FIB_INET`,
   `NF_CONNTRACK_MARK`); a missing one is a bare *"nft" did not return successfully* — feed
   `nft` its rules one at a time.
+
+**Kubernetes minors**: `packages/kubernetes` takes new minors; the previous one is
+`packages/kubernetes-<minor>` (`build.sh` a link, patch releases only) in an extension of its
+own name, which containerd, cri-tools and cni-plugins name too (`EXTENSION="a b"`). A bump to a
+new minor fails `check-kubernetes-minors.py` until a person adds that package
+(`docs/guides/sysext.md`).
 
 **The debug extension** (`EXTENSION=debug`; `docs/guides/debugging.md`):
 
