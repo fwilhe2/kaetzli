@@ -5,6 +5,7 @@ and run something on it that has to cross nodes to work.
     ./tools/k8s-demo.py up                  # boot and form the cluster, then return
     ./tools/k8s-demo.py kubectl get pods -A # kubectl from the host, against it
     ./tools/k8s-demo.py ssh 2 [cmd...]      # a root shell on k8s-2
+    ./tools/k8s-demo.py restart 2           # power k8s-2 off and start it again, /var and all
     ./tools/k8s-demo.py ps                  # the guests: running or not, ports, memory
     ./tools/k8s-demo.py down                # power everything off and delete its state
 
@@ -52,6 +53,9 @@ Overrides, from the environment:
   NODES          number of guests, the first is the control plane   (default 3)
   DATAPATH       flannel-nftables or calico-iptables (above)        (default flannel-nftables)
   K8S_EXTENSION  kubernetes, or an older minor's: kubernetes-1.37    (default kubernetes)
+  STORAGE        local-path: a StorageClass of that name, the default one, whose volumes
+                 are directories on the node's /var (Rancher's local-path-provisioner),
+                 and a Deployment with a claim on it              (default none)
   CP_MEM         RAM of the control plane in MB                      (default 3072)
   WORKER_MEM     RAM of each worker in MB                            (default 2048)
   CPUS           vCPUs per guest                                     (default 2)
@@ -81,6 +85,7 @@ import contextlib
 import dataclasses
 import hashlib
 import itertools
+import json
 import os
 import re
 import shlex
@@ -119,6 +124,18 @@ FLANNEL_SHA256 = "393bdbce53eb50c8eb97dd513b218518b7d6e7985dc7b889be956e112a7110
 # iptables dataplane through iptables-nft.
 CALICO_VERSION = "v3.32.4"
 CALICO_SHA256 = "9c85665dd77049c4dcb43f02a71d3b96e6fbf4b2e1a24fe7d9ff81ac491b076b"
+
+# Rancher's local-path-provisioner (deploy/local-path-storage.yaml at the release's tag),
+# kept in downloads/k8s/ likewise. Three edits, each checked: volumes go under /var (/opt is
+# part of the read-only root), the helper pod that makes and deletes them runs the image the
+# demo has anyway instead of an unpinned one from Docker Hub, and the class is the default.
+LOCAL_PATH_VERSION = "v0.0.39"
+LOCAL_PATH_SHA256 = "6e588dc255fea9799e13e5d34336fbd84fe1d9a9700acf61c6dd6138cc754103"
+LOCAL_PATH_DIR = "/var/lib/local-path-provisioner"
+
+AGNHOST = "registry.k8s.io/e2e-test-images/agnhost:2.53"
+
+STORAGES = ("none", "local-path")
 
 DATAPATHS = ("flannel-nftables", "calico-iptables")
 
@@ -253,6 +270,7 @@ class Cluster:
     k8s_version: str = ""
     datapath: str = "flannel-nftables"
     extension: str = "kubernetes"
+    storage: str = "none"
 
     @classmethod
     def from_env(cls, base: Machine, env=os.environ) -> Cluster:
@@ -266,6 +284,7 @@ class Cluster:
             timeout=float(env.get("TIMEOUT") or "300"),
             datapath=datapath(env),
             extension=extension(env),
+            storage=storage(env),
         )
 
     # --- the guests ------------------------------------------------------------------
@@ -538,6 +557,18 @@ nodeRegistration:
             )
             raise Failed(1)
 
+    def storage_demo(self) -> None:
+        """A StorageClass, and a claim on it that a pod writes to; storage_survives()
+        restarts the node under it."""
+        say(f"Storage: local-path-provisioner {LOCAL_PATH_VERSION}, volumes in {LOCAL_PATH_DIR}")
+        must(k("apply", "-f", "-", input=local_path_manifest()))
+        must(k("-n", "local-path-storage", "rollout", "status",
+               "deployment/local-path-provisioner", "--timeout=300s"))  # fmt: skip
+        must(k("apply", "-f", "-", input=KEEPER.encode()))
+        must(k("rollout", "status", "deployment/keeper", "--timeout=300s"))
+        must(k("exec", "deployment/keeper", "--", "sh", "-c", "echo kept > /data/marker && sync"))
+        must(k("get", "pvc,pv"))
+
     def up(self) -> None:
         down()
         STATE.mkdir(parents=True)
@@ -591,6 +622,8 @@ nodeRegistration:
         must(k("get", "pods", "-A", "-o", "wide"))
 
         self.demo()
+        if self.storage != "none":
+            self.storage_demo()
 
         second = node_name(2)
         print(
@@ -603,6 +636,38 @@ nodeRegistration:
             flush=True,
         )
 
+
+# One replica, replaced rather than doubled, with its data on a claim that names no class.
+KEEPER = f"""apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: keeper
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {{requests: {{storage: 64Mi}}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keeper
+spec:
+  replicas: 1
+  strategy: {{type: Recreate}}
+  selector:
+    matchLabels: {{app: keeper}}
+  template:
+    metadata:
+      labels: {{app: keeper}}
+    spec:
+      containers:
+        - name: agnhost
+          image: {AGNHOST}
+          args: [pause]
+          volumeMounts: [{{name: data, mountPath: /data}}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {{claimName: keeper}}
+"""
 
 DEMO = """apiVersion: apps/v1
 kind: Deployment
@@ -650,12 +715,106 @@ def _is_socket(path: str) -> bool:
 def start(m: Machine, extra: list[str], console: Path) -> None:
     """qemu in the background, its console in `console`; -pidfile in `extra` says where
     its pid is, which is how the other commands find it."""
-    with open(console, "wb") as log:
+    argv = [m.qemu, *m.argv(), *extra]
+    argv_file(console).write_text(json.dumps(argv))  # for restart()
+    spawn(argv, console, "wb")
+
+
+def argv_file(console: Path) -> Path:
+    return console.with_name(console.name.removesuffix(".console.log") + ".argv.json")
+
+
+def spawn(argv: list[str], console: Path, mode: str) -> None:
+    with open(console, mode) as log:
         subprocess.Popen(
-            [m.qemu, *m.argv(), *extra],
+            argv,
             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
             start_new_session=True,
         )  # fmt: skip
+
+
+def restart(n: int) -> None:
+    """Power node n off, if it runs, and start the same qemu again: its /var, and so its
+    identity in the cluster, stay. (A reboot in the guest ends its qemu: -no-reboot.)"""
+    name = node_name(n)
+    console = STATE / f"{name}.console.log"
+    if not argv_file(console).is_file():
+        raise Refused(f"no node {name} ({ME} up)")
+    pid = dict(pids()).get(name)
+    if pid is not None and alive(pid):
+        quiet_ssh(n, "systemctl", "poweroff")  # the connection may go before it answers
+        retry(120, f"{name} to power off", lambda: not alive(pid))
+    spawn(json.loads(argv_file(console).read_text()), console, "ab")
+    timeout = float(os.environ.get("TIMEOUT") or "300")
+    retry(timeout, f"node_ssh {n} true", lambda: quiet_ssh(n, "true"))
+
+
+def storage_survives() -> None:
+    """The claim's data after its node was powered off and started again."""
+    node = must(k("get", "pods", "-l", "app=keeper", "-o",
+                  "jsonpath={.items[0].spec.nodeName}", capture=True)).stdout.decode()  # fmt: skip
+    n = int(node.removeprefix("k8s-"))
+    say(f"Restarting {node}, which has the keeper's volume")
+    boot = out(n, "cat", "/proc/sys/kernel/random/boot_id")
+    restart(n)
+    if out(n, "cat", "/proc/sys/kernel/random/boot_id") == boot:
+        print(f"error: {node} did not restart", file=sys.stderr)
+        raise Failed(1)
+
+    # Asked of the container itself: for a while after the restart the API server still
+    # reports the pod as it was before.
+    def kept() -> bool:
+        p = k("exec", "deployment/keeper", "--", "cat", "/data/marker",
+              capture=True, stderr=subprocess.DEVNULL)  # fmt: skip
+        return p.returncode == 0 and p.stdout == b"kept\n"
+
+    retry(300, "the keeper to read its volume again", kept)
+    print(f"   the volume on {node} still has what was written to it", flush=True)
+
+
+def local_path_manifest() -> bytes:
+    path = Path(f"downloads/k8s/local-path-storage-{LOCAL_PATH_VERSION}.yaml")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file():
+        part = Path(f"{path}.part")
+        subprocess.run(
+            [*CURL_DOWNLOAD, "-o", str(part),
+             f"https://raw.githubusercontent.com/rancher/local-path-provisioner/{LOCAL_PATH_VERSION}/deploy/local-path-storage.yaml"],
+            check=True,
+        )  # fmt: skip
+        part.rename(path)
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != LOCAL_PATH_SHA256:
+        print(
+            f"error: {path} is not the manifest {LOCAL_PATH_VERSION} was pinned to — delete it "
+            "and try again",
+            file=sys.stderr,
+        )
+        path.unlink()
+        raise Failed(1)
+    return local_path_edit(data)
+
+
+LOCAL_PATH_EDITS = (
+    (b'"paths":["/opt/local-path-provisioner"]', f'"paths":["{LOCAL_PATH_DIR}"]'.encode()),
+    (b"image: docker.io/library/busybox\n", f"image: {AGNHOST}\n".encode()),
+    (
+        b"kind: StorageClass\nmetadata:\n  name: local-path\n",
+        b"kind: StorageClass\nmetadata:\n  name: local-path\n  annotations:\n"
+        b'    storageclass.kubernetes.io/is-default-class: "true"\n',
+    ),
+)
+
+
+def local_path_edit(data: bytes) -> bytes:
+    """LOCAL_PATH_VERSION's comment. As calico_edit: an anchor has to be there once."""
+    for anchor, edited in LOCAL_PATH_EDITS:
+        if data.count(anchor) != 1:
+            print(f"error: the local-path manifest has no single {anchor.decode()!r}",
+                  file=sys.stderr)  # fmt: skip
+            raise Failed(1)
+        data = data.replace(anchor, edited)
+    return data
 
 
 def flannel_manifest() -> bytes:
@@ -756,6 +915,13 @@ def datapath(env=os.environ) -> str:
     value = env.get("DATAPATH") or DATAPATHS[0]
     if value not in DATAPATHS:
         raise Refused(f"DATAPATH={value}: one of {', '.join(DATAPATHS)}")
+    return value
+
+
+def storage(env=os.environ) -> str:
+    value = env.get("STORAGE") or STORAGES[0]
+    if value not in STORAGES:
+        raise Refused(f"STORAGE={value}: one of {', '.join(STORAGES)}")
     return value
 
 
@@ -933,6 +1099,11 @@ def main(argv: list[str]) -> int:
             print(">> cluster gone")
         elif command == "kubectl":
             return k(*argv[1:]).returncode
+        elif command == "restart":
+            if len(argv) != 2 or not argv[1].isdigit():
+                print(f"{ME}: usage: {ME} restart <node number>", file=sys.stderr)
+                return 1
+            restart(int(argv[1]))
         elif command == "ps":
             ps_nodes()
         elif command == "ssh":

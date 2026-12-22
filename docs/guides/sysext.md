@@ -106,6 +106,10 @@ Start the included three-node demo with:
 ./tools/k8s-demo.py down
 ```
 
+Set `STORAGE=local-path` for a default StorageClass (Rancher's local-path-provisioner) whose
+volumes are directories on each node's `/var`: they survive `./tools/k8s-demo.py restart N`,
+belong to one node, and their requested size is not enforced.
+
 The demo uses KVM, about 8 GB of RAM, and container images from `registry.k8s.io` and
-`ghcr.io`. `test/sysext.py` verifies extension merging and dm-verity behavior; `test/k8s.py`
+`ghcr.io` (Docker Hub too, with `STORAGE`). `test/sysext.py` verifies extension merging and dm-verity behavior; `test/k8s.py`
 runs the cluster demo in CI.

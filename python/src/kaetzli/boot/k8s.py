@@ -9,6 +9,9 @@ cluster would take hours. Without a writable /dev/kvm it skips, with a note. Eac
 console is kept as output/k8s-test-<guest>.log, since `down` deletes output/k8s, or
 k8s-test-<datapath>-<guest>.log for a DATAPATH other than the default (CI runs both), and
 k8s-test-<extension>-<guest>.log for another K8S_EXTENSION.
+
+With STORAGE=local-path, the node that has the demo's volume is restarted, and the volume
+has to come back with its data.
 """
 
 from __future__ import annotations
@@ -44,8 +47,12 @@ def main(argv: list[str]) -> int:
             rc = k8s_demo.main([command])
             if rc:
                 return rc
+        if k8s_demo.storage() != "none":
+            k8s_demo.storage_survives()
         print(f">> k8s OK ({k8s_demo.extension()}, {k8s_demo.datapath()})")
         return 0
+    except k8s_demo.Failed as e:
+        return e.args[0] if e.args else 1
     finally:
         keep_logs()
 

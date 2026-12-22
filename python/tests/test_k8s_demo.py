@@ -175,6 +175,23 @@ def test_every_datapath_is_checked_on_the_nodes():
             assert subprocess.run(["bash", "-n", "-c", test]).returncode == 0
 
 
+def test_local_path_gets_var_the_demos_image_and_is_the_default_class():
+    manifest = b"\n".join(anchor for anchor, _ in k8s_demo.LOCAL_PATH_EDITS)
+    edited = k8s_demo.local_path_edit(manifest)
+    assert b"/opt/" not in edited and b"busybox" not in edited
+    assert b'"paths":["/var/lib/local-path-provisioner"]' in edited
+    assert b'is-default-class: "true"' in edited
+    with pytest.raises(k8s_demo.Failed):
+        k8s_demo.local_path_edit(manifest.replace(b"/opt/", b"/srv/"))
+
+
+def test_storage_defaults_to_none_and_refuses_others():
+    assert k8s_demo.storage({}) == "none"
+    assert k8s_demo.storage({"STORAGE": "local-path"}) == "local-path"
+    with pytest.raises(k8s_demo.Refused, match="one of none, local-path"):
+        k8s_demo.storage({"STORAGE": "ceph"})
+
+
 def test_nodes_boot_the_extension_asked_for(setup, monkeypatch):
     state, _ = setup
     monkeypatch.setattr(k8s_demo, "STATE", state)
@@ -186,3 +203,18 @@ def test_nodes_boot_the_extension_asked_for(setup, monkeypatch):
         for f in ("raw", "dm-verity"):
             shutil.copy(img / d / f"kubernetes.{f}", img / d / f"kubernetes-1.37.{f}")
     assert k8s_demo.Cluster.from_env(k8s_demo.base_machine()).extension == "kubernetes-1.37"
+
+
+def test_restart_runs_the_same_command_line_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(k8s_demo, "STATE", tmp_path)
+    monkeypatch.setattr(k8s_demo, "quiet_ssh", lambda n, *args: True)
+    with pytest.raises(k8s_demo.Refused, match="no node k8s-1"):
+        k8s_demo.restart(1)
+    console = tmp_path / "k8s-1.console.log"
+    k8s_demo.argv_file(console).write_text('["echo", "booted"]')
+    console.write_text("first boot\n")
+    k8s_demo.restart(1)
+    deadline = time.monotonic() + 10
+    while "booted" not in console.read_text() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert console.read_text() == "first boot\nbooted\n"

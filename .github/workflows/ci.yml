@@ -1012,7 +1012,10 @@ jobs:
             sudo udevadm trigger --name-match=kvm
           fi
 
+      # With a volume whose node is restarted under it.
       - name: Check a Kubernetes cluster
+        env:
+          STORAGE: local-path
         run: ./test/k8s.py artifacts/rootfs.erofs rootfs/boot/bzImage
 
       # The other common datapath: Calico with IPIP and its iptables dataplane, kube-proxy

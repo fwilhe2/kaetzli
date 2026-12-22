@@ -1,7 +1,9 @@
 # Persistent volumes for Kubernetes nodes
 
-**Status: proposal.** Clusters built with the Kubernetes extension, including the demo
-(`tools/k8s-demo.py`), do not provide a StorageClass or PersistentVolumes. A workload that
+**Status: partly implemented.** The demo provides a StorageClass with `STORAGE=local-path`
+(option 1), and `test/k8s.py` checks that a volume survives a restart of its node; the data
+disk (option 2) is not implemented. Without it, clusters built with the Kubernetes extension,
+including the demo (`tools/k8s-demo.py`), have no StorageClass or PersistentVolumes. A workload that
 requests storage with a PersistentVolumeClaim remains `Pending` with the message "no
 persistent volumes available for this claim and no storage class is set". Pods that depend
 on the claim also remain pending.
@@ -52,18 +54,17 @@ nothing on it provides storage either, and the usual quick fix does not work as 
 
 ## Proposed
 
-- Option 1 in `tools/k8s-demo.py`, as an opt-in (`STORAGE=local-path`), so the demo can
-  run stateful workloads, and `test/k8s.py` can check that a PVC binds, is written, and
-  survives a node reboot.
+- Option 1 in `tools/k8s-demo.py`, as an opt-in (`STORAGE=local-path`): done. The demo can
+  run stateful workloads, and `test/k8s.py` checks that a PVC binds, is written, and
+  survives a node restart.
 - Option 2 as the real fix: a data disk, kept out of `/var`, used by option 1 or 3.
 - Check the kernel config for option 4 (NFS client, iSCSI), so a CSI driver can at least
   be used; ship no host tools for it.
 
 ## Also found
 
-- **Node reboots end the demo node.** qemu runs with `-no-reboot`, and `k8s-demo.py` has
-  no command to start a stopped node again (`Cluster.boot_node` does it, with the node's
-  `/var` intact). A `k8s-demo.py start N` would make reboot tests possible.
+- **Node reboots end the demo node**, since qemu runs with `-no-reboot`. `k8s-demo.py
+  restart N` starts it again with its `/var` intact.
 - **Local images.** An image built on the host cannot be tried on the demo without a
   registry with a trusted certificate. `/etc` is writable now, so a demo option could put a
   local registry in `/etc/containerd/certs.d` on each node.
