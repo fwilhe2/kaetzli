@@ -4,7 +4,7 @@
 #     ./tools/boot-firecracker.sh
 #     ./tools/ssh.sh                      # from another terminal, over vsock
 #
-# Overrides, as for tools/boot-qemu.py:
+# Overrides, from the environment:
 #   ARCH, OUT, KERNEL, ROOTFS, INIT, MEM, CPUS, SSH, SSH_DIR, VAR_DISK, VAR_SIZE
 #   FIRECRACKER   the binary                       (default: firecracker on PATH)
 #   TAP           a tap device to give the guest a network (default: none, see below)
@@ -23,7 +23,7 @@
 #
 # ssh needs no network: the guest has a vsock device, systemd's ssh generator puts sshd on
 # vsock port 22 by itself, and Firecracker exposes the guest's vsock ports to the host as
-# a Unix socket that takes one "CONNECT <port>" line first. qemu_ssh_setup's SSH_PROXY is
+# a Unix socket that takes one "CONNECT <port>" line first. vmm_ssh_setup's SSH_PROXY is
 # that handshake, through socat, so ./tools/ssh.sh works exactly as it does for qemu.
 #
 # The network is opt-in, because Firecracker has no user-mode network: the guest gets a
@@ -43,7 +43,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-source test/qemu-lib.sh
+source tools/vmm-lib.sh
 
 ARCH=$(normalize_arch "${ARCH:-}")
 [ "$ARCH" = "$(normalize_arch)" ] ||
@@ -56,12 +56,12 @@ command -v "$FIRECRACKER" >/dev/null || {
     exit 1
 }
 [ -r /dev/kvm ] && [ -w /dev/kvm ] || { echo "error: Firecracker needs read-write /dev/kvm" >&2; exit 1; }
-[ -f "$KERNEL" ] || { echo "error: missing kernel: $KERNEL $QEMU_HINT" >&2; exit 1; }
-[ -f "$ROOTFS" ] || { echo "error: missing rootfs: $ROOTFS $QEMU_HINT" >&2; exit 1; }
+[ -f "$KERNEL" ] || { echo "error: missing kernel: $KERNEL $VMM_HINT" >&2; exit 1; }
+[ -f "$ROOTFS" ] || { echo "error: missing rootfs: $ROOTFS $VMM_HINT" >&2; exit 1; }
 [ -f "$(root_cmdline_file)" ] || { echo "error: missing $(root_cmdline_file)" >&2; exit 1; }
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"; [ -z "${QEMU_SSH_DIR:-}" ] || rm -rf "$QEMU_SSH_DIR"' EXIT
+trap 'rm -rf "$work"; [ -z "${VMM_SSH_DIR:-}" ] || rm -rf "$VMM_SSH_DIR"' EXIT
 
 kernel=$KERNEL
 if [ "$ARCH" = amd64 ]; then
@@ -79,13 +79,13 @@ vsock="$work/vsock"
 if [ "${SSH:-1}" = 1 ]; then
     command -v socat >/dev/null || { echo "error: ssh over vsock needs socat (or SSH=0)" >&2; exit 1; }
     SSH_PROXY="sh -c '{ printf \"CONNECT 22\\n\"; cat; } | socat - UNIX-CONNECT:$vsock'"
-    qemu_ssh_setup
-    append+="$QEMU_APPEND_EXTRA"
+    vmm_ssh_setup
+    append+="$VMM_SSH_APPEND"
     echo ">> ssh: ./tools/ssh.sh  (over vsock, key in $SSH_DIR, gone when Firecracker exits)"
 fi
 
-qemu_var_disk
-append+="${QEMU_VAR_APPEND:-}"
+vmm_var_disk
+append+="${VMM_VAR_APPEND:-}"
 drives='{ "drive_id": "root", "path_on_host": "'"$(realpath "$ROOTFS")"'", "is_root_device": false, "is_read_only": true }'
 [ -z "${VAR_DISK:-}" ] ||
     drives+=', { "drive_id": "var", "path_on_host": "'"$(realpath "$VAR_DISK")"'", "is_root_device": false, "is_read_only": false }'

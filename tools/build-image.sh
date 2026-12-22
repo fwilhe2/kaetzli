@@ -178,5 +178,5 @@ fi
 echo
 echo "done:"
 ls -lh output/rootfs.erofs output/kaetzli-disk-*.qcow2 output/kaetzli-oci.tar output/extensions/*.raw output/confexts/*.raw 2>/dev/null || true
-echo "boot it:  ./tools/boot-qemu.py   (or ./test/systemd.py output/rootfs.erofs rootfs/boot/bzImage;"
+echo "boot it:  ./tools/kaetzli.sh run --rm --image output   (or ./test/systemd.py output/rootfs.erofs rootfs/boot/bzImage;"
 echo "          the disk: ./test/disk.py, docs/guides/disk.md)"

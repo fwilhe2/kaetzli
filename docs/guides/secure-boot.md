@@ -65,7 +65,7 @@ option.
 ```sh
 ./tools/build-image.sh                 # also writes output/kaetzli.efi, unsigned
 ./tools/sign-uki.sh                    # a throwaway key; or --key K.pem --cert C.pem
-SECUREBOOT=output/secureboot ./tools/boot-qemu.py   # any kaetzli.qemu boot
+SECUREBOOT=output/secureboot ./test/systemd.py output/rootfs.erofs rootfs/boot/bzImage   # any boot test
 ./test/secureboot.py                   # what CI checks
 ```
 
@@ -75,7 +75,7 @@ Or without building: every snapshot release has `uki-<arch>.efi`, unsigned, and
 ```sh
 ./tools/fetch-image.sh
 ./tools/sign-uki.sh --key K.pem --cert C.pem output/boot-image/kaetzli.efi
-SECUREBOOT=output/secureboot ./tools/boot-qemu.py
+cd output/boot-image && SECUREBOOT=../secureboot ../../test/systemd.py rootfs.erofs bzImage
 ```
 
 ### Build the UKI

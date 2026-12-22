@@ -24,7 +24,7 @@ section 11 records what was considered and rejected, so it is not proposed again
 
 ## 1. Scan every boot's console for kernel and crash messages
 
-*Implemented:* `CONSOLE_BAD` and `console_check` in `test/qemu-lib.sh`. `test/verity.py`
+*Implemented:* `CONSOLE_BAD` and `console_check` in `kaetzli.qemu`. `test/verity.py`
 also exempts the panic's `Call Trace:`, and `test/sysext.py`'s tampered boot the emergency
 mode its failed mount ends in. `Call Trace:` is in the list from the start: KVM boots of
 every qemu test were clean with it.
@@ -36,14 +36,14 @@ PID: \d+ at`, `Kernel panic - not syncing`, `SIGSEGV|=11/SEGV`, `[Cc]ore dump`, 
 errors, `device-mapper: verity: ... data block ... is corrupted`, and emergency-shell
 banners.
 
-**Gap:** `test/qemu-lib.sh` defines only `QEMU_DIED` (`Kernel panic|Attempted to kill
+**Gap:** `kaetzli.qemu` defines only `QEMU_DIED` (`Kernel panic|Attempted to kill
 init|Requesting system (poweroff|reboot)`), which detects a guest that is gone. A kernel
 `WARNING:` or `BUG:`, a segfaulting daemon that systemd restarts, or a verity error on an
 extension all leave the guest running, and no test fails unless a unit ends up failed.
 
 **Implementation:**
 
-1. In `test/qemu-lib.sh`, beside `QEMU_DIED`, define the patterns as a variable so a test
+1. In `kaetzli.qemu`, beside `QEMU_DIED`, define the patterns as a variable so a test
    can extend or override it:
 
    ```sh
@@ -58,7 +58,7 @@ extension all leave the guest running, and no test fails unless a unit ends up f
 2. Add a `console_check` function that greps `$LOG` (with `grep -aE`, the log has control
    characters), strips `\r`, drops lines matching `${CONSOLE_BAD_EXEMPT:-}`, and on a match
    prints the first few lines and calls `fail` with the description of the pattern.
-3. Call it from the shared cleanup/exit path in `qemu-lib.sh`, so every test that sources
+3. Call it from the shared cleanup/exit path in `kaetzli.qemu`, so every test that sources
    it gets the check without editing each test. Only call it on the success path: a test
    that has already failed should report its own reason first.
 4. `test/verity.py` corrupts the image on purpose; set
@@ -130,7 +130,7 @@ files.
 
 **Implementation:**
 
-1. Add `test/listeners.py <image> <kernel>`, booting through `test/qemu-lib.sh` like the
+1. Add `test/listeners.py <image> <kernel>`, booting through `kaetzli.qemu` like the
    other tests. `ss` is in the base (iproute2). In the guest run
    `ss -Hlntup` and `ss -Hlnup`, and print each line with a marker.
 2. On the host, reduce each line to `proto address:port process`, then drop sockets bound
@@ -217,7 +217,7 @@ arguments: `init_on_alloc=1`, `slab_nomerge`, `pti=on`); LinuxKit, `pkg/sysctl/e
 [Kernel Self Protection Project](https://kspp.github.io/Recommended_Settings).
 
 **Gap:** `image/files/etc/sysctl.d/` holds three files, none about hardening, and the
-command line from `rootfs.cmdline` and `test/qemu-lib.sh` carries no hardening arguments.
+command line from `rootfs.cmdline` and `kaetzli.qemu` carries no hardening arguments.
 
 **Implementation:**
 
@@ -501,7 +501,7 @@ done with it, not before.
 
 - **In-guest A/B updates** (Talos's installer, Flatcar's update_engine and
   `generate_payload`, systemd-sysupdate): the VMM supplies both the kernel and the root
-  image from outside, so an update replaces files on the host, which `tools/vm.sh update`
+  image from outside, so an update replaces files on the host, which `kaetzli update`
   and `tools/fetch-image.sh` already do with verification. Every file CI builds on main
   carries a signed attestation, which `fetch-image.sh` verifies.
 - **UKI, Secure Boot and TPM measurement** (Talos `internal/pkg/uki`, `internal/pkg/secureboot`,

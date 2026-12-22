@@ -66,7 +66,7 @@ Overrides, from the environment:
   ROOTFS, KERNEL the image to boot. By default this checkout's own build when there is
                  one (output/rootfs.erofs from tools/build-image.sh, with the kernel it was
                  assembled from in rootfs/boot), and otherwise the one tools/fetch-image.sh
-                 downloaded from CI (OUT, ARCH as for tools/boot-qemu.py)
+                 downloaded from CI (OUT, ARCH as for tools/fetch-image.sh)
   EXTENSIONS     where extensions/<K8S_EXTENSION>.raw and confexts/ are: by
                  default next to ROOTFS, which is where both tools/build-image.sh and
                  tools/fetch-image.sh put them
@@ -368,7 +368,7 @@ class Cluster:
             retry(10, f"test -S {sock}", lambda sock=sock: _is_socket(sock))
 
     def node_machine(self, n: int) -> tuple[Machine, list[str]]:
-        """One node: the same machine tools/boot-qemu.py boots, plus a /var disk, a
+        """One node: the machine the boot tests boot, plus a /var disk, a
         hostname and the kubernetes extension, with its one NIC on the router's segment
         instead of a NAT of its own. Nothing about the network is configured on the node:
         the image's own 20-wired.network asks for DHCP, and the router's static lease
@@ -1041,7 +1041,7 @@ def _router_port() -> str:
 
 def base_machine(env=os.environ) -> Machine:
     """The image every guest boots, as `up` picks it: this checkout's build by default,
-    else what tools/fetch-image.sh downloaded (test/qemu-lib.sh's fetched_image_defaults)."""
+    else what tools/fetch-image.sh downloaded."""
     m = Machine.from_env(env, rootfs=env.get("ROOTFS", ""), kernel=env.get("KERNEL", ""),
                          init=env.get("INIT") or "/usr/lib/systemd/systemd")  # fmt: skip
     m.setup()

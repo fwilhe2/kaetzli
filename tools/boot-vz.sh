@@ -7,7 +7,7 @@
 #     ./tools/boot-vz.sh
 #     ./tools/ssh.sh                        # from another terminal, over vsock
 #
-# Overrides, as for tools/boot-qemu.py:
+# Overrides, from the environment:
 #   OUT, KERNEL, ROOTFS, INIT, MEM, CPUS, SSH, SSH_DIR, VAR_DISK, VAR_SIZE
 #   VFKIT    the binary                         (default: vfkit on PATH)
 #   SHARE    a host directory to share; in the guest: mount -t virtiofs share /mnt
@@ -29,25 +29,25 @@
 # generator puts sshd on vsock port 22 whenever the guest has a vsock device, and vfkit
 # forwards a Unix socket on the host to that port.
 #
-# This script and the parts of test/qemu-lib.sh it uses run on macOS's bash 3.2 and BSD
+# This script and the parts of tools/vmm-lib.sh it uses run on macOS's bash 3.2 and BSD
 # userland. Leave the guest with `poweroff`.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-source test/qemu-lib.sh
+source tools/vmm-lib.sh
 
-[ "$(uname -s)" = Darwin ] || { echo "error: Virtualization.framework is macOS-only; on Linux use tools/boot-qemu.py or tools/boot-firecracker.sh" >&2; exit 1; }
+[ "$(uname -s)" = Darwin ] || { echo "error: Virtualization.framework is macOS-only; on Linux use tools/kaetzli.sh or tools/boot-firecracker.sh" >&2; exit 1; }
 ARCH=$(normalize_arch "${ARCH:-}")
 [ "$ARCH" = arm64 ] || { echo "error: only Apple silicon (arm64) is supported" >&2; exit 1; }
 fetched_image_defaults
 VFKIT="${VFKIT:-vfkit}"
 command -v "$VFKIT" >/dev/null || { echo "error: $VFKIT not found (brew install vfkit, or set VFKIT=)" >&2; exit 1; }
-[ -f "$KERNEL" ] || { echo "error: missing kernel: $KERNEL $QEMU_HINT" >&2; exit 1; }
-[ -f "$ROOTFS" ] || { echo "error: missing rootfs: $ROOTFS $QEMU_HINT" >&2; exit 1; }
+[ -f "$KERNEL" ] || { echo "error: missing kernel: $KERNEL $VMM_HINT" >&2; exit 1; }
+[ -f "$ROOTFS" ] || { echo "error: missing rootfs: $ROOTFS $VMM_HINT" >&2; exit 1; }
 [ -f "$(root_cmdline_file)" ] || { echo "error: missing $(root_cmdline_file)" >&2; exit 1; }
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"; [ -z "${QEMU_SSH_DIR:-}" ] || rm -rf "$QEMU_SSH_DIR"' EXIT
+trap 'rm -rf "$work"; [ -z "${VMM_SSH_DIR:-}" ] || rm -rf "$VMM_SSH_DIR"' EXIT
 
 append="$(cat "$(root_cmdline_file)") console=hvc0 init=$INIT"
 append="$append systemd.set_credential=login.noauth:yes"
@@ -59,14 +59,14 @@ append="$append systemd.set_credential=login.noauth:yes"
 vsock=()
 if [ "${SSH:-1}" = 1 ]; then
     SSH_PROXY="nc -U $work/ssh.sock"
-    qemu_ssh_setup
-    append="$append$QEMU_APPEND_EXTRA"
+    vmm_ssh_setup
+    append="$append$VMM_SSH_APPEND"
     vsock=(--device "virtio-vsock,port=22,socketURL=$work/ssh.sock,connect")
     echo ">> ssh: ./tools/ssh.sh  (over vsock, key in $SSH_DIR, gone when the VM exits)"
 fi
 
-qemu_var_disk
-append="$append${QEMU_VAR_APPEND:-}"
+vmm_var_disk
+append="$append${VMM_VAR_APPEND:-}"
 var=()
 [ -z "${VAR_DISK:-}" ] || var=(--device "virtio-blk,path=$(realpath "$VAR_DISK")")
 share=()

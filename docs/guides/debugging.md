@@ -4,16 +4,14 @@ The base image includes tools for inspecting systemd, processes, networking, and
 containers. The optional `debug` system extension adds tracing, profiling, packet capture,
 and JSON utilities.
 
-Attach it when booting QEMU:
+Attach it to a machine of the launcher (`./tools/kaetzli.sh` in a checkout):
 
 ```sh
-SYSEXTS=debug ./tools/boot-qemu.py
-SYSEXTS="podman debug" ./tools/boot-qemu.py
-./tools/ssh.sh --root
+kaetzli start dev --ext podman,debug
+kaetzli ssh --root dev
 ```
 
-Use `tools/vm.sh start <name> --ext debug` to attach it to a persistent QEMU machine. The
-VM tools attach extension images as read-only dm-verity devices. You can also install an
+The VM tools attach extension images as read-only dm-verity devices. You can also install an
 extension under `/var/lib/extensions`; images loaded from that directory are not verified
 with dm-verity.
 
@@ -21,11 +19,14 @@ QEMU can pass extra systemd credentials through fw_cfg without placing them on t
 command line:
 
 ```sh
-QEMU_FWCFG_CREDENTIALS="example=value" ./tools/boot-qemu.py
+kaetzli start dev --credential example=value    # for this boot
 ```
 
 The guest reads the credential from `/run/credentials/@system/example`. This setting
 applies to QEMU boots. Firecracker and vfkit do not provide fw_cfg.
+
+For a boot that does not get as far as ssh, use a shell as PID 1:
+`kaetzli run --rm --init /bin/bash`.
 
 ## Start with the base tools
 
@@ -77,13 +78,13 @@ whether the `spectre_bhi=on` command-line option changes the guest report.
 No account has a password (`/etc/shadow` is all `*`). Access comes from credentials that
 the VMM passes to each boot, not from the image:
 
-- **Console.** `login.noauth=yes` (`test/qemu-lib.sh`) lets util-linux `login` skip the
+- **Console.** `login.noauth=yes` lets util-linux `login` skip the
   password check on the serial console and tty1. Only the getty units import it, so sshd
-  and `su` are unaffected. Whoever can reach the console already controls the VM: vm.sh
-  puts the console socket in a `0700` directory under `$XDG_RUNTIME_DIR`.
+  and `su` are unaffected. Whoever can reach the console already controls the VM. The
+  launcher keeps its socket, and qemu's control socket, in a directory only you can enter.
 - **SSH.** Keys only: `PasswordAuthentication no`, `KbdInteractiveAuthentication no`,
   `PermitRootLogin prohibit-password`. root's only key is the per-boot credential
-  `ssh.authorized_keys.root`, so a boot without one has no root SSH login. `vm.sh ssh`
+  `ssh.authorized_keys.root`, so a boot without one has no root SSH login. `kaetzli ssh`
   logs in as `user`, and as root only with `--root`. sudo is not an option, because the
   image has no setuid files.
 - **Exposure.** sshd listens on every interface in the guest, which a general-purpose
@@ -188,6 +189,6 @@ base's `lsfd` and `resolvectl` cover common `lsof` and `dig` use cases.
 `test/debug.py` checks the extension in a booted guest. Its packages install into
 `extensions/debug/`; `tools/build-image.sh` assembles the verified image.
 
-For an interactive QEMU boot, `Ctrl-a x` exits. `tools/vm.sh console <name>` attaches to a
-background VM's console (`Ctrl-]` detaches); its log is
-`output/vms/<name>/console.log`.
+`Ctrl-a x` ends a `kaetzli run`. `kaetzli console <name>` attaches to a background VM's
+console (`Ctrl-]` detaches); its log is `console.log` in the directory `kaetzli info <name>`
+shows.

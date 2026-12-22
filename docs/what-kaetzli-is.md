@@ -162,7 +162,7 @@ CI caches are limited to about two weeks. On the 1st and 15th of each month, `ma
 from scratch, including the builder and sources images. This catches builds that depend
 on stale cached data.
 
-The launcher (`kaetzli`, a static Go binary included in each release) and `tools/vm.sh` can
+The launcher (`kaetzli`, a static Go binary included in each release) can
 replace a machine's root while preserving `/var`. If a new snapshot fails to boot or does
 not provide SSH before the timeout, the launcher restarts with the last snapshot that
 booted successfully and skips the failed snapshot on later starts.

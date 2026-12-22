@@ -201,8 +201,8 @@ run_oci() {
     return $fail
 }
 
-# Over the ssh_config qemu_ssh_setup wrote, the one tools/ssh.sh uses — so this runs in
-# whichever guest SSH_DIR describes, test/ssh.py's or tools/boot-qemu.py's.
+# Over an ssh_config with a Host kaetzli — so this runs in
+# whichever guest SSH_DIR describes, test/ssh.py's or a launcher machine's (its ssh/ directory).
 run_ssh() {
     local dir="$1" config="${SSH_DIR:-output/ssh}/config" bin name out rc fail=0
     [ -f "$config" ] || { echo "error: no $config — is a guest running?" >&2; return 1; }

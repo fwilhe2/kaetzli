@@ -15,23 +15,22 @@
 #   4. a container: a one-layer image made from the guest's own bash, run by podman and
 #      crun, offline
 #
-# It needs what tools/vm.sh needs — qemu, ssh, and KVM to be quick — and an image with its
+# It needs what the launcher needs — qemu, ssh, and KVM to be quick — and an image with its
 # extensions: this checkout's build (./tools/build-image.sh) if there is one, else CI's
 # (./tools/fetch-image.sh). Nothing is added to the image; the demo is a machine of
-# tools/vm.sh named `demo`, so every run starts from a fresh /var and leaves the image as
-# it was. Each run resets first; `reset` alone just cleans up. The machine stays up
-# afterwards for a look around (./tools/vm.sh ssh demo).
+# the launcher (tools/kaetzli.sh) named kaetzli-demo, so every run starts from a fresh /var
+# and leaves the image as it was. Each run resets first; `reset` alone just cleans up. The
+# machine stays up afterwards for a look around (./tools/kaetzli.sh ssh kaetzli-demo).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 source tools/lib.sh
 
-NAME=demo
-STATE="${VM_STATE:-output/vms}"
-vm() { ./tools/vm.sh "$@"; }
+NAME=kaetzli-demo
+vm() { ./tools/kaetzli.sh "$@"; }
 
 reset() {
-    if [ -f "$STATE/$NAME/config" ]; then
+    if vm list | grep -q "^$NAME "; then
         vm stop "$NAME" >/dev/null
         vm rm "$NAME" --yes >/dev/null
         echo ">> removed the '$NAME' machine"
@@ -45,13 +44,10 @@ case "${1:-}" in
     *) echo "usage: ./tools/demo.sh [reset]" >&2; exit 2 ;;
 esac
 
-# The image vm.sh would pick for a new machine, named explicitly so the extension comes
-# from the same place.
-if [ -f output/rootfs.erofs ] && [ -f output/rootfs.cmdline ] && [ -f rootfs/boot/bzImage ]; then
-    image=local ext=output/extensions/podman.raw
-else
-    image=ci ext=output/boot-image/extensions/podman.raw
-fi
+# The extension has to come from the same place as the image.
+image=output/boot-image
+if [ -f output/rootfs.erofs ] && [ -f rootfs/boot/bzImage ]; then image=output; fi
+ext=$image/extensions/podman.raw
 [ -f "$ext" ] || {
     echo "error: no $ext; build the image (./tools/build-image.sh) or fetch CI's (./tools/fetch-image.sh)" >&2
     exit 1
@@ -60,11 +56,10 @@ fi
 reset
 vm start "$NAME" --image "$image" --no-ext --size 2G --mem 2048 | grep -v '^   '
 
-ssh_cfg="$STATE/$NAME/ssh/config"
 # guest <command>: show it, then run it as root in the guest.
 guest() {
     printf '\n\033[1m# %s\033[0m\n' "$1"
-    ssh -F "$ssh_cfg" -l root kaetzli "$1" || true
+    vm ssh "$NAME" --root "$1" </dev/null || true
 }
 stop() { printf '\n\033[1;34m== %s\033[0m\n' "$1"; }
 
@@ -81,9 +76,8 @@ guest 'fetch'
 
 stop "3. An extension, attached while it runs"
 guest 'command -v podman || echo "no podman in the base image"'
-printf '\n\033[1m# (host) scp %s kaetzli:/var/lib/extensions/\033[0m\n' "$ext"
-ssh -F "$ssh_cfg" -l root kaetzli 'mkdir -p /var/lib/extensions'
-scp -q -F "$ssh_cfg" "$ext" root@kaetzli:/var/lib/extensions/podman.raw
+printf '\n\033[1m# (host) copy %s to /var/lib/extensions/\033[0m\n' "$ext"
+vm ssh "$NAME" --root 'mkdir -p /var/lib/extensions && cat > /var/lib/extensions/podman.raw' < "$ext"
 guest 'systemd-sysext refresh && systemd-sysext status'
 guest 'podman --version'
 
@@ -98,6 +92,6 @@ guest "podman run --rm localhost/demo /usr/bin/bash -c 'echo \"hello from PID \$
 cat <<EOF
 
 Done. The machine is still running:
-   ./tools/vm.sh ssh $NAME --root     look around
-   ./tools/demo.sh reset            delete it; the next ./tools/demo.sh starts fresh
+   ./tools/kaetzli.sh ssh $NAME --root   look around
+   ./tools/demo.sh reset                         delete it; the next ./tools/demo.sh starts fresh
 EOF

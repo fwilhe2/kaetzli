@@ -2,7 +2,7 @@
 
 kaetzli can be booted either from `rootfs.erofs` with a separate kernel and command line, or
 from a disk image. The first format is for VMMs that accept a kernel directly, such as
-QEMU's `-kernel` option, Firecracker, and vfkit. `tools/vm.sh`, the launcher, and the tests
+QEMU's `-kernel` option, Firecracker, and vfkit. The launcher and the tests
 use this format. The disk image is for hypervisors and cloud platforms that boot disks
 through UEFI firmware; QEMU with OVMF can boot it as well. Both formats contain the same
 root filesystem. There is no installer or bootloader: to update a VM, build or download a

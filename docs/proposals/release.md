@@ -122,7 +122,7 @@ These stay out:
 
 ## Fetching
 
-`tools/fetch-image.sh` (and `vm.sh update`) uses `curl` and no authentication:
+`tools/fetch-image.sh` uses `curl` and no authentication:
 
 1. Resolve which snapshot is latest from the redirect of `releases/latest`, once.
 2. Download `SHA256SUMS` and the assets from that snapshot's URL rather than

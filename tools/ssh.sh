@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Log into the guest tools/boot-qemu.py (or boot-firecracker.sh, boot-vz.sh) is running,
+# Log into the guest tools/boot-firecracker.sh or boot-vz.sh is running,
 # as `user`, without a password:
 #
 #     ./tools/ssh.sh                      # interactive shell
@@ -8,7 +8,7 @@
 #     ./tools/ssh.sh --root journalctl -b # ... and one command as root
 #     ./tools/ssh.sh -L 8080:localhost:80 # any ssh option, as long as it comes before a command
 #
-# The key, the port and every option are in the ssh_config qemu_ssh_setup (test/qemu-lib.sh)
+# The key, the port and every option are in the ssh_config vmm_ssh_setup (tools/vmm-lib.sh)
 # wrote for this boot, so this is `ssh -F $SSH_DIR/config kaetzli` and nothing more — scp,
 # sftp and rsync -e take the same -F. The key exists only while that guest runs; there is
 # nothing to set up and nothing left behind.
@@ -28,8 +28,8 @@ cd "$(dirname "$0")/.."
 
 SSH_DIR="${SSH_DIR:-output/ssh}"
 if [ ! -f "$SSH_DIR/config" ]; then
-    echo "error: no $SSH_DIR/config — is a guest running? Start one with ./tools/boot-qemu.py (or boot-firecracker.sh, boot-vz.sh)" >&2
-    echo "       (a machine started with ./tools/vm.sh is ./tools/vm.sh ssh [name])" >&2
+    echo "error: no $SSH_DIR/config — is a guest running? Start one with ./tools/boot-firecracker.sh or boot-vz.sh" >&2
+    echo "       (a machine started with ./tools/kaetzli.sh is ./tools/kaetzli.sh ssh [name])" >&2
     exit 1
 fi
 

@@ -123,8 +123,7 @@ A transfer, then the same verification as connected:
   bundles verify offline, with the inclusion proof and signed timestamp in the bundle; only
   `attest.Fetch` needs the network today. A mirror with no bundle fails, unless the user
   passes `--no-attest` explicitly.
-- `tools/fetch-image.sh --snapshot` gets the same `file://` support and saved-bundle check,
-  for `vm.sh` users.
+- `tools/fetch-image.sh --snapshot` gets the same `file://` support and saved-bundle check.
 - The pinned trusted root ages. Its key-validity windows cover the bundles of the launcher's
   own era, so a launcher too old for a new release's bundle is updated through the same
   path: it is a release asset with its own attestation.
@@ -132,7 +131,7 @@ A transfer, then the same verification as connected:
 ## Tests
 
 - **`test/airgap.py $BOOT`**: boot with qemu user networking `restrict=on` (via the
-  existing NIC options in `kaetzli.qemu` and `qemu-lib.sh`), so the guest has DHCP and the
+  existing NIC options in `kaetzli.qemu`), so the guest has DHCP and the
   host but no internet. An nft rule in the guest's output chain counts packets to anything
   but the qemu network, and the count must be 0 after boot and after a minute idle. Also:
   no failed units, nothing ≥ `err`. That catches item 1 and anything new that phones home.

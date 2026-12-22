@@ -284,7 +284,7 @@ fi
 #   passwd   `user` is uid 1000, above the 999 systemd-sysusers allocates up to.
 #   group    `user`'s group only; sysusers allocates the rest (wheel, systemd-journal).
 #   shadow   no passwords. Logins are per-machine credentials on the kernel command line
-#            (ssh.authorized_keys.root, login.noauth; see test/qemu-lib.sh).
+#            (ssh.authorized_keys.root, login.noauth; see kaetzli.qemu).
 for f in etc/passwd etc/group etc/shadow; do
     [ -e "$f" ] || continue
     if grep -nE '^[[:space:]]*(#|$)' "$f" >&2; then
@@ -580,7 +580,7 @@ if [ "$flavour" = erofs ]; then
     # libraries without it (docs/guides/sysext.md). machine-id-commit likewise: it runs
     # once /etc is writable (ConditionPathIsReadWrite=/etc), unordered against the confext
     # merge, and would write the per-boot ID PID 1 bound over /etc/machine-id into the
-    # upper layer; a persistent ID is systemd.machine_id= (tools/vm.sh, tools/build-disk.sh).
+    # upper layer; a persistent ID is systemd.machine_id= (the launcher, tools/build-disk.sh).
     # test/systemd.py, persistent-var.py and etc-upgrade.py (across an update) check the
     # upper layer holds nothing.
     for unit in ldconfig.service systemd-sysusers.service systemd-machine-id-commit.service; do

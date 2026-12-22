@@ -192,7 +192,7 @@ consumer does not need a rename.
 - **Extension and flavour are bound together**, because systemd's extension-release
   metadata cannot express a kernel requirement:
   - The kiosk extension declares `KERNEL_FLAVOUR=display`, as metadata the tools read.
-  - `vm.sh`, the launcher and `qemu-lib.sh` pick the matching kernel when `--ext kiosk`
+  - The launcher and `kaetzli.qemu` pick the matching kernel when `--ext kiosk`
     is given.
   - Inside the guest, `kiosk.service` has `AssertPathExists=/dev/dri/card0`, so the wrong
     kernel shows up as a failed unit, which `test/systemd.py` reports. A condition would
@@ -364,11 +364,11 @@ A GUI terminal (foot) can come later. It needs a root-side way to start a privil
 session, just as the text console does through `login`.
 
 **`login.noauth` must not reach a kiosk.** The VM tools pass
-`systemd.set_credential=login.noauth:yes` on every boot (`test/qemu-lib.sh`). With it,
+`systemd.set_credential=login.noauth:yes` on every boot (`kaetzli.qemu`). With it,
 `login` asks no password at all, on any getty, for root included, so the gate above would
 not exist. The fix comes in two parts:
 
-- **The host side.** `qemu-lib.sh`, `vm.sh` and the launcher drop `login.noauth` when the
+- **The host side.** `kaetzli.qemu` and the launcher drop `login.noauth` when the
   kiosk extension is attached.
 - **The guest side, as defence in depth.** The kiosk confext ships drop-ins for **every
   getty unit**, `getty@.service`, `serial-getty@.service` and `console-getty.service`,
@@ -377,11 +377,11 @@ not exist. The fix comes in two parts:
   `serial-getty@ttyS0` or `hvc0` logging root in without a password. *Verify that an
   empty `ImportCredential=` resets the imports inherited from the base unit.*
 
-Dropping `login.noauth` also takes away the harness's own way in: `qemu_login` and
-`kaetzli.qemu` log in on the serial console through it. So `test/kiosk.sh` reaches the
-guest over ssh with the per-boot key (`qemu_ssh_setup`), which needs no password. It
+Dropping `login.noauth` also takes away the harness's own way in: `kaetzli.qemu`
+logs in on the serial console through it. So `test/kiosk.sh` reaches the
+guest over ssh with the per-boot key (`Machine.ssh_setup`), which needs no password. It
 boots **with** `login.noauth` set and requires a password prompt on **both** tty2 and the
-serial console. A kiosk boot by `vm.sh` or the launcher gets ssh the same way.
+serial console. A kiosk boot by the launcher gets ssh the same way.
 
 **The password breaks a current invariant**: `shadow` is all `*` and the build fails on
 a hash. Keep that rule. Bring the hash in at boot as a credential
@@ -415,7 +415,7 @@ deletes nothing: an empty or malformed credential leaves root locked rather than
 ## Taking credentials in
 
 The existing machinery already does most of this: systemd credentials over fw_cfg/SMBIOS
-(qemu), confexts attached as verified disks, and `tools/vm.sh` and the launcher passing
+(qemu), confexts attached as verified disks, and the launcher passing
 both. Confexts on the `/var` disk are not used for a kiosk, because they are not verified
 (see *As a system extension*).
 
@@ -455,7 +455,7 @@ admin's machine, and the guest only ever sees systemd's format.
   Encrypting on the host without the TPM in hand is what `systemd-creds encrypt
   --tpm2-device-key=` (the guest's public SRK key, which `systemd-tpm2-setup` writes on
   first boot) is for. *Verify this against the systemd version we ship before building
-  on it.* `vm.sh` and the launcher fetch that public key once per machine and hand it to
+  on it.* The launcher fetches that public key once per machine and hands it to
   the host tool.
 - Kernel: `TCG_TPM`, `TCG_CRB` and `TCG_TIS` (VM devices: qemu's `tpm-crb`/`tpm-tis`).
   The TPM state lives with the VM on the host, alongside its `/var` disk.

@@ -17,8 +17,8 @@ container host.
 ## Work required
 
 1. **Lifecycle tool:** create, start, stop, inspect, and update named VMs while preserving
-   each VM's `/var` disk and machine identity. The existing `tools/vm.sh` covers QEMU on
-   Linux, not the macOS workflow.
+   each VM's `/var` disk and machine identity. The launcher does this
+   with QEMU on Linux and macOS; a vfkit backend would be its second.
 2. **Host API connection:** expose the guest's rootless Podman socket to Podman on the Mac.
    A forwarded SSH connection is a simple first step; vsock may avoid guest network
    exposure.

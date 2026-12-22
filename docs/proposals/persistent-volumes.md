@@ -43,7 +43,7 @@ nothing on it provides storage either, and the usual quick fix does not work as 
 2. **A second data disk per node**, mounted by the image (e.g. a `kaetzli-data` partition
    label, formatted on first boot like `/var`), with local-path or static `local` PVs on
    it. Workload data cannot fill up `/var`, and the disk's size is the limit.
-   `vm.sh`/the launcher and `k8s-demo.py` would attach one (`DATA_SIZE`).
+   The launcher and `k8s-demo.py` would attach one (`DATA_SIZE`).
 3. **Static `local` PersistentVolumes** on that disk, declared by the operator: no
    provisioner at all, `Retain` by default, the real size in the PV. The best fit for a
    single storage node such as a NAS.

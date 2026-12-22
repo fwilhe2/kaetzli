@@ -384,7 +384,7 @@ static int read_cmdline(char *buf, size_t n)
  * The root's verity table, out of dm-mod.create= (rootfs.cmdline). The table itself is
  * only readable through /dev/mapper/control, which is root's, and this runs as anyone;
  * the command line is world-readable and is where the table came from. The root is the
- * device named "root" — extensions' tables are joined to it with ';' (qemu_sysexts) —
+ * device named "root" — extensions' tables are joined to it with ';' (kaetzli.qemu) —
  * and its root hash is the ninth field after "verity":
  *
  *   verity <version> <data dev> <hash dev> <data bs> <hash bs> <blocks> <hash start>

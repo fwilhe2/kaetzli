@@ -78,8 +78,7 @@ packages/<pkg>/   env.sh + build.sh, and the tree its tarball unpacks into (or s
 builder/          the one builder image, deps.txt (its entire contents), the sysroot entrypoint
 image/            staging → image (disk or OCI): Containerfile, build-rootfs.sh, files/ (the
                   shipped /etc), build-extension.sh (tree → system extension)
-test/             everything CI runs, plus known-*.txt and size-budget.txt; qemu-lib.sh is the
-                  bash boot harness tools/vm.sh and boot-firecracker/vz.sh source
+test/             everything CI runs, plus known-*.txt and size-budget.txt
 tools/            local conveniences and maintenance, not a build — except lib.sh, sourced by
                   build.sh, tools/ and test/
 docs/             design notes, each saying at the top whether it is implemented: guides/
@@ -108,11 +107,12 @@ policy checks are done).
   wrappers, scripts inside the assembly image. `tools/boot-vz.sh` and what it sources: bash 3.2
   and BSD tools (macOS).
 - **Python** for the rest — parsing JSON or tool output, HTTP/GitHub, versions, joins, reports,
-  CLIs with subcommands and state (`vm.sh`, `k8s-demo.py`). The default for new host code.
-- **Go** only where a static binary is the point (no Python there). The launcher: stdlib only
+  CLIs with subcommands and state (`k8s-demo.py`). The default for new host code.
+- **Go** only where a static binary is the point (no Python there). The launcher, for Linux and
+  macOS (`host_*.go` is what differs), is the only VM lifecycle tool: stdlib only
   (its Sigstore verification too: `go/internal/attest`, with the trusted root pinned beside it),
   built by `tools/build-launcher.sh` in the golang container `go/go.mod` names; its qemu
-  command line is a third copy of the harness's, held equal by `python/tests/test_launcher.py`.
+  command line is a copy of the harness's, held equal by `python/tests/test_launcher.py`.
   `go/tools` is not our code: a `tool` line and `go.sum` pinning govulncheck, which
   `kaetzli.cve.govuln` builds with the Go on PATH and runs in binary mode on the staged Go
   programs. An advisory whose functions no binary of an SBOM contains is VEX `not_affected`
@@ -189,7 +189,7 @@ policy checks are done).
 ./test/selftest.sh                        # the tree checks fail on broken fixtures, pass on a good one
 ./tools/header-skew.py                    # builder -dev headers vs our libraries (report)
 
-# boots (all through test/qemu-lib.sh)
+# boots (all through kaetzli.qemu)
 ./test/boot.py $BOOT            # smoke, bash as PID 1 (reads rootfs.cmdline beside the image)
 ./test/systemd.py $BOOT         # no failed units/taint/journal errors; sysctls, fw_cfg; exposure vs test/unit-exposure.txt
 ./test/network.py $BOOT         # DHCP, DNS, outbound TCP
@@ -229,10 +229,11 @@ policy checks are done).
 ./test/cve-context.py [dir]           # findings + EPSS, KEV, distro verdicts (RUN=, ARCH=)
 
 # running and maintenance
-./tools/boot-qemu.py                  # interactive (Ctrl-a x); boot-firecracker.sh (KVM, ssh over vsock), boot-vz.sh (macOS, vfkit)
-./tools/ssh.sh [--root] [cmd...]      # passwordless ssh into any of those
-./tools/vm.sh start|ssh|stop|list|run|console|update|snapshot [name]  # named machines keeping /var
-./tools/demo.sh [reset]               # fresh `demo` machine: verity, identity, sysext, a container
+./tools/kaetzli.sh start|run|ssh|console|stop|restart|list|update|snapshot ... [name]  # the launcher from go/: machines keeping /var; --image output
+./tools/kaetzli.sh run --rm --image output  # once, console here (Ctrl-a x); --init /bin/bash
+./tools/boot-firecracker.sh           # KVM, ssh over vsock; boot-vz.sh (macOS, vfkit)
+./tools/ssh.sh [--root] [cmd...]      # passwordless ssh into those two
+./tools/demo.sh [reset]               # fresh `kaetzli-demo` machine: verity, identity, sysext, a container
 ./tools/k8s-demo.py up|ps|kubectl|ssh|restart|down  # 3-node cluster, this checkout's build if any
 ./tools/build-extension.sh sysext|confext <name> <dir>  # → output/extensions|confexts/<name>.raw
 ./tools/build-disk.sh [--cloud openstack] [--bus scsi] [--var-size N|0] [--ssh-key K] [--append A]  # UEFI disk: ESP+UKI, root, blank /var (raw, qcow2)
@@ -241,7 +242,7 @@ policy checks are done).
 ./tools/build-node-e2e.sh             # e2e_node.test + ginkgo for the pinned Kubernetes
 ./tools/release.py name|publish [--dry-run]
 ./tools/corresponding-source.py [REV] # repo at REV + its sources image, verified (GPL source offer)
-./tools/clean.sh [-n] [--downloads|--images|--all|--vms]  # vm.sh machines only with --vms
+./tools/clean.sh [-n] [--downloads|--images|--all]
 ```
 
 Builds are slow (glibc, systemd, kernel: tens of minutes) — run them in the background.
@@ -422,7 +423,7 @@ building before and after with the same `KAETZLI_BUILD=` and comparing `sha256su
   signature on the hash; `output/kaetzli.efi` (UKI: kernel, that command line, our
   systemd's stub; unsigned, reproducible) does, once `tools/sign-uki.sh` signs it (or the
   launcher enrolls its digest) and OVMF enforces Secure Boot (`docs/guides/secure-boot.md`). Extensions likewise (`<name>.dm-verity`,
-  joined by `qemu_sysexts`); `image/files/etc/udev/rules.d/10-dm-init.rules` names dm-init's
+  joined by `Machine._sysexts`); `image/files/etc/udev/rules.d/10-dm-init.rules` names dm-init's
   devices, or systemd waits forever.
 - **`/etc` is writable after `systemd-confext`** (`sysinit.target`): its mutable mode
   (`image/files/etc/systemd/confext.conf`, a drop-in that runs it with no confext) puts
@@ -435,7 +436,7 @@ building before and after with the same `KAETZLI_BUILD=` and comparing `sha256su
 - **Everything writable is RAM** (`/var` via `var.mount`, `/tmp`); mount points ship empty, so
   anything there is made at boot (tmpfiles, `StateDirectory=`). sshd: privsep
   `/usr/share/empty.sshd`, host keys `/var/lib/sshd` each boot. **`/var` can be a disk**: a
-  `systemd.mount-extra=` generates an outranking `var.mount` (`VAR_DISK=` in `qemu-lib.sh`,
+  `systemd.mount-extra=` generates an outranking `var.mount` (`VAR_DISK=` in `kaetzli.qemu`,
   plus a persistent machine ID). **`/home` and `/root` are symlinks to `var/home`,
   `var/roothome`** (`tmpfiles.d/kaetzli-home.conf`), `/opt/bin` to `var/opt/bin` (where node
   agents install; not all of `/opt`, which sysext merges read-only); directories in OCI.
@@ -446,20 +447,21 @@ building before and after with the same `KAETZLI_BUILD=` and comparing `sha256su
   package writing `/etc` before the confext merge breaks the image** (*Read-only file system* in the journal,
   failed by `systemd.py`). Also shipped: empty `/etc/machine-id` (PID 1 binds a per-boot id),
   `/` at 0555 (so tmpfiles does not `fchmod`). The journal catalogue is built at boot.
-- **`tools/vm.sh`**: `output/vms/<name>/` holds the `/var` disk, machine ID and a kept ssh key
-  (`SSH_KEEP_KEY=1`). Each start copies a changed image there (a rebuild must not write under a
-  running root). qemu is `-daemonize`d with a pidfile; `running` checks the pid's cmdline names
-  the disk. Sockets live in `$XDG_RUNTIME_DIR` (108-byte limit). Hooks: `QEMU_REBOOT=1`,
-  `QEMU_DISPLAY_ARGS`; tests still exit on guest reboot.
+- **The launcher's machines**: `machines/<name>/` under `KAETZLI_HOME` (default the platform's
+  data directory, with a space in it on macOS) holds the `/var` disk, machine ID, ssh key and
+  `config.json`. A snapshot boots in place from the cache, never written again; `--image DIR` is
+  copied at each start (a rebuild must not write under a running root). `running` checks that
+  the pid's command line names the machine's console log. Its tests (`lifecycle_test.go`) run
+  whole commands with a stand-in qemu and ssh. Guests reboot in place; tests still exit.
 
 **Boot tests.** `boot.py` runs bash as PID 1; the rest boot systemd. `systemd.py` asserts
 `running`, no taint, nothing ≥ `err` in the journal, exposure (`systemd-analyze security`)
 within `test/unit-exposure.txt`, and records boot time (unjudged; KVM vs KVM — the boot job opens `/dev/kvm` where the runner
 has it). **All boots use
-`kaetzli.qemu`** (pexpect): every boot test, `tools/boot-qemu.py`, `tools/k8s-demo.py`.
-`test/qemu-lib.sh` is only its machine half in bash (no console driver), for `tools/vm.sh`
-and the `boot-*.sh` wrappers (host-scripting.md item 7); a change to its command line is a
-change to both, held equal by `python/tests/test_qemu_machine.py`.
+`kaetzli.qemu`** (pexpect): every boot test, `tools/k8s-demo.py`; its
+command lines are a golden (`python/tests/fixtures/qemu-machine/`). `go/internal/qemu` is the pc
+profile again, for the launcher: a change to one is a change to both, held equal by
+`python/tests/test_launcher.py`.
 **Every console is held to `CONSOLE_BAD`** (warnings, oopses, segfaults, emergency mode);
 deliberate ones go in a test's `exempt`. `QEMU_PROFILE=microvm|vz` gives Firecracker's or
 vz's devices. **`await` matches only output after its mark** (`kaetzli.qemu`: after the last
@@ -485,7 +487,7 @@ match or `mark()`) — suspect the handshake before `shadow` when a login fails.
 - **sshd** ships units, account, PAM file and config from its own `build.sh` — packages install
   their scaffolding into `DESTDIR`, never `image/files`. `make install-nokeys`, never `install`;
   `--without-openssl-header-check`. **The login key is a per-boot credential**
-  (`qemu_ssh_setup`), never read from a home: root's `Match` reads `/run/credentials`, others
+  (`Machine.ssh_setup`), never read from a home: root's `Match` reads `/run/credentials`, others
   `/run/ssh-authorized-keys/%u`, a copy readable by that user (tmpfiles' copy in a home would
   stay the first boot's forever on a `/var` disk).
 - **crun** is the runtime, with seccomp (`packages/libseccomp`, checked on the binary — without
@@ -503,7 +505,7 @@ match or `mark()`) — suspect the handshake before `shadow` when a login fails.
 (`docs/guides/sysext.md`): podman, netavark, aardvark-dns, passt, shadow are
 `EXTENSION=podman`; containerd and kubelet `kubernetes`. The base keeps the kernel features, crun,
 conmon (glib, pcre2), nftables, libseccomp and `/etc/containers`, so `crun run` works alone.
-Attach with `SYSEXTS=podman ./tools/boot-qemu.py`. Units from an extension appear when the
+Attach with `kaetzli start --ext podman`. Units from an extension appear when the
 merge reloads PID 1: one that starts at boot needs `UpheldBy=` as well as `WantedBy=`.
 
 - netavark 2.x needs `nft -j` (no iptables driver), so nftables `--with-json` (jansson). glib
@@ -612,4 +614,4 @@ job goes in its `needs:`. `.github/rulesets/main.json` is the `main` ruleset tha
   older; `--run`: a CI run's artifacts) and **installs nothing unverified**: the rootfs job's
   `bundle-<arch>` (run, commit, arch, SHA-256 of every rootfs, kernel and extensions file) must
   match exactly, as must a snapshot's `SHA256SUMS` (and attestations, where `gh` can check). A
-  change to those artifacts or assets is a change to that step too. `tools/boot-qemu.py` boots what it fetched.
+  change to those artifacts or assets is a change to that step too. `kaetzli start --image output/boot-image` boots what it fetched.

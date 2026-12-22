@@ -1,84 +1,12 @@
 #!/usr/bin/env bash
-# The qemu plumbing of tools/vm.sh, tools/boot-firecracker.sh and tools/boot-vz.sh; the
-# boot tests and tools/boot-qemu.py use its Python twin, kaetzli.qemu.
-#
-# Sourced, never executed, so that those boot the same machine CI did. The caller sets ROOTFS/KERNEL/INIT and whatever else it needs, then:
-#
-#   qemu_setup       normalize $ARCH; pick the binary, console device and accel flags
-#   qemu_preflight   refuse now if the binary or the images are missing
-#   qemu_ssh_setup   optional: an ephemeral key, a port forward to the guest's sshd and
-#                    the credential that authorizes the one over the other (see below)
-#   qemu_argv        build the common command line into $QEMU_ARGV
-#
-# ...and then run it, handing the console to the terminal (or daemonized, tools/vm.sh).
-#
-# kaetzli.qemu (python/) is the same plumbing in Python, plus the console driver the boot
-# tests use; the two stay side by side until these tools move (docs/proposals/
-# host-scripting.md, item 7). A change here is a change there:
-# python/tests/test_qemu_machine.py runs both and requires the same command line.
+# What tools/boot-firecracker.sh and tools/boot-vz.sh share: where the image is, the ssh key
+# of a boot and a /var disk. Sourced, never executed, and on macOS too: stay within bash 3.2
+# and BSD tools here. Machines on qemu are the launcher's (go/, tools/kaetzli.sh) and, for
+# the boot tests, kaetzli.qemu's; the kernel arguments below are theirs as well.
 
 source tools/lib.sh   # normalize_arch
 
-# ROOTFS, KERNEL and INIT have no default: a wrong one boots the wrong thing quietly.
-TIMEOUT="${TIMEOUT:-300}"   # generous: CI has no KVM
-MEM="${MEM:-1024}"
-CPUS="${CPUS:-2}"
-
-# ARCH defaults to the host's. QEMU_PROFILE picks the machine's shape, approximating the
-# VMMs the kernel is built for by the devices they give a guest:
-#
-#   pc       qemu's own PCI machine, virtio-pci devices, a UART console. The default, and
-#            what every other test boots.
-#   microvm  Firecracker's shape: no PCI device at all, everything virtio over MMIO, a UART
-#            console. On amd64 that is qemu's microvm machine with ACPI off, booting an
-#            uncompressed vmlinux through PVH — which is how Firecracker boots one.
-#   vz       Virtualization.framework's shape: a virtio console (hvc0) and no UART,
-#            virtiofs when VIRTIOFS_SOCKET names a virtiofsd, vsock when VSOCK_CID is set.
-#
-# VAR_DISK and SYSEXTS are only wired into pc; the other two are about the devices, not
-# the state.
-qemu_setup() {
-    ARCH=$(normalize_arch "${ARCH:-}")
-    PROFILE="${QEMU_PROFILE:-pc}"
-    case "$PROFILE" in
-        pc|microvm|vz) ;;
-        *) echo "error: QEMU_PROFILE=$PROFILE (expected pc, microvm or vz)" >&2; exit 1 ;;
-    esac
-
-    # arm64 has no default machine type; its console is the virt board's PL011.
-    accel=()
-    machine=()
-    if [ "$ARCH" = arm64 ]; then
-        QEMU=qemu-system-aarch64
-        CONSOLE=ttyAMA0
-        if [ -w /dev/kvm ]; then
-            machine=(-machine virt,accel=kvm -cpu host)
-        else
-            echo "note: /dev/kvm not available, emulating (slow)"
-            machine=(-machine virt -cpu max)
-        fi
-    else
-        QEMU=qemu-system-x86_64
-        CONSOLE=ttyS0
-        # -cpu max, not qemu64: Ubuntu 26.04's gcc builds for x86-64-v3, which glibc
-        # refuses to run on a CPU without AVX2.
-        if [ -w /dev/kvm ]; then
-            accel=(-enable-kvm -cpu host)
-        else
-            echo "note: /dev/kvm not available, emulating (slow)"
-            accel=(-cpu max)
-        fi
-        # ACPI off, so devices are announced on the command line as Firecracker does.
-        # pit=on: without KVM a guest with no PIT hangs at "Unable to calibrate against
-        # PIT". arm64 keeps the virt board, which has MMIO transports already.
-        [ "$PROFILE" != microvm ] ||
-            machine=(-machine microvm,acpi=off,pit=on,rtc=on,isa-serial=on)
-    fi
-    [ "$PROFILE" != vz ] || CONSOLE=hvc0
-}
-
-# Where tools/fetch-image.sh puts the image (-$ARCH only for a foreign arch), for the
-# interactive boot scripts.
+# Where tools/fetch-image.sh puts the image (-$ARCH only for a foreign arch).
 fetched_image_defaults() {
     if [ "$ARCH" = "$(normalize_arch)" ]; then
         OUT="${OUT:-output/boot-image}"
@@ -88,19 +16,7 @@ fetched_image_defaults() {
     KERNEL="${KERNEL:-$OUT/bzImage}"
     ROOTFS="${ROOTFS:-$OUT/rootfs.erofs}"
     INIT="${INIT:-/usr/lib/systemd/systemd}"
-    QEMU_HINT="(run ./tools/fetch-image.sh)"
-}
-
-# $QEMU_HINT names the command that would produce a missing file.
-qemu_preflight() {
-    command -v "$QEMU" >/dev/null || { echo "error: $QEMU not found" >&2; exit 1; }
-    [ -f "$KERNEL" ] || { echo "error: missing kernel: $KERNEL${QEMU_HINT:+ $QEMU_HINT}" >&2; exit 1; }
-    [ -f "$ROOTFS" ] || { echo "error: missing rootfs: $ROOTFS${QEMU_HINT:+ $QEMU_HINT}" >&2; exit 1; }
-    [ -f "$(root_cmdline_file)" ] || {
-        echo "error: missing $(root_cmdline_file), the kernel arguments that go with $ROOTFS" >&2
-        echo "       image/build-rootfs.sh writes it next to the image; it carries the dm-verity root hash" >&2
-        exit 1
-    }
+    VMM_HINT="(run ./tools/fetch-image.sh)"
 }
 
 # The root's kernel arguments, with its dm-verity root hash, written by
@@ -111,43 +27,22 @@ root_cmdline_file() {
 
 # Passwordless ssh, the way Vagrant and Lima do it: a key pair for this boot only (deleted
 # with $SSH_DIR when the guest goes), the public half passed as the systemd credential
-# ssh.authorized_keys.root on the kernel command line (not SMBIOS, which arm64's virt board
-# lacks without firmware), a port forward from 127.0.0.1:$SSH_PORT (the first free one
-# from 2222) to the guest's 22, and an ssh_config for tools/ssh.sh.
-#
-# SSH_PROXY replaces the forward with a ProxyCommand, for VMMs with only vsock
-# (tools/boot-firecracker.sh, boot-vz.sh); systemd's ssh generator has sshd listen there.
-#
-# boot-vz.sh sources this on macOS: stay within bash 3.2 and BSD tools here.
-qemu_ssh_setup() {
+# ssh.authorized_keys.root on the kernel command line, and an ssh_config for tools/ssh.sh.
+# It reaches the guest through $SSH_PROXY, a ProxyCommand to its vsock, where systemd's ssh
+# generator has sshd listen.
+vmm_ssh_setup() {
     command -v ssh-keygen >/dev/null || { echo "error: ssh-keygen not found (install an openssh client)" >&2; exit 1; }
     SSH_DIR="${SSH_DIR:-output/ssh}"
-    if [ -z "${SSH_PORT:-}" ] && [ -z "${SSH_PROXY:-}" ]; then
-        SSH_PORT=2222
-        while (exec 9<>"/dev/tcp/127.0.0.1/$SSH_PORT") 2>/dev/null; do
-            SSH_PORT=$((SSH_PORT + 1))
-        done
-    fi
-
-    # SSH_KEEP_KEY=1 keeps a key pair already in $SSH_DIR (tools/vm.sh, whose machines
-    # outlive one boot); only the config, with this boot's port, is written again.
-    if [ "${SSH_KEEP_KEY:-0}" = 1 ] && [ -f "$SSH_DIR/id_ed25519" ] && [ -f "$SSH_DIR/id_ed25519.pub" ]; then
-        chmod 700 "$SSH_DIR"
-    else
-        rm -rf "$SSH_DIR"
-        mkdir -p -m 700 "$SSH_DIR"
-        ssh-keygen -q -t ed25519 -N '' -C "kaetzli-ephemeral@$(hostname)" -f "$SSH_DIR/id_ed25519"
-    fi
+    rm -rf "$SSH_DIR"
+    mkdir -p -m 700 "$SSH_DIR"
+    ssh-keygen -q -t ed25519 -N '' -C "kaetzli-ephemeral@$(hostname)" -f "$SSH_DIR/id_ed25519"
 
     # No host key checking: the guest makes new host keys every boot, and this is a
-    # loopback to a VM just started. IdentitiesOnly so an agent's keys do not exhaust
+    # local VM just started. IdentitiesOnly so an agent's keys do not exhaust
     # MaxAuthTries first; BatchMode so a refusal is an error, not a password prompt.
-    local reach="    ProxyCommand ${SSH_PROXY:-}"
-    [ -n "${SSH_PROXY:-}" ] || reach="    HostName 127.0.0.1
-    Port $SSH_PORT"
     cat > "$SSH_DIR/config" <<EOF
 Host kaetzli
-$reach
+    ProxyCommand $SSH_PROXY
     User root
     IdentityFile $(realpath "$SSH_DIR/id_ed25519")
     IdentitiesOnly yes
@@ -157,128 +52,15 @@ $reach
     LogLevel ERROR
 EOF
 
-    [ -n "${SSH_PROXY:-}" ] || QEMU_NIC_EXTRA=",hostfwd=tcp:127.0.0.1:$SSH_PORT-:22"
-    QEMU_APPEND_EXTRA=" systemd.set_credential_binary=ssh.authorized_keys.root:$(base64 < "$SSH_DIR/id_ed25519.pub" | tr -d '\n')"
-    QEMU_SSH_DIR="$SSH_DIR"
-}
-
-# The root is attached read-only too, so one file can back any number of guests.
-# QEMU_NIC_ARGS replaces pc's user-mode NIC (tools/k8s-demo.py's own segment).
-qemu_argv() {
-    local root_args devices=() display=(-nographic) nic fwcfg=() cred
-    root_args=$(cat "$(root_cmdline_file)")
-    qemu_var_disk
-    qemu_sysexts
-    # The extensions' verity tables go into the root's dm-mod.create= — the kernel takes
-    # one, with devices separated by ';' — and their disks into what it waits for.
-    if [ -n "$QEMU_DM_TABLES" ]; then
-        root_args=$(printf '%s' "$root_args" | sed -e "s|\"\$|$QEMU_DM_TABLES\"|" \
-            -e "s|dm-mod.waitfor=\([^ ]*\)|dm-mod.waitfor=\1$QEMU_DM_WAITFOR|")
-    fi
-    case "$PROFILE" in
-        pc)
-            nic=(-nic "user,model=virtio-net-pci${QEMU_NIC_EXTRA:-}")
-            [ -z "${QEMU_NIC_ARGS:-}" ] || nic=("${QEMU_NIC_ARGS[@]}")
-            # QEMU_FWCFG_CREDENTIALS: name=value pairs, separated by spaces, handed to
-            # systemd through qemu's fw_cfg rather than on the command line (FW_CFG_SYSFS
-            # in guest.config), as libvirt's <sysinfo type="fwcfg"> does. pc only, on
-            # both arches: microvm and vz stand for VMMs that have no fw_cfg. A comma in a
-            # value would have to be doubled for qemu.
-            for cred in ${QEMU_FWCFG_CREDENTIALS:-}; do
-                fwcfg+=(-fw_cfg "name=opt/io.systemd.credentials/${cred%%=*},string=${cred#*=}")
-            done
-            # The order names the devices: root /dev/vda, /var /dev/vdb, then extensions.
-            # All explicit -device, since qemu adds if=virtio disks after those.
-            devices=(
-                -drive id=root,file="$ROOTFS",format=raw,if=none,readonly=on
-                -device virtio-blk-pci,drive=root
-                "${QEMU_VAR_DRIVE[@]}"
-                "${QEMU_SYSEXT_DRIVES[@]}"
-                "${nic[@]}"
-                "${fwcfg[@]}"
-            ) ;;
-        microvm)
-            # Everything on the MMIO transport, which is all Firecracker has.
-            devices=(
-                -drive id=root,file="$ROOTFS",format=raw,if=none,readonly=on
-                -device virtio-blk-device,drive=root
-                -netdev "user,id=net0${QEMU_NIC_EXTRA:-}" -device virtio-net-device,netdev=net0
-                -device virtio-rng-device
-            ) ;;
-        vz)
-            # Virtualization.framework's devices: hvc0 and no UART, virtiofs (which needs
-            # shared memory with virtiofsd), vsock.
-            display=(-display none -serial none -monitor none -vga none)
-            devices=(
-                -drive file="$ROOTFS",format=raw,if=virtio,readonly=on
-                -nic "user,model=virtio-net-pci${QEMU_NIC_EXTRA:-}"
-                -chardev stdio,id=con,signal=off -device virtio-serial-pci
-                -device virtconsole,chardev=con
-                -device virtio-rng-pci -device virtio-balloon-pci
-                -object "memory-backend-memfd,id=mem,size=${MEM}M,share=on" -numa node,memdev=mem
-            )
-            [ -z "${VIRTIOFS_SOCKET:-}" ] || devices+=(
-                -chardev "socket,id=vfs,path=$VIRTIOFS_SOCKET"
-                -device vhost-user-fs-pci,chardev=vfs,tag=share
-            )
-            [ -z "${VSOCK_CID:-}" ] || devices+=(-device "vhost-vsock-pci,guest-cid=$VSOCK_CID")
-            ;;
-    esac
-    # QEMU_DISPLAY_ARGS replaces pc's -nographic: tools/vm.sh puts the console on a socket.
-    [ "$PROFILE" != pc ] || [ -z "${QEMU_DISPLAY_ARGS+set}" ] || display=("${QEMU_DISPLAY_ARGS[@]}")
-    QEMU_ARGV=(
-        "${accel[@]}" "${machine[@]}"
-        -m "$MEM" -smp "$CPUS"
-        -kernel "$KERNEL"
-        "${devices[@]}"
-        -append "$root_args console=$CONSOLE init=$INIT systemd.set_credential=login.noauth:yes${QEMU_APPEND_EXTRA:-}${QEMU_VAR_APPEND:-}${QEMU_SYSEXT_APPEND:-}"
-        "${display[@]}"
-    )
-    # A guest's reboot ends qemu, which is what a test waiting on it wants. QEMU_REBOOT=1
-    # restarts it in place instead, with the same command line — and so the same disks,
-    # key and credentials (tools/vm.sh).
-    [ "${QEMU_REBOOT:-0}" = 1 ] || QEMU_ARGV+=(-no-reboot)
-}
-
-# SYSEXTS: each <name> is a read-only disk of $EXTENSIONS/{extensions,confexts}/<name>.raw
-# (default: beside the image), verified like the root — its <name>.dm-verity table joins
-# the root's dm-mod.create=, naming its disk by position — and mounted under
-# /run/{extensions,confexts}/<name>, where systemd-sysext finds it (docs/guides/sysext.md).
-qemu_sysexts() {
-    QEMU_SYSEXT_DRIVES=() QEMU_SYSEXT_APPEND= QEMU_DM_TABLES= QEMU_DM_WAITFOR=
-    [ -n "${SYSEXTS:-}" ] || return 0
-    local name class dir file id table dev letters=bcdefghijklmnopqrstuvwxyz
-    local ext_dir="${EXTENSIONS:-$(dirname "$ROOTFS")}" next=0
-    [ -z "${VAR_DISK:-}" ] || next=1
-    for name in $SYSEXTS; do
-        [ -f "$ext_dir/extensions/$name.raw" ] || {
-            echo "error: SYSEXTS names $name, but there is no $ext_dir/extensions/$name.raw" >&2
-            echo "       (tools/build-image.sh builds it, tools/fetch-image.sh downloads CI's)" >&2
-            exit 1
-        }
-        for class in ext conf; do
-            dir=extensions; [ "$class" = ext ] || dir=confexts
-            file="$ext_dir/$dir/$name.raw"
-            [ -f "$file" ] || continue
-            [ -f "${file%.raw}.dm-verity" ] || { echo "error: $file has no ${file%.raw}.dm-verity beside it" >&2; exit 1; }
-            id="$class-$name"
-            dev="/dev/vd${letters:$next:1}"
-            next=$((next + 1))
-            table=$(sed "s|@DEV@|$dev|g" "${file%.raw}.dm-verity")
-            QEMU_SYSEXT_DRIVES+=(-drive "file=$file,format=raw,if=none,readonly=on,id=$id"
-                                 -device "virtio-blk-pci,drive=$id")
-            QEMU_DM_TABLES+=";$id,,,ro,$table"
-            QEMU_DM_WAITFOR+=",$dev"
-            QEMU_SYSEXT_APPEND+=" systemd.mount-extra=/dev/mapper/$id:/run/$dir/$name:erofs:ro"
-        done
-    done
+    VMM_SSH_APPEND=" systemd.set_credential_binary=ssh.authorized_keys.root:$(base64 < "$SSH_DIR/id_ed25519.pub" | tr -d '\n')"
+    VMM_SSH_DIR="$SSH_DIR"
 }
 
 # VAR_DISK: a persistent /var on a disk of its own (sparse, VAR_SIZE, default 4G). The
 # guest formats it on first boot and grows it later; the generated var.mount outranks the
 # image's tmpfs one. The machine ID lives beside it, since state and identity go together.
-qemu_var_disk() {
-    QEMU_VAR_DRIVE=() QEMU_VAR_APPEND=
+vmm_var_disk() {
+    VMM_VAR_APPEND=
     [ -n "${VAR_DISK:-}" ] || return 0
     if [ ! -e "$VAR_DISK" ]; then
         mkdir -p "$(dirname "$VAR_DISK")"
@@ -292,7 +74,6 @@ qemu_var_disk() {
     if [ ! -s "$VAR_DISK.machine-id" ]; then
         od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$VAR_DISK.machine-id"
     fi
-    QEMU_VAR_DRIVE=(-drive "id=var,file=$VAR_DISK,format=raw,if=none" -device virtio-blk-pci,drive=var)
-    QEMU_VAR_APPEND=" systemd.mount-extra=/dev/vdb:/var:ext4:x-systemd.makefs,x-systemd.growfs"
-    QEMU_VAR_APPEND+=" systemd.machine_id=$(cat "$VAR_DISK.machine-id")"
+    VMM_VAR_APPEND=" systemd.mount-extra=/dev/vdb:/var:ext4:x-systemd.makefs,x-systemd.growfs"
+    VMM_VAR_APPEND+=" systemd.machine_id=$(cat "$VAR_DISK.machine-id")"
 }

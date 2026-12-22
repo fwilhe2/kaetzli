@@ -28,17 +28,10 @@ paths.
 
 ## Attach an extension
 
-For QEMU, set `SYSEXTS` to a space-separated list of extensions to attach at boot:
+Name them when starting a machine; the launcher remembers them:
 
 ```sh
-SYSEXTS="podman debug" ./tools/boot-qemu.py
-./tools/ssh.sh --root
-```
-
-For a persistent QEMU machine, use `--ext` with `tools/vm.sh`:
-
-```sh
-./tools/vm.sh start dev --ext podman,debug
+kaetzli start dev --ext podman,debug
 ```
 
 The VM tools attach each extension as a read-only disk. They pass its dm-verity table to
@@ -79,7 +72,7 @@ kubelet must not be newer than its API server, so a cluster that is still on the
 minor attaches that one's extension, which gets its patch releases:
 
 ```sh
-./tools/vm.sh start node --ext kubernetes-1.37
+kaetzli start node --ext kubernetes-1.37
 ```
 
 To move a cluster up, run the newer `kubeadm upgrade apply` first, then replace the nodes

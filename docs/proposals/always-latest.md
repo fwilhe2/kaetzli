@@ -2,8 +2,8 @@
 
 **Status: partly implemented.** The project publishes each successful `main` build
 ([release model](release.md)), merges upstream updates when CI passes, verifies downloaded
-images, and can replace a VM's root while preserving `/var` (`tools/vm.sh update` and
-`restart`, or the launcher's `update`). The remaining gaps are described below. In
+images, and can replace a VM's root while preserving `/var` (the launcher's
+`update` and `restart`). The remaining gaps are described below. In
 particular, Kubernetes nodes still need an automated replacement workflow, and machine
 rollback does not detect application failures after a snapshot has booted.
 
@@ -32,12 +32,11 @@ properties of the image are what make it that cheap:
 What works today:
 
 ```sh
-./tools/vm.sh update            # fetch and verify the newest snapshot
-./tools/vm.sh restart dev       # stop, re-pin the image, boot it with the same /var
+kaetzli update                  # fetch and verify the newest snapshot
+kaetzli restart dev             # stop, and boot it with the same /var
 ```
 
-The launcher does the same with `kaetzli update` and a restart, and it warns when a newer
-snapshot exists. The cost is one reboot: the containers stop and start again from the same
+The launcher warns when a newer snapshot exists. The cost is one reboot: the containers stop and start again from the same
 storage. A workload survives the reboot if it is a unit. That means a rootless Quadlet
 file under `~/.config/containers/systemd/`, which lives on `/var` (`/home` →
 `/var/home`), or a container with a restart policy that a unit starts. Images the
@@ -87,7 +86,6 @@ Version skew is the largest of them.
    image may not read it afterwards. A rollback is only safe with a snapshot of `/var`
    taken before the update. The launcher takes one before the first start on another
    image, puts it back when that image does not come up, and on `rollback --var`.
-   `vm.sh` snapshots `/var` before each update and `restore` puts it back by hand.
 4. **No place for persistent system configuration.** `/etc` is the image's, and a
    confext is the intended route ([sysext.md](../guides/sysext.md)), but there is no
    documented workflow for a user's own: a rootful Quadlet file, a network override, a
@@ -98,7 +96,7 @@ Version skew is the largest of them.
    also rules out staying behind. That is deliberate (*The model is rolling* in
    [release.md](release.md)), and users should be told.
 6. **No delayed channel.** Every machine that updates takes the newest snapshot. See
-   *Risk* for why some users want a lag. `update --min-age 3d` (the launcher, `vm.sh`,
+   *Risk* for why some users want a lag. `update --min-age 3d` (the launcher,
    `fetch-image.sh`) takes the newest snapshot that is at least three days old: a flag,
    not a channel.
 7. **Image authenticity must be preserved by future updaters.** `tools/fetch-image.sh`
@@ -190,7 +188,7 @@ latest" claim will be asked about first.
 ## Suggested order
 
 1. Keep the previous image and fall back to it automatically (gap 2), with a `/var`
-   snapshot before each switch (gap 3), in `vm.sh` and the launcher.
+   snapshot before each switch (gap 3), in the launcher.
 2. `update --min-age` (gap 6) and an unattended mode of the launcher (gap 1).
 3. A user confext for persistent configuration (gap 4).
 4. An HA control plane in `k8s-demo.py` (gap 9), a kubernetes extension per supported

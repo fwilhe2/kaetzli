@@ -1,21 +1,20 @@
-"""kaetzli.qemu.machine against test/qemu-lib.sh, live.
+"""kaetzli.qemu.machine's command lines, for each shape of machine.
 
-The two harnesses are side by side until the last tools on the bash one (vm.sh,
-boot-firecracker.sh, boot-vz.sh) have moved, and those must boot the machine CI booted:
-so each case here runs the bash harness's qemu_setup, qemu_ssh_setup and qemu_argv with
-the same settings and requires the same binary, argv and ssh_config back. Both read
-the host's /dev/kvm.
+fixtures/qemu-machine/argv.json is what test/qemu-lib.sh, the bash harness this replaced,
+gave for the same settings; it was recorded while the two were held equal. A deliberate
+change to the command line is an edit there, and to go/internal/qemu for the pc profile
+(test_launcher.py).
 """
 
 from __future__ import annotations
 
+import base64
+import json
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from kaetzli import repo
 from kaetzli.qemu import machine
 from kaetzli.qemu.machine import Machine, Refused, refuse
 
@@ -41,32 +40,9 @@ def image(tmp_path):
     return d
 
 
-def bash(env: dict[str, str], arrays: str = "", ssh: bool = False) -> tuple[list[str], int, str]:
-    """The bash harness's binary + argv (NUL-separated), exit code and stderr."""
-    script = "\n".join([
-        "set -euo pipefail",
-        "source test/qemu-lib.sh",
-        arrays,
-        "qemu_setup >/dev/null",
-        "qemu_ssh_setup" if ssh else "",
-        "qemu_preflight",
-        "qemu_argv",
-        'printf "%s\\0" "$QEMU" "${QEMU_ARGV[@]}"',
-    ])  # fmt: skip
-    clean = {k: v for k, v in os.environ.items() if not k.startswith(("QEMU_", "SSH_"))}
-    for k in ("ARCH", "MEM", "CPUS", "VAR_DISK", "SYSEXTS", "EXTENSIONS", "ROOT_CMDLINE"):
-        clean.pop(k, None)
-    p = subprocess.run(
-        ["bash", "-c", script],
-        cwd=repo.ROOT,
-        env={**clean, **env},
-        capture_output=True,
-    )
-    return p.stdout.decode().split("\0")[:-1], p.returncode, p.stderr.decode()
-
-
 def python(env: dict[str, str], ssh: bool = False, **fields) -> list[str]:
     m = Machine.from_env(env, rootfs=env["ROOTFS"], kernel=env["KERNEL"], init=env["INIT"])
+    m.kvm = True
     for k, v in fields.items():
         setattr(m, k, v)
     m.setup()
@@ -123,25 +99,26 @@ CASES = {
 }
 
 
+GOLDEN = Path(__file__).parent / "fixtures" / "qemu-machine" / "argv.json"
+
+
+def wanted(case: str, tmp_path: Path) -> list[str]:
+    return [a.replace("<tmp>", str(tmp_path)) for a in json.loads(GOLDEN.read_text())[case]]
+
+
 @pytest.mark.parametrize("case", CASES)
-def test_the_argv_is_the_bash_harnesses(case, image):
+def test_the_argv(case, image, tmp_path):
     env = base(image, **{k: v.format(image=image) for k, v in CASES[case].items()})
-    want, rc, err = bash(env)
-    assert rc == 0, err
-    assert python(env) == want
+    assert python(env) == wanted(case, tmp_path)
 
 
 def test_a_var_disk(image, tmp_path):
     disk = tmp_path / "state" / "var.img"
+    disk.parent.mkdir()
+    (tmp_path / "state" / "var.img.machine-id").write_text("0123456789abcdef" * 2)
     env = base(image, VAR_DISK=str(disk), VAR_SIZE="64M", SYSEXTS="debug")
-    want, rc, err = bash(env)
-    assert rc == 0, err
-    machine_id = (tmp_path / "state" / "var.img.machine-id").read_text()
-    assert len(machine_id) == 32
-    disk.unlink()  # made again by the Python, the same size; the id is kept
-    assert python(env) == want
+    assert python(env) == wanted("pc, a /var disk and an extension", tmp_path)
     assert disk.stat().st_size == 64 << 20
-    assert (tmp_path / "state" / "var.img.machine-id").read_text() == machine_id
 
 
 def test_a_var_disk_gets_a_machine_id_of_its_own(image, tmp_path):
@@ -152,42 +129,41 @@ def test_a_var_disk_gets_a_machine_id_of_its_own(image, tmp_path):
     assert f"systemd.machine_id={machine_id}" in argv[argv.index("-append") + 1]
 
 
-def test_arrays_replace_the_nic_and_the_display(image):
-    env = base(image)
-    want, rc, err = bash(
-        env,
-        arrays="QEMU_NIC_ARGS=(-netdev socket,id=n,mcast=230.0.0.1:1234 -device virtio-net-pci,"
-        "netdev=n); QEMU_DISPLAY_ARGS=(-display none -serial unix:/tmp/c.sock,server=on)",
-    )
-    assert rc == 0, err
+def test_lists_replace_the_nic_and_the_display(image):
     nic = ["-netdev", "socket,id=n,mcast=230.0.0.1:1234", "-device", "virtio-net-pci,netdev=n"]
     display = ["-display", "none", "-serial", "unix:/tmp/c.sock,server=on"]
-    assert python(env, nic_args=nic, display_args=display) == want
+    argv = python(base(image), nic_args=nic, display_args=display)
+    assert argv[argv.index("-netdev") :][:4] == nic
+    assert argv[-5:] == [*display, "-no-reboot"]
+    assert not any(a.startswith("user,") for a in argv) and "-nographic" not in argv
 
 
 def test_an_empty_display_is_the_default(image):
-    env = base(image)
-    want, rc, err = bash(env, arrays="QEMU_DISPLAY_ARGS=()")
-    assert rc == 0, err
-    assert python(env, display_args=[]) == want
+    assert "-nographic" in python(base(image), display_args=[])
 
 
 @pytest.mark.parametrize("proxy", ["", "socat - VSOCK-CONNECT:3:22"])
 def test_ssh(image, tmp_path, proxy):
     keys = tmp_path / "ssh"
-    keys.mkdir(mode=0o700)
-    subprocess.run(
-        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "t", "-f", keys / "id_ed25519"],
-        check=True,
+    env = base(image, SSH_DIR=str(keys), SSH_PORT="2345", SSH_PROXY=proxy)
+    argv = python(env, ssh=True)
+    pub = base64.b64encode((keys / "id_ed25519.pub").read_bytes()).decode()
+    assert f"systemd.set_credential_binary=ssh.authorized_keys.root:{pub}" in " ".join(argv)
+    assert ("hostfwd=tcp:127.0.0.1:2345-:22" in " ".join(argv)) == (not proxy)
+    reach = f"ProxyCommand {proxy}" if proxy else "HostName 127.0.0.1\n    Port 2345"
+    assert (
+        (keys / "config").read_text()
+        == f"""Host kaetzli
+    {reach}
+    User root
+    IdentityFile {keys}/id_ed25519
+    IdentitiesOnly yes
+    BatchMode yes
+    StrictHostKeyChecking no
+    UserKnownHostsFile /dev/null
+    LogLevel ERROR
+"""
     )
-    env = base(image, SSH_DIR=str(keys), SSH_KEEP_KEY="1", SSH_PORT="2345", SSH_PROXY=proxy)
-    want, rc, err = bash(env, ssh=True)
-    assert rc == 0, err
-    config = (keys / "config").read_text()
-    (keys / "config").unlink()
-    assert python(env, ssh=True) == want
-    assert (keys / "config").read_text() == config
-    assert ("ProxyCommand" in config) == bool(proxy)
 
 
 def test_ssh_finds_a_free_port_and_makes_a_key(image, tmp_path, monkeypatch):
@@ -202,25 +178,32 @@ def test_ssh_finds_a_free_port_and_makes_a_key(image, tmp_path, monkeypatch):
 
 
 REFUSALS = {
-    "a profile": ({"QEMU_PROFILE": "firecracker"}, ""),
-    "an arch": ({"ARCH": "riscv64"}, ""),
-    "a kernel": ({"KERNEL": "{image}/nope"}, ""),
-    "a rootfs": ({"ROOTFS": "{image}/nope.erofs"}, ""),
-    "a cmdline": ({}, "rootfs.cmdline"),
-    "an extension": ({"SYSEXTS": "nope"}, ""),
-    "a verity table": ({"SYSEXTS": "podman"}, "extensions/podman.dm-verity"),
+    "a profile": (
+        {"QEMU_PROFILE": "firecracker"},
+        "",
+        "QEMU_PROFILE=firecracker (expected pc, microvm or vz)",
+    ),
+    "an arch": ({"ARCH": "riscv64"}, "", "riscv64"),
+    "a kernel": ({"KERNEL": "{image}/nope"}, "", "missing kernel: {image}/nope"),
+    "a rootfs": ({"ROOTFS": "{image}/nope.erofs"}, "", "missing rootfs: {image}/nope.erofs"),
+    "a cmdline": ({}, "rootfs.cmdline", "missing {image}/rootfs.cmdline"),
+    "an extension": ({"SYSEXTS": "nope"}, "", "no {image}/extensions/nope.raw"),
+    "a verity table": (
+        {"SYSEXTS": "podman"},
+        "extensions/podman.dm-verity",
+        "has no {image}/extensions/podman.dm-verity",
+    ),
 }
 
 
 @pytest.mark.parametrize("case", REFUSALS)
-def test_what_is_refused_says_the_same(case, image, capsys):
-    settings, delete = REFUSALS[case]
+def test_what_is_refused_is_named(case, image, capsys):
+    settings, delete, says = REFUSALS[case]
     env = base(image, **{k: v.format(image=image) for k, v in settings.items()})
     if delete:
         (image / delete).unlink()
-    _, rc, err = bash(env)
-    assert rc == 1
     with pytest.raises(Refused) as e:
         python(env)
     assert refuse(e.value) == 1
-    assert capsys.readouterr().err == err
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and says.format(image=image) in err

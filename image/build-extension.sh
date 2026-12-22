@@ -109,7 +109,7 @@ assemble() { # class tree
     # as <name>.dm-verity, with @DEV@ where the block device goes. A VMM that attaches the
     # image as a disk passes the table on the kernel command line with dm-mod.create=,
     # next to the root's, so the kernel verifies the extension with no userspace involved
-    # (qemu_sysexts in test/qemu-lib.sh). One merged from a file in /var/lib/extensions is
+    # (_sysexts in kaetzli.qemu, sysexts in go/internal/qemu). One merged from a file in /var/lib/extensions is
     # read without it: that needs systemd's userspace verity, and so libcryptsetup (#191).
     local image="/usr/local/output/$out/$name.raw" size blocks verity hash salt salt_arg=()
     size=$(stat -c %s "$image")

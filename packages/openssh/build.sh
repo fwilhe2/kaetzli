@@ -57,7 +57,7 @@ drop_installed usr/libexec/ssh-keysign usr/libexec/ssh-pkcs11-helper \
 
 # ---------------------------------------------------------------------------------
 # The server's configuration: the few lines that are not defaults. Each user's own
-# ~/.ssh/authorized_keys, and the key the VMM handed this boot (test/qemu-lib.sh), never
+# ~/.ssh/authorized_keys, and the key the VMM handed this boot (kaetzli.qemu), never
 # from a copy in a home: tmpfiles writes those only if missing, and /home and /root are on
 # the /var disk when there is one, so a copy would keep the first boot's key forever. sshd
 # reads the file as the target user, so root's is the credential where PID 1 put it, and

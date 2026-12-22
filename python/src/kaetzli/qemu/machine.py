@@ -1,13 +1,22 @@
-"""The machine a boot test starts: test/qemu-lib.sh's qemu_setup, qemu_preflight,
-qemu_ssh_setup, qemu_sysexts, qemu_var_disk and qemu_argv, as one dataclass.
+"""The machine a boot test starts, as one dataclass: its qemu command line, the ssh key
+and forward, a /var disk, system extensions.
 
-tools/vm.sh, boot-firecracker.sh and boot-vz.sh still source the bash one, and must boot
-the machine CI booted: python/tests/test_qemu_machine.py holds the two to the same
-command line for the same settings.
+The launcher (go/internal/qemu) has the pc profile's command line too, for machines people
+keep: python/tests/test_launcher.py holds the two equal, and test_qemu_machine.py holds
+this one to a golden. tools/boot-firecracker.sh and boot-vz.sh give their VMMs the same
+kernel arguments.
 
-Settings come from the environment, under the names the bash harness reads, through
-`Machine.from_env`; what bash held in arrays (QEMU_NIC_ARGS, QEMU_DISPLAY_ARGS) are lists
-here, set by the caller.
+The profile is the machine's shape, approximating the VMMs the kernel is built for by the
+devices they give a guest:
+
+  pc       qemu's own PCI machine, virtio-pci devices, a UART console: the default
+  microvm  Firecracker's: no PCI, everything virtio over MMIO, a UART console. On amd64
+           an uncompressed vmlinux booted through PVH, as Firecracker boots one
+  vz       Virtualization.framework's: a virtio console (hvc0) and no UART, virtiofs when
+           VIRTIOFS_SOCKET names a virtiofsd, vsock when VSOCK_CID is set
+
+/var disks and extensions are only wired into pc. Settings come from the environment
+through `Machine.from_env`; lists (nic_args, display_args) are set by the caller.
 """
 
 from __future__ import annotations
@@ -31,7 +40,7 @@ _LETTERS = "bcdefghijklmnopqrstuvwxyz"
 
 
 class Refused(Exception):
-    """A machine that cannot start: the message is the bash harness's error line(s)."""
+    """A machine that cannot start: the message is the error line(s)."""
 
 
 def kvm_usable(path: str = "/dev/kvm") -> bool:
@@ -71,7 +80,7 @@ class Machine:
     # swtpm's control socket, for a TPM 2.0 (CRB) in a Secure Boot machine: the stub then
     # measures the UKI into PCR 11 (test/secureboot.py). The caller runs swtpm.
     tpm_socket: str = ""
-    # What qemu_ssh_setup adds.
+    # What ssh_setup adds.
     nic_extra: str = ""
     append_extra: str = ""
     ssh_dir: str = ""
@@ -101,8 +110,6 @@ class Machine:
             vsock_cid=env.get("VSOCK_CID", ""),
             secureboot=env.get("SECUREBOOT", ""),
         )
-
-    # qemu_setup
 
     def setup(self) -> None:
         """Normalize the arch and check the profile; says so when there is no KVM."""
@@ -181,8 +188,6 @@ class Machine:
             args += ["-machine", "microvm,acpi=off,pit=on,rtc=on,isa-serial=on"]
         return args
 
-    # qemu_preflight
-
     def root_cmdline_file(self) -> str:
         return self.root_cmdline or os.path.join(os.path.dirname(self.rootfs), "rootfs.cmdline")
 
@@ -207,14 +212,16 @@ class Machine:
                 "dm-verity root hash"
             )
 
-    # qemu_ssh_setup
-
     def ssh_setup(
         self, ssh_dir: str = "output/ssh", port: int | None = None, proxy: str = "",
         keep_key: bool = False,
     ) -> int | None:  # fmt: skip
         """Passwordless ssh for this boot: a key pair, a forward and the credential
-        (test/qemu-lib.sh says why each). Returns the forwarded port, None with a proxy."""
+        that authorizes the one over the other. On the kernel command line rather than by
+        SMBIOS, which arm64's virt board lacks without firmware. No host key checking, since
+        the guest makes new ones every boot; IdentitiesOnly so an agent's keys do not exhaust
+        MaxAuthTries; BatchMode so a refusal is an error, not a prompt. Returns the forwarded
+        port, None with a proxy."""
         if not shutil.which("ssh-keygen"):
             raise Refused("ssh-keygen not found (install an openssh client)")
         d = Path(ssh_dir)
@@ -249,8 +256,6 @@ class Machine:
         self.ssh_dir = ssh_dir
         return None if proxy else port
 
-    # qemu_var_disk
-
     def _var_disk(self) -> tuple[list[str], str]:
         if not self.var_disk:
             return [], ""
@@ -273,14 +278,12 @@ class Machine:
                 "/dev/vdb /var ext4 x-systemd.makefs,x-systemd.growfs 0 0\n"
             )
             return drive, ""
-        machine_id = mid.read_text().rstrip("\n")  # as bash's $(cat) reads it
+        machine_id = mid.read_text().rstrip("\n")
         append = (
             " systemd.mount-extra=/dev/vdb:/var:ext4:x-systemd.makefs,x-systemd.growfs"
             f" systemd.machine_id={machine_id}"
         )
         return drive, append
-
-    # qemu_sysexts
 
     def _sysexts(self) -> tuple[list[str], str, str, str]:
         drives: list[str] = []
@@ -352,8 +355,6 @@ class Machine:
                 "-device", "tpm-crb,tpmdev=tpm0",
             ]  # fmt: skip
         return str(d / "kaetzli.efi"), firmware
-
-    # qemu_argv
 
     def argv(self) -> list[str]:
         """The command line after the binary (`self.qemu`). The root is read-only, so one
@@ -439,7 +440,7 @@ class Machine:
             *display,
         ]  # fmt: skip
         # A guest's reboot ends qemu, which a test waiting on it wants; reboot=True
-        # restarts it in place with the same command line (tools/vm.sh).
+        # restarts it in place with the same command line, as the launcher does.
         if not self.reboot:
             argv.append("-no-reboot")
         return argv

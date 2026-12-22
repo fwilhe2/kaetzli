@@ -1,16 +1,13 @@
 # A launcher without a checkout
 
-**Status: partly implemented.** The Linux launcher is available as `go/cmd/kaetzli` and
-included in each snapshot. It supports `start`, `ssh`, `console`, `stop`, `list`, `info`,
-`update`, `rollback`, and `rm`. Updates can roll back after a failed boot, `/var` included, and
-`start --secure-boot` enrolls the digest of the UKI used for that start; see the
-[Secure Boot guide](../guides/secure-boot.md). The launcher also provides `print-argv`,
-which `python/tests/test_launcher.py` checks against the test harness.
+**Status: implemented for Linux and macOS.** The launcher is `go/cmd/kaetzli`, included in
+each snapshot, and `tools/kaetzli.sh` in a checkout. It replaced `tools/vm.sh` and
+`tools/boot-qemu.py`. Updates can roll back after a failed boot, `/var` included, and
+`start --secure-boot` (Linux) enrolls the digest of the UKI used for that start; see the
+[Secure Boot guide](../guides/secure-boot.md).
 
-The remaining work includes `run`, `restart`, `snapshot`, `restore`, and `resize`; support
-for macOS and Windows; qcow2 storage for `/var`; and a `vm.sh` wrapper around the launcher.
-Before the standalone launcher, users had to clone the repository and run `tools/vm.sh`,
-which requires Bash and `socat` and does not run on Windows.
+Remaining: Windows, and qcow2 storage for `/var`. On macOS, GitHub's runners can only
+emulate the guest, so Hypervisor.framework is not covered by CI.
 
 ## Goal
 
@@ -32,9 +29,7 @@ Invoke-WebRequest -OutFile kaetzli.exe `
 .\kaetzli.exe start --ext podman
 ```
 
-The commands are `vm.sh`'s (`start`, `ssh`, `console`, `stop`, `run`, `list`, `info`,
-`update`, `restart`, `snapshot`, `restore`, `rm`, `resize`), with the same options and
-defaults, so the README's *Machines* section applies to both.
+The commands are listed by `kaetzli help`, and the README's *Machines* section shows them.
 
 ## Why Go
 
@@ -53,38 +48,33 @@ cross-compiled for `linux`, `darwin` and `windows` on `amd64` and `arm64`.
 
 Nothing else: no git, no `gh`, no `socat`, no `curl` after the first download.
 
-## What it does differently from vm.sh
+## How it works
 
 - **Images come from releases** (`release.md`): it resolves the latest snapshot once,
   downloads into its cache and verifies every file against `SHA256SUMS` before using it,
   and `SHA256SUMS` against CI's signed provenance first (`go/internal/attest`: the
   Fulcio chain, the workflow identity, the DSSE signature and the Rekor entry, with
   Sigstore's trusted root pinned in the package, standard library only — no `gh`).
-  `--image DIR` boots a local build, so `vm.sh`'s `--image local` keeps a way in.
+  `--image DIR` boots a local build.
 - **State in the platform's place**: `os.UserCacheDir()` for images, one directory per
   machine under `os.UserConfigDir()`. That is `~/.local/share` and `~/.cache` on Linux,
   `~/Library` on macOS and `%LOCALAPPDATA%` on Windows.
-- **Console and QMP on localhost TCP** rather than Unix sockets, and the console client is
-  built in, so `socat` is not needed.
+- **Console and QMP on Unix sockets** in a directory only the user can enter: the console
+  logs in without a password, and QMP can run commands as the user. The console client is
+  built in, so `socat` is not needed. Windows will need an equivalent, not a localhost port.
 - **Detached without `-daemonize`**, which qemu does not have on Windows: the launcher
   starts qemu in a new session or process group and records its pid.
 - **`/var` as qcow2**, made with `qemu-img`, which comes with qemu on every platform. A
   raw file is only sparse on NTFS if it is marked so, and qcow2 makes `snapshot` and
   `resize` qemu-img operations rather than copies.
 - **Keys** are made with `ssh-keygen`. `ssh` is the system's, run with the machine's
-  `ssh_config`, so `scp`, `sftp` and `rsync -e` work as they do with `vm.sh`.
+  `ssh_config`, so `scp`, `sftp` and `rsync -e` work.
 
-## One qemu command line, three implementations
+## One qemu command line, two implementations
 
-The boot harness is already bash (`test/qemu-lib.sh`) and Python (`kaetzli.qemu`), held
-equal by `python/tests/test_qemu_machine.py`. The launcher would be a third copy of the
-`pc` profile's command line. To keep them in step, it gets a `--print-argv` option, and
-that test compares its output with the other two for the same machine. A boot test in CI
-runs the release binary against the image it is released with.
-
-`vm.sh` then becomes a thin wrapper around the launcher (or is deleted), rather than a
-fourth copy. That replaces the Python port of `vm.sh` planned in `host-scripting.md`,
-item 7.
+The boot tests' harness is Python (`kaetzli.qemu`), and the launcher has the `pc` profile's
+command line in Go. `kaetzli print-argv` prints it, and `python/tests/test_launcher.py`
+holds it equal to the harness's for the same machine.
 
 ## Releases
 

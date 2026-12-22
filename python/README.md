@@ -30,7 +30,7 @@ src/kaetzli/updates/ the update check: upstream (what upstream released), releas
                      snapshot_changes (snapshot-changes), versort (GNU sort -V) and http
 src/kaetzli/automerge.py
                      tools/auto-merge.py: merging the green update pull requests
-src/kaetzli/qemu/    the qemu harness, test/qemu-lib.sh in Python: machine (the command
+src/kaetzli/qemu/    the qemu harness of the boot tests: machine (the command
                      line) and console (the running guest, on pexpect)
 src/kaetzli/boot/    the boot tests that use it: smoke (test/boot.py), systemd,
                      network, listeners, ssh, container, podman, rootless,

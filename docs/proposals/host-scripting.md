@@ -2,12 +2,12 @@
 
 **Status: proposal, partly implemented.** Implemented: items 1 to 5, the CVE reports,
 the SBOM, the size reports, the library checks and the policy checks, and item 6. Item 7
-has begun: the harness, `kaetzli.qemu`, and its first clients, `test/boot.py`,
+is done: the harness, `kaetzli.qemu`, and its clients, `test/boot.py`,
 `test/systemd.py`, `test/network.py`, `test/listeners.py`, `test/ssh.py`,
 `test/container.py`, `test/podman.py`, `test/rootless.py`,
 `test/persistent-var.py`, `test/sysext.py`, `test/verity.py`, `test/debug.py`,
 `test/vmm.py`, `test/node-conformance.py` and `test/k8s.py` with `tools/k8s-demo.py`;
-and `tools/boot-qemu.py`. CLAUDE.md (*Host-side code*)
+machines people keep are the Go launcher's. CLAUDE.md (*Host-side code*)
 allows Python and Go for what runs on the host, in CI or in a builder container. This
 page reviews the scripts against that rule and orders the migration.
 
@@ -311,10 +311,10 @@ and left the key behind. Two came with it: a SIGTERM or hangup is passed to qemu
 than orphaning it with its key deleted, and `kaetzli.qemu` reads a machine-id file with a
 trailing newline as bash's `$(cat)` did, not into the kernel command line.
 
-What remains on the bash harness: `tools/boot-firecracker.sh` and `boot-vz.sh` (which
-keeps what it needs of the bash, for macOS), and `tools/vm.sh`, which is not ported: it becomes a
-wrapper around the Go launcher once that has its remaining commands
-([launcher.md](launcher.md)), and until then it keeps the bash harness alive. Whether the tests become pytest functions sharing a booted machine
+Since then `tools/vm.sh` and `tools/boot-qemu.py` have been replaced by the Go launcher
+([launcher.md](launcher.md)), and the bash harness is gone: `test_qemu_machine.py` holds the
+Python to a golden recorded from it, and `tools/vmm-lib.sh` is the little that
+`tools/boot-firecracker.sh` and `boot-vz.sh` share. Whether the tests become pytest functions sharing a booted machine
 is decided when there are enough of them to share one.
 
 Dependencies: `pexpect` (and `ptyprocess` through it), `pytest`.

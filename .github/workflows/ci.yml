@@ -702,7 +702,7 @@ jobs:
           name: rootfs.erofs-${{ matrix.arch }}
           path: artifacts
 
-      # Next to the image, where test/qemu-lib.sh looks for SYSEXTS.
+      # Next to the image, where kaetzli.qemu looks for SYSEXTS.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: extensions-${{ matrix.arch }}

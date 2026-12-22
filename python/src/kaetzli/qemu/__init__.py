@@ -1,6 +1,6 @@
 """The qemu harness: the machine a boot test starts (machine) and the guest it then
-drives over the console (console). The Python side of test/qemu-lib.sh, beside it until
-every boot test has moved (docs/proposals/host-scripting.md, item 7)."""
+drives over the console (console). Machines
+to keep are the launcher's (go/cmd/kaetzli)."""
 
 from kaetzli.qemu.console import Failed, Guest
 from kaetzli.qemu.machine import Machine, Refused, refuse

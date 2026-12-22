@@ -164,11 +164,9 @@ install_bundle() {
         return
     fi
     ls -la "$OUT/rootfs.erofs" "$OUT/rootfs.cmdline" "$OUT/bzImage" "$OUT"/kaetzli.efi "$OUT"/extensions/*.raw "$OUT"/confexts/*.raw 2>/dev/null || true
-    if [ "$ARCH" = "$host_arch" ]; then
-        echo "Boot it with: ./tools/vm.sh start, or ./tools/boot-qemu.py"
-    else
-        echo "Boot it with: ARCH=$ARCH ./tools/boot-qemu.py"
-    fi
+    local arch=
+    [ "$ARCH" = "$host_arch" ] || arch=" --arch $ARCH"
+    echo "Boot it with: ./tools/kaetzli.sh run --rm --image $OUT$arch"
 }
 
 # --- A snapshot release ----------------------------------------------------------------
@@ -468,7 +466,7 @@ tar xf "$kernel_tar" -C "$tmp/kernel" rootfs/boot/bzImage
 # The new bundle, complete, in a directory beside $OUT (the same filesystem, so the
 # swap is two renames): the image and the kernel arguments that carry its dm-verity
 # root hash, the kernel, the extensions, the manifest, and the run they came from
-# (tools/vm.sh shows it).
+# (for whoever looks).
 parent=$(dirname "$OUT")
 mkdir -p "$parent"
 new=$(mktemp -d "$parent/.$(basename "$OUT").new.XXXXXX")

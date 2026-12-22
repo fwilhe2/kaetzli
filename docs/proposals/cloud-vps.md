@@ -9,7 +9,7 @@ reports reviewed in November 2026; firmware and image-import support can change,
 the selected provider before relying on these notes.
 
 Running kaetzli *inside* a VPS works today: install qemu on any Linux VPS and use the
-launcher or `tools/vm.sh` (slow without `/dev/kvm`, which many VPS types do not offer).
+launcher (slow without `/dev/kvm`, which many VPS types do not offer).
 This proposal is about the other way: kaetzli as the operating system the provider boots.
 
 ## What exists, and what a provider needs

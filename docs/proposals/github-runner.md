@@ -97,7 +97,7 @@ reference. Nothing compiles.
 
 The JIT config is a systemd credential, so the delivery path is one already tested:
 
-- **qemu, launcher, `vm.sh`**: `-fw_cfg name=opt/io.systemd.credentials/github-runner.jitconfig,file=…`.
+- **qemu, launcher**: `-fw_cfg name=opt/io.systemd.credentials/github-runner.jitconfig,file=…`.
   It is readable only by root in the guest, single use, and dead once the job starts.
 - **OpenStack disk** ([user-data.md](../guides/user-data.md)): the user data script writes
   `/run/credstore/github-runner.jitconfig` (where `LoadCredential=` looks) and runs

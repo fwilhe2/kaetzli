@@ -30,7 +30,7 @@ hardware.
 
 At runtime, dm-verity verifies blocks from the disk root. By default, `/var`, `/tmp`, and
 `/run` are temporary filesystems. `/home` and `/root` point into `/var`, so attach a
-writable `/var` disk to preserve state across reboots. `vm.sh` creates and manages a
+writable `/var` disk to preserve state across reboots. The launcher creates and manages a
 separate `/var` disk for each VM.
 
 Successful image builds of `main` are published as [rolling releases](https://github.com/fwilhe2/kaetzli/releases)
@@ -57,7 +57,7 @@ kaetzli ssh
 ```
 
 The launcher downloads and verifies the latest snapshot and keeps each machine's `/var`
-data. It supports `start`, `ssh`, `console`, `stop`, `list`, `info`, `update`, and `rm`.
+data. The guest logs in as the unprivileged `user`, whose containers are rootless.
 
 Run `kaetzli update` to fetch the newest snapshot, or `kaetzli update --min-age 3d` for the
 newest that has been out for three days. Machines use it at their next start. If
@@ -71,25 +71,8 @@ On amd64 Linux, `kaetzli start --secure-boot` enables UEFI Secure Boot. It requi
 (`ovmf` on Debian or Ubuntu, `edk2-ovmf` on Fedora). The firmware verifies the kernel,
 command line, and extensions selected at startup. See [Secure Boot](docs/guides/secure-boot.md).
 
-From a checkout, `tools/vm.sh` provides the same workflow and additional machine-management
-commands. Fetch the latest snapshot and start the default VM with Podman:
-
-```sh
-./tools/vm.sh update
-./tools/vm.sh start --image ci --ext podman
-```
-
-Connect as the unprivileged `user` account, then run a rootless container:
-
-```sh
-./tools/vm.sh ssh
-podman run --rm docker.io/library/alpine:latest echo hello from kaetzli
-```
-
-The VM keeps its `/var` data when stopped. Exit the shell, then stop the VM with
-`./tools/vm.sh stop`. Commands use the default machine unless you specify another one.
-`vm.sh` verifies downloaded images before installing them. See [Machines](#machines) to
-manage multiple VMs.
+In a checkout, `./tools/kaetzli.sh` builds and runs the same launcher. See
+[Machines](#machines) for managing several VMs and booting your own build.
 
 The published OCI image can also run under Podman or Docker. It has no package manager;
 see [`examples/nginx`](examples/nginx/README.md) for software compiled for an image built on
@@ -152,7 +135,7 @@ For build details, see the [documentation index](docs/README.md).
 - **Ephemeral state by default:** `/var`, `/tmp`, and `/run` are tmpfs. A VM can attach a
   disk for `/var`; systemd formats a blank disk and grows its filesystem when the disk is
   enlarged.
-- **SSH keys only:** accounts have no passwords and sshd accepts keys. `vm.sh` creates and
+- **SSH keys only:** accounts have no passwords and sshd accepts keys. the launcher creates and
   keeps a key for each VM.
 - **Hardened binaries:** every package is compiled with a stack protector,
   `_FORTIFY_SOURCE=3`, stack clash protection and full RELRO; dynamically linked
@@ -181,23 +164,32 @@ See [Bootable disk](docs/guides/disk.md) for options and how to boot or upload i
 
 ## Machines
 
-`tools/vm.sh` manages QEMU machines under `output/vms/`. Each machine has its own `/var`
-disk, machine ID, SSH key, and image. The default name is `kaetzli`; supply a name to
-create or manage additional machines. Machines use image updates the next time they start.
+The launcher manages QEMU machines on Linux and macOS. Each has its own `/var` disk, machine
+ID, and SSH key under `~/.local/share/kaetzli` (`~/Library/Application Support/kaetzli` on
+macOS). The default name is `kaetzli`; supply a name to manage more.
 
 ```sh
-./tools/vm.sh start dev --ext podman --mem 4096 --size 20G
-./tools/vm.sh ssh dev podman run --rm docker.io/library/alpine:latest echo hello
-./tools/vm.sh snapshot dev before-change
-./tools/vm.sh stop dev
-./tools/vm.sh update
-./tools/vm.sh restart dev
-./tools/vm.sh list
+kaetzli start dev --ext podman --mem 4096 --size 20G
+kaetzli ssh dev podman run --rm docker.io/library/alpine:latest echo hello
+kaetzli stop dev
+kaetzli snapshot dev before-change      # copy /var; `restore dev before-change` puts it back
+kaetzli update && kaetzli restart dev   # the newest release, same /var
+kaetzli list
 ```
 
-By default, `ssh` connects as the unprivileged `user`; pass `--root` for administrative
-access. `stop` preserves the machine and its data. Use `snapshot`, `restore`, and `resize`
-to manage its `/var` disk; an update snapshots it by itself (`auto-<time>`). Run `./tools/vm.sh --help` for the full command list.
+`ssh` connects as the unprivileged `user`; pass `--root` for administrative access. Options
+to `start` are remembered. `kaetzli help` lists every command.
+
+To boot a local build, point `--image` at it. `run` keeps the console in the terminal, and
+`--rm` leaves nothing behind:
+
+```sh
+./tools/kaetzli.sh start dev --image output
+./tools/kaetzli.sh run --rm --image output
+```
+
+Machines made with the former `tools/vm.sh` are copied with
+`./tools/kaetzli.sh import output/vms/NAME`.
 
 ## System extensions
 
