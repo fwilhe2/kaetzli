@@ -98,9 +98,8 @@ Version skew is the largest of them.
    also rules out staying behind. That is deliberate (*The model is rolling* in
    [release.md](release.md)), and users should be told.
 6. **No delayed channel.** Every machine that updates takes the newest snapshot. See
-   *Risk* for why some users want a lag. Snapshots are kept long enough that `update
-   --min-age 3d` (the newest snapshot that is at least three days old) would be a
-   flag, not a channel.
+   *Risk* for why some users want a lag. The launcher's `update --min-age 3d` takes the
+   newest snapshot that is at least three days old: a flag, not a channel.
 7. **Image authenticity must be preserved by future updaters.** `tools/fetch-image.sh`
    checks bundle signatures and can require attestations with `REQUIRE_ATTESTATION=1`.
    The standalone launcher verifies snapshot attestations without requiring `gh`. Any

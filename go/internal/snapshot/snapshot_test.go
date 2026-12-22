@@ -4,11 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -248,5 +250,31 @@ func TestElsewhereFetchSaysItIsNotAttested(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), "checked, not attested") {
 		t.Fatalf("log: %s", log.String())
+	}
+}
+
+func TestNamesWalksEveryPageAndSkipsWhatIsNoSnapshot(t *testing.T) {
+	pages := map[string]string{}
+	var first []string
+	for i := range 100 {
+		first = append(first, fmt.Sprintf(`{"tag_name":"20261104.1639%02d-%d"}`, i%60, 900-i))
+	}
+	pages["1"] = "[" + strings.Join(first, ",") + "]"
+	pages["2"] = `[{"tag_name":"20261103.000000-1"},{"tag_name":"v1"},` +
+		`{"tag_name":"20261105.000000-9","draft":true},{"tag_name":"20261105.000000-8","prerelease":true}]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/fwilhe2/kaetzli/releases" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, pages[r.URL.Query().Get("page")])
+	}))
+	defer srv.Close()
+	got, err := New(Releases).Names(srv.URL)
+	if err != nil || len(got) != 101 || got[100] != "20261103.000000-1" || !sort.IsSorted(sort.Reverse(sort.StringSlice(got))) {
+		t.Fatalf("Names = %d names, %v", len(got), err)
+	}
+	if _, err := New(srv.URL).Names(srv.URL); err == nil {
+		t.Fatal("a mirror has no list to read")
 	}
 }

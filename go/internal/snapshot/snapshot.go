@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -91,6 +92,40 @@ func (c *Client) Latest() (string, error) {
 		return name, nil
 	}
 	return "", nil
+}
+
+// Names lists the published snapshots, newest first, from GitHub's API at api (attest.API):
+// unlike the latest one, the older ones have no redirect to read. Only for a Base that is
+// a GitHub repository's releases.
+func (c *Client) Names(api string) ([]string, error) {
+	if c.Repo == "" {
+		return nil, fmt.Errorf("%s is not a GitHub repository's releases: it has no list of snapshots", c.Base)
+	}
+	const perPage = 100
+	var out []string
+	for page := 1; ; page++ {
+		var buf bytes.Buffer
+		if err := c.get(fmt.Sprintf("%s/repos/%s/releases?per_page=%d&page=%d", api, c.Repo, perPage, page), &buf); err != nil {
+			return nil, err
+		}
+		var releases []struct {
+			Tag        string `json:"tag_name"`
+			Draft      bool   `json:"draft"`
+			Prerelease bool   `json:"prerelease"`
+		}
+		if err := json.Unmarshal(buf.Bytes(), &releases); err != nil {
+			return nil, fmt.Errorf("the list of releases: %w", err)
+		}
+		for _, r := range releases {
+			if !r.Draft && !r.Prerelease && IsName(r.Tag) {
+				out = append(out, r.Tag)
+			}
+		}
+		if len(releases) < perPage {
+			sort.Sort(sort.Reverse(sort.StringSlice(out)))
+			return out, nil
+		}
+	}
 }
 
 // Sums parses SHA256SUMS strictly: a digest and a plain file name per line.

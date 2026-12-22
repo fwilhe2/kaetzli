@@ -8,7 +8,7 @@
 //	kaetzli ssh [--root] [NAME] [command...]
 //	kaetzli console [NAME]           the serial console (Ctrl-] to leave)
 //	kaetzli stop [NAME] [--force]
-//	kaetzli list | info [NAME] | update | rollback [NAME] [--var]
+//	kaetzli list | info [NAME] | update [--min-age 3d] | rollback [NAME] [--var]
 //	kaetzli rm [NAME] [--yes] | version
 //
 // A machine is a directory under the platform's data directory: its /var disk and machine
@@ -43,6 +43,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fwilhe2/kaetzli/go/internal/attest"
 	"github.com/fwilhe2/kaetzli/go/internal/qemu"
 	"github.com/fwilhe2/kaetzli/go/internal/rollout"
 	"github.com/fwilhe2/kaetzli/go/internal/snapshot"
@@ -895,18 +896,43 @@ func cmdInfo(args []string) {
 	}
 }
 
-func cmdUpdate() {
-	a := arch()
-	latest, err := releases().Latest()
-	if err != nil {
-		die("the releases cannot be reached: %v", err)
+func cmdUpdate(args []string) {
+	minAge := ""
+	switch {
+	case len(args) == 2 && args[0] == "--min-age":
+		minAge = args[1]
+	case len(args) > 0:
+		die("usage: kaetzli update [--min-age 3d]")
 	}
-	if latest == "" {
-		die("no snapshot is published yet")
+	a := arch()
+	latest, what := "", "the newest"
+	var err error
+	if minAge == "" {
+		if latest, err = releases().Latest(); err != nil {
+			die("the releases cannot be reached: %v", err)
+		}
+		if latest == "" {
+			die("no snapshot is published yet")
+		}
+	} else {
+		age, err := rollout.ParseAge(minAge)
+		if err != nil {
+			die("--min-age: %v", err)
+		}
+		names, err := releases().Names(attest.API)
+		if err != nil {
+			die("the releases cannot be listed: %v", err)
+		}
+		if latest = rollout.NewestOlder(names, time.Now(), age); latest == "" {
+			die("no published snapshot is %s old", minAge)
+		}
+		what = "the newest at least " + minAge + " old"
 	}
 	cached := snapshot.Cached(cacheDir(), a)
-	if len(cached) > 0 && cached[0] == latest {
-		say("snapshot %s is the newest, and cached", latest)
+	if len(cached) > 0 && cached[0] > latest {
+		say("snapshot %s is %s, but %s is cached already and is what machines boot", latest, what, cached[0])
+	} else if len(cached) > 0 && cached[0] == latest {
+		say("snapshot %s is %s, and cached", latest, what)
 	} else {
 		say("fetching snapshot %s (%s)", latest, a)
 		if _, err := releases().Fetch(cacheDir(), latest, a, os.Stdout); err != nil {
@@ -1179,8 +1205,8 @@ const usage = `kaetzli: kaetzli virtual machines, from the latest snapshot relea
   kaetzli stop [NAME] [--force]
   kaetzli list
   kaetzli info [NAME]
-  kaetzli update                   fetch the newest snapshot; machines boot it at their next start,
-                                   and go back to their last good one, /var
+  kaetzli update [--min-age 3d]    fetch the newest snapshot (at least that old); machines boot it
+                                   at their next start, and go back to their last good one, /var
                                    included, if it does not come up
   kaetzli rollback [NAME] [--var]  pin NAME to the snapshot before the one it boots; --var: to the
                                    one before its last update, with /var as it was then
@@ -1214,7 +1240,7 @@ func main() {
 	case "info":
 		cmdInfo(args)
 	case "update":
-		cmdUpdate()
+		cmdUpdate(args)
 	case "rollback":
 		cmdRollback(args)
 	case "rm":

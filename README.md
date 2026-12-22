@@ -57,7 +57,8 @@ kaetzli ssh
 The launcher downloads and verifies the latest snapshot and keeps each machine's `/var`
 data. It supports `start`, `ssh`, `console`, `stop`, `list`, `info`, `update`, and `rm`.
 
-Run `kaetzli update` to fetch the newest snapshot. Machines use it at their next start. If
+Run `kaetzli update` to fetch the newest snapshot, or `kaetzli update --min-age 3d` for the
+newest that has been out for three days. Machines use it at their next start. If
 the new snapshot fails to boot, or SSH does not become available before the timeout, the
 launcher restarts the machine with the last snapshot that booted successfully and skips the
 failed snapshot on future starts. `/var` is copied before the first start on another image
