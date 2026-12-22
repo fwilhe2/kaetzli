@@ -1024,6 +1024,14 @@ jobs:
           DATAPATH: calico-iptables
         run: ./test/k8s.py artifacts/rootfs.erofs rootfs/boot/bzImage
 
+      # And each older minor's extension (packages/kubernetes-*).
+      - name: Check a Kubernetes cluster on the minor before
+        if: success() || failure()
+        run: |
+          for raw in artifacts/extensions/kubernetes-*.raw; do
+              K8S_EXTENSION=$(basename "$raw" .raw) ./test/k8s.py artifacts/rootfs.erofs rootfs/boot/bzImage
+          done
+
       - name: Upload console logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -173,3 +173,16 @@ def test_every_datapath_is_checked_on_the_nodes():
     for checks in k8s_demo.DATAPATH_CHECKS.values():
         for _, test in checks:
             assert subprocess.run(["bash", "-n", "-c", test]).returncode == 0
+
+
+def test_nodes_boot_the_extension_asked_for(setup, monkeypatch):
+    state, _ = setup
+    monkeypatch.setattr(k8s_demo, "STATE", state)
+    monkeypatch.setenv("K8S_EXTENSION", "kubernetes-1.37")
+    with pytest.raises(k8s_demo.Refused, match=r"extensions/kubernetes-1\.37\.raw"):
+        k8s_demo.base_machine()
+    img = Path(os.environ["ROOTFS"]).parent
+    for d in ("extensions", "confexts"):
+        for f in ("raw", "dm-verity"):
+            shutil.copy(img / d / f"kubernetes.{f}", img / d / f"kubernetes-1.37.{f}")
+    assert k8s_demo.Cluster.from_env(k8s_demo.base_machine()).extension == "kubernetes-1.37"

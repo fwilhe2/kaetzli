@@ -51,6 +51,7 @@ up on some fallback does not pass as the one asked for.
 Overrides, from the environment:
   NODES          number of guests, the first is the control plane   (default 3)
   DATAPATH       flannel-nftables or calico-iptables (above)        (default flannel-nftables)
+  K8S_EXTENSION  kubernetes, or an older minor's: kubernetes-1.37    (default kubernetes)
   CP_MEM         RAM of the control plane in MB                      (default 3072)
   WORKER_MEM     RAM of each worker in MB                            (default 2048)
   CPUS           vCPUs per guest                                     (default 2)
@@ -62,7 +63,7 @@ Overrides, from the environment:
                  one (output/rootfs.erofs from tools/build-image.sh, with the kernel it was
                  assembled from in rootfs/boot), and otherwise the one tools/fetch-image.sh
                  downloaded from CI (OUT, ARCH as for tools/boot-qemu.py)
-  EXTENSIONS     where extensions/kubernetes.raw and confexts/kubernetes.raw are: by
+  EXTENSIONS     where extensions/<K8S_EXTENSION>.raw and confexts/ are: by
                  default next to ROOTFS, which is where both tools/build-image.sh and
                  tools/fetch-image.sh put them
 
@@ -251,6 +252,7 @@ class Cluster:
     ca_hash: str = ""
     k8s_version: str = ""
     datapath: str = "flannel-nftables"
+    extension: str = "kubernetes"
 
     @classmethod
     def from_env(cls, base: Machine, env=os.environ) -> Cluster:
@@ -263,6 +265,7 @@ class Cluster:
             router_mem=env.get("ROUTER_MEM") or "384",
             timeout=float(env.get("TIMEOUT") or "300"),
             datapath=datapath(env),
+            extension=extension(env),
         )
 
     # --- the guests ------------------------------------------------------------------
@@ -371,7 +374,7 @@ class Cluster:
             ],
             var_disk=f"{STATE}/{name}-var.img",
             mem=self.cp_mem if n == 1 else self.worker_mem,
-            sysexts=["kubernetes"],
+            sysexts=[self.extension],
         )  # fmt: skip
         return m, ["-pidfile", f"{STATE}/{name}.pid"]
 
@@ -540,7 +543,7 @@ nodeRegistration:
         STATE.mkdir(parents=True)
         b = self.base
         say(
-            f"Booting {self.nodes} nodes from {b.rootfs} with {b.kernel}, and the kubernetes "
+            f"Booting {self.nodes} nodes from {b.rootfs} with {b.kernel}, and the {self.extension} "
             f"extension from {b.extensions}"
         )
         self.boot_router()
@@ -756,6 +759,10 @@ def datapath(env=os.environ) -> str:
     return value
 
 
+def extension(env=os.environ) -> str:
+    return env.get("K8S_EXTENSION") or "kubernetes"
+
+
 def pids() -> list[tuple[str, int]]:
     found = []
     for pidfile in sorted(STATE.glob("*.pid")):
@@ -889,7 +896,8 @@ def base_machine(env=os.environ) -> Machine:
     m.hint = "(run ./tools/build-image.sh, or ./tools/fetch-image.sh for CI's)"
     m.preflight()
     m.extensions = env.get("EXTENSIONS") or os.path.dirname(m.rootfs)
-    for f in ("extensions/kubernetes.raw", "confexts/kubernetes.raw"):
+    ext = extension(env)
+    for f in (f"extensions/{ext}.raw", f"confexts/{ext}.raw"):
         if not os.path.isfile(f"{m.extensions}/{f}"):
             raise Refused(
                 f"missing {m.extensions}/{f} (./tools/build-image.sh builds it with the image,\n"
