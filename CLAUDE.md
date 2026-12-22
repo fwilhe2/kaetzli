@@ -579,7 +579,8 @@ matrix → `rootfs` → `boot`, `reproducible` → `publish-oci`, `release`; `k8
 `node-conformance` gate nothing. Every push runs it; `changes` skips the build only when
 all changed files are `docs/**` or root `*.md`; `docs` always runs. **`result` is the one required
 check** (fails on any failed/cancelled job or a wanted build that did not boot); a new gating
-job goes in its `needs:`.
+job goes in its `needs:`. `.github/rulesets/main.json` is the `main` ruleset that requires it
+(applied by hand, `gh api`): a commit reaches `main` once `result` passed on it, on a branch.
 
 - **Package jobs** (`.github/actions/build-package`) use a glibc-only sysroot, so each artifact
   holds only its files. Cache key: the build scripts, glibc's `env.sh` and `build.sh`, the

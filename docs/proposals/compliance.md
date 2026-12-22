@@ -29,7 +29,9 @@ Most of the technical evidence exists, and is generated rather than asserted:
 1. **Change control is a convention, not enforced.** The `main` ruleset blocks deletion and
    force pushes only: no required pull request, review or status check, so a direct push
    lands without CI having passed. `result` is "the one required check" only by
-   agreement. `tools/auto-merge.py` merges bot pull requests with no human review; its
+   agreement, until `.github/rulesets/main.json`, which requires it, is applied:
+   `gh api -X PUT repos/fwilhe2/kaetzli/rulesets/26548413 --input .github/rulesets/main.json`.
+   `tools/auto-merge.py` merges bot pull requests with no human review; its
    scope (one package's `env.sh` and `patches/upstream/`, never a key) makes that a
    defensible pre-approved change, but it is not written down as one.
 2. **Commits and tags are unsigned.** Neither people's commits nor the bots' carry a
