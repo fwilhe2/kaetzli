@@ -14,6 +14,7 @@ VERSION="7.3.0"
 PACKAGE="iproute2-${VERSION}"
 TARBALL="$PACKAGE.tar.xz"
 URL="https://www.kernel.org/pub/linux/utils/net/iproute2/${TARBALL}"
+SIG_URL="${URL%.xz}.sign"  # of the uncompressed tar (tools/verify-signature.sh)
 SHA256="5c1789d290bba048a6135ed1ab81b0402dd0fb528d1f1421765c42b1fc3d6289"
 # COPYING is GPLv2, and most sources say GPL-2.0-or-later; the tc schedulers carry a
 # BSD-3-Clause offer alongside the GPL. What the tarball also holds and does not ship is

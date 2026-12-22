@@ -36,12 +36,11 @@ Most of the technical evidence exists, and is generated rather than asserted:
    defensible pre-approved change, but it is not written down as one.
 2. **Commits and tags are unsigned.** Neither people's commits nor the bots' carry a
    verifiable signature, so authorship rests on GitHub's account records alone.
-3. **Some inputs are trust on first use.** 24 packages have no `SIG_URL`: aardvark-dns,
-   ca-certificates, cni-plugins, conmon, cri-o, cri-tools, e2fsprogs, glib, iana-etc,
-   iproute2, iptables, jq, json-c, kernel, kubernetes, libbpf, libcap, netavark, passt,
-   podman, socat, systemd, tzdata, util-linux. Several upstreams do sign (kernel.org's
-   `.tar.sign` for the kernel, util-linux, e2fsprogs, iproute2, libcap; netfilter.org;
-   systemd's signed tags); for the rest the SHA256 is the pin and that is the record.
+3. **Some inputs are trust on first use.** 19 packages have no `SIG_URL`: aardvark-dns,
+   ca-certificates, cni-plugins, conmon, containerd, cri-tools, glib, iana-etc, jq, json-c,
+   kubernetes and kubernetes-1.37, libbpf, netavark, passt, podman, socat, systemd, tzdata.
+   For these the SHA256 is the pin and that is the record; some sign their git tags
+   (systemd), which nothing here checks.
 4. **No security policy.** No `SECURITY.md`: no private reporting channel, no statement of
    what is supported (the release model's answer, "the latest snapshot; no backports",
    `docs/proposals/release.md`) or how fast a fix ships. Dependabot security updates are

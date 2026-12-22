@@ -17,6 +17,7 @@ VERSION="1.8.13"
 PACKAGE="iptables-${VERSION}"
 TARBALL="$PACKAGE.tar.xz"
 URL="https://www.netfilter.org/pub/iptables/${TARBALL}"
+SIG_URL="${URL}.sig"
 SHA256="1afcd33da9e8f913ace6a2126788162e207e26f5d5e29c6573c0e581ffc58b99"
 # COPYING is GPLv2. nft.c, libxtables and most extensions say "version 2, or any later
 # version"; a handful of extensions (libxt_set, libxt_HMARK, libxt_cluster, ...) say

@@ -2,6 +2,7 @@ VERSION="7.3.10"
 PACKAGE="linux-${VERSION}"
 TARBALL="$PACKAGE.tar.xz"
 URL="https://cdn.kernel.org/pub/linux/kernel/v${VERSION%%.*}.x/${TARBALL}"
+SIG_URL="${URL%.xz}.sign"  # of the uncompressed tar (tools/verify-signature.sh)
 SHA256="42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1"
 LICENSE="GPL-2.0-only WITH Linux-syscall-note"
 CPE="cpe:2.3:o:linux:linux_kernel:${VERSION}:*:*:*:*:*:*:*"
