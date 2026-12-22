@@ -41,6 +41,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
     outputs:
       updates: ${{ steps.check.outputs.updates }}
     steps:
@@ -127,6 +128,7 @@ jobs:
 
   pull-request:
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     needs: check
     if: needs.check.outputs.updates != '[]'
     permissions:

@@ -42,6 +42,11 @@ permissions:
 # The builder and sources jobs are the only ones that reach the internet. Their images
 # (and the image-assembly tools, pushed by the builder job) are tagged by content hash
 # (tools/image-tags.sh): an existing tag is pulled, not rebuilt.
+#
+# Every job has timeout-minutes, several times what a build from scratch takes, so that a
+# hung download or guest fails in time for the merge window instead of holding a runner
+# for GitHub's six hours. A job that runs into it counts as cancelled, which `result`
+# fails on.
 jobs:
   # Whether this push changes anything the build reads. `false` only for a push whose
   # every changed file is docs/** or a root *.md, compared with the commit before it (a
@@ -49,6 +54,7 @@ jobs:
   # or lists 300 files (the API's cap), no files at all — builds.
   changes:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -94,6 +100,7 @@ jobs:
   # markdown files resolve. Seconds, and nothing built.
   docs:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -105,6 +112,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.build == 'true'
     runs-on: &runner ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
@@ -146,6 +154,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -185,6 +194,7 @@ jobs:
   # alongside.
   glibc:
     runs-on: *runner
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: read
@@ -210,6 +220,7 @@ jobs:
 
   kernel:
     runs-on: *runner
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: read
@@ -284,6 +295,7 @@ jobs:
   # sees is the same on amd64 and arm64. Its own job because it needs both artifacts.
   kernel-parity:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     needs:
       - kernel
     permissions:
@@ -311,6 +323,7 @@ jobs:
 
   build:
     runs-on: *runner
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: read
@@ -350,6 +363,7 @@ jobs:
 
   rootfs:
     runs-on: *runner
+    timeout-minutes: 45
     # actions: read for size-history.py and image-diff.py, which read earlier runs'
     # artifacts; pull-requests: write for telemetry and image-diff.py's comment. Naming a
     # block replaces the workflow default.
@@ -596,6 +610,7 @@ jobs:
   # Assemble the images a second time and require the same bytes.
   reproducible:
     runs-on: *runner
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: read
@@ -662,6 +677,7 @@ jobs:
 
   boot:
     runs-on: *runner
+    timeout-minutes: 60
     # actions: read for boot-time-history.py, which reads earlier runs' artifacts;
     # packages: read for the assembler image tools/sign-uki.sh signs in.
     permissions:
@@ -871,6 +887,7 @@ jobs:
   # waits on it, and it cannot fail the run.
   cve-scan:
     runs-on: *runner
+    timeout-minutes: 45
     needs: rootfs
     if: ${{ !cancelled() && needs.rootfs.result == 'success' }}
     continue-on-error: true
@@ -949,6 +966,7 @@ jobs:
   # skips without), and nothing waits on it, since it depends on registry.k8s.io.
   k8s:
     runs-on: *runner
+    timeout-minutes: 45
     needs:
       - rootfs
     strategy: *per-arch
@@ -1018,6 +1036,7 @@ jobs:
   # the scheduled and manual runs always do.
   node-conformance:
     runs-on: *runner
+    timeout-minutes: 120
     needs:
       - changes
       - rootfs
@@ -1097,6 +1116,7 @@ jobs:
   # node-conformance gate nothing, as before; publish-oci is a deployment, not a check.
   result:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     if: always()
     needs:
       - changes
@@ -1142,6 +1162,7 @@ jobs:
   # which GitHub fires hours late or not at all. Outside it, the 20:17 slot takes it.
   update-check:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     needs: result
     if: always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/update/')
     permissions:
@@ -1187,6 +1208,7 @@ jobs:
   # holder.
   publish-oci:
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     needs:
       - boot
       - reproducible
@@ -1276,6 +1298,7 @@ jobs:
   # one's commit is older than the replacement's, so it would have skipped anyway.
   release:
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     needs:
       - boot
       - reproducible
@@ -1342,7 +1365,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./tools/corresponding-source.py HEAD --out "$RUNNER_TEMP/source"
 
+      # Its own limit: `result` accepts a cancelled release, which is what the job's makes
+      # of a hang, but a step that runs into one fails.
       - name: Publish the snapshot
+        timeout-minutes: 45
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
