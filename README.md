@@ -190,8 +190,8 @@ go run ./go/cmd/kaetzli ssh dev
 go run ./go/cmd/kaetzli run --rm --image output   # console here, nothing kept
 ```
 
-`go install ./go/cmd/kaetzli` installs it as `kaetzli`. Either way it uses the same machines.
-Copy one made with the former `tools/vm.sh` with `kaetzli import output/vms/NAME`.
+`go install ./go/cmd/kaetzli` installs it as `kaetzli`. Either way it uses the same
+machines.
 
 ## System extensions
 

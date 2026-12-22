@@ -96,6 +96,11 @@ in `test/` and `tools/` `cd` there and `source tools/lib.sh` — use its `all_pa
 `package_name`, `load_env`/`env_get` (an `env.sh` with `$PKG` set, not leaking), `normalize_arch`,
 curl helpers and `mib` before writing another `for e in packages/*/env.sh` or `x86_64|amd64)`.
 
+## No backward compatibility
+
+kaetzli has no known users. Replace a tool, option, file format or state layout outright: no
+migration, import, deprecation period or fallback for an older version of our own.
+
 ## Host-side code: bash, Python or Go
 
 Constraint 5 is about the image; host, CI and builder code choose per job, and bash is not the

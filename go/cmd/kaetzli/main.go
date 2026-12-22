@@ -557,7 +557,7 @@ func cmdConsole(args []string) {
 		die("%v", err)
 	}
 	if p.Console == "" {
-		die("'%s' runs in the foreground, and its console is that terminal (or an older kaetzli started it: kaetzli restart%s)", name, hint(name))
+		die("'%s' runs in the foreground; its console is that terminal", name)
 	}
 	conn, err := net.Dial("unix", p.Console)
 	if err != nil {
@@ -1018,7 +1018,6 @@ const usage = `kaetzli: kaetzli virtual machines, from the latest snapshot relea
                                    last update of a machine that boots --image DIR
   kaetzli resize NAME SIZE         grow its /var disk
   kaetzli rm [NAME [SNAPSHOT]] [--yes]
-  kaetzli import DIR               copy a machine of tools/vm.sh (output/vms/NAME)
   kaetzli version
 
 NAME defaults to kaetzli, and is the guest's hostname. Options, remembered:
@@ -1061,8 +1060,6 @@ func main() {
 		cmdRestore(args)
 	case "resize":
 		cmdResize(args)
-	case "import":
-		cmdImport(args)
 	case "ssh":
 		cmdSSH(args)
 	case "console":

@@ -36,9 +36,7 @@ from the host's OVMF template. QEMU locates the template through its firmware de
 (`go/internal/firmware`). The store authorizes the UKI's Authenticode digest in `db`. The
 launcher also generates and discards a per-machine PK and KEK (`go/internal/efivars`).
 This authorizes only the UKI prepared for that start, not another image or an earlier UKI.
-The host needs QEMU and OVMF (`ovmf` on Debian or Ubuntu; `edk2-ovmf` on Fedora). Older
-launcher versions created `secureboot/db.key` in their data directory. Current versions do
-not use that file, so it can be removed.
+The host needs QEMU and OVMF (`ovmf` on Debian or Ubuntu; `edk2-ovmf` on Fedora).
 
 The kernel verifies extensions with their dm-verity tables, just as it verifies the root.
 The launcher writes those tables into the UKI's `.cmdline` section

@@ -20,10 +20,8 @@
 # *current* builder and sources images stay unless --all says otherwise, since those are
 # what the next ./build.sh would pull.
 #
-# Never touched: the launcher's machines, which are not in the checkout; output/vms/, the
-# machines of tools/vm.sh before it (go run ./go/cmd/kaetzli import copies one; delete it by
-# hand); extra/ (your own additions, see tools/build-image.sh); anything git
-# tracks, and podman images that are not this repository's. A path is only deleted if
+# Never touched: the launcher's machines, which are not in the checkout; extra/ (your
+# own additions, see tools/build-image.sh); anything git tracks, and podman images that are not this repository's. A path is only deleted if
 # git agrees it is ignored, so a tracked file can never match a pattern by accident.
 set -euo pipefail
 
@@ -45,9 +43,8 @@ done
 
 paths=(staging rootfs extensions sysroot glibc-package artifacts packages/*/*-[0-9]*/ packages/*/.extracting)
 for p in output/* output/.[!.]*; do
-    [ -e "$p" ] && [ "$p" != output/vms ] && paths+=("$p")
+    [ -e "$p" ] && paths+=("$p")
 done
-[ ! -d output/vms ] || echo "keep   output/vms (machines of the former tools/vm.sh: go run ./go/cmd/kaetzli import)" >&2
 [ "$downloads" = 1 ] && paths+=(downloads)
 
 # Files a build wrote are owned by the container's users, which are subuids from out

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -288,41 +287,6 @@ func TestTwoAtOnceDoNotTouchOneMachine(t *testing.T) {
 		t.Fatal("no lock")
 	}
 	h.refused("another kaetzli", "resize", "dev", "2M")
-}
-
-// What tools/vm.sh kept in output/vms/<name>.
-func TestImportOfAVmShMachine(t *testing.T) {
-	t.Parallel()
-	h := newHost(t)
-	old := filepath.Join(t.TempDir(), "output", "vms", "dev")
-	for f, c := range map[string]string{
-		"config":             "VM_IMAGE=ci\nVM_ARCH=" + runtime.GOARCH + "\nVM_EXTS=podman\\ debug\nVM_MEM=3072\nVM_CPUS=4\n",
-		"var.img":            "its state",
-		"var.img.machine-id": "0123456789abcdef0123456789abcdef",
-		"ssh/id_ed25519":     "private", "ssh/id_ed25519.pub": "public",
-		"snapshots/before/var.img": "older state",
-		"snapshots/before/taken":   "2026-12-01T10:00:00Z, image abc\n",
-	} {
-		h.write(filepath.Join(old, f), c, 0o600)
-	}
-	h.ok("import", old)
-	h.wantVar("its state")
-	var c config
-	if err := json.Unmarshal([]byte(h.read(h.file("config.json"))), &c); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(c.Exts, " ") != "podman debug" || c.Mem != "3072" || c.CPUs != "4" || c.Image != "" {
-		t.Errorf("%+v", c)
-	}
-	if h.read(h.file("var.img.machine-id")) != "0123456789abcdef0123456789abcdef" || h.read(h.file("ssh/id_ed25519")) != "private" {
-		t.Error("its identity did not come along")
-	}
-	h.ok("restore", "dev", "before")
-	h.wantVar("older state")
-	if !isFile(filepath.Join(old, "var.img")) {
-		t.Error("the original is gone")
-	}
-	h.refused("already", "import", old)
 }
 
 // The console logs in without a password and QMP can run commands on the host: neither may

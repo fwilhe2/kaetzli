@@ -20,11 +20,6 @@ func Save(dir, name, image string, now time.Time) error {
 	if _, err := os.Stat(to); err == nil {
 		return fmt.Errorf("there is a snapshot '%s' already", name)
 	}
-	return Import(filepath.Join(dir, disk), dir, name, Info{Image: image, Taken: now.UTC().Format(time.RFC3339)})
-}
-
-// Import makes the disk at src the named copy name of dir.
-func Import(src, dir, name string, i Info) error {
 	tmp := named(dir, "."+name+".tmp")
 	if err := os.RemoveAll(tmp); err != nil {
 		return err
@@ -32,9 +27,9 @@ func Import(src, dir, name string, i Info) error {
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return err
 	}
-	b, err := json.Marshal(i)
+	b, err := json.Marshal(Info{Image: image, Taken: now.UTC().Format(time.RFC3339)})
 	if err == nil {
-		err = Copy(src, filepath.Join(tmp, disk))
+		err = Copy(filepath.Join(dir, disk), filepath.Join(tmp, disk))
 	}
 	if err == nil {
 		err = os.WriteFile(filepath.Join(tmp, "info.json"), append(b, '\n'), 0o644)

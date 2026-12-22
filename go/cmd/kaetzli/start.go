@@ -209,9 +209,6 @@ func prepare(name string, o options) *boot {
 		}
 		b.img = copied
 	}
-	if c.Var.Image == "" {
-		c.Var.Image = c.Good // a machine from before the launcher kept track
-	}
 	return b
 }
 

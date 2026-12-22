@@ -84,7 +84,7 @@ func prepareSecureBoot(dir, img string, m qemu.Machine, fromSnapshot bool) (*qem
 	}
 	image, err := os.ReadFile(filepath.Join(img, "kaetzli.efi"))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%s has no kaetzli.efi, the UKI Secure Boot boots (snapshots before 20261108 have none: kaetzli update; or start --no-secure-boot)", img)
+		return nil, fmt.Errorf("%s has no kaetzli.efi, the UKI Secure Boot boots (or start --no-secure-boot)", img)
 	} else if err != nil {
 		return nil, err
 	}

@@ -1,11 +1,9 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/fwilhe2/kaetzli/go/internal/vardisk"
@@ -97,78 +95,4 @@ func cmdResize(args []string) {
 		die("%v", err)
 	}
 	say("the /var disk of '%s' is %s; the guest grows its filesystem at the next boot", args[0], args[1])
-}
-
-// cmdImport copies a machine of tools/vm.sh, which this launcher replaced: its /var and
-// snapshots, machine ID, key and options, from output/vms/<name>.
-func cmdImport(args []string) {
-	if len(args) != 1 {
-		die("usage: kaetzli import DIR (a machine of tools/vm.sh: output/vms/NAME)")
-	}
-	from, err := filepath.Abs(args[0])
-	if err != nil {
-		die("%v", err)
-	}
-	b, err := os.ReadFile(filepath.Join(from, "config"))
-	if err != nil {
-		die("%s is not a machine of tools/vm.sh: %v", from, err)
-	}
-	name := filepath.Base(from)
-	if !nameRE.MatchString(name) {
-		die("'%s' is not a machine name", name)
-	}
-	if _, ok := running(from); ok {
-		die("%s is running; power it off first", from)
-	}
-	dir := machineDir(name)
-	if _, err := os.Stat(dir); err == nil {
-		die("there is a machine '%s' already", name)
-	}
-	// Bash's printf %q: only the list of extensions, and a path, can need any quoting.
-	old := map[string]string{}
-	for _, line := range strings.Split(string(b), "\n") {
-		if k, v, ok := strings.Cut(line, "="); ok {
-			old[k] = strings.Trim(strings.ReplaceAll(v, `\`, ""), "'")
-		}
-	}
-	c := config{Arch: old["VM_ARCH"], Exts: strings.Fields(old["VM_EXTS"]), Mem: old["VM_MEM"], CPUs: old["VM_CPUS"]}
-	switch image := old["VM_IMAGE"]; image {
-	case "ci": // the snapshots, from now on the launcher's own
-	case "local":
-		c.Image = filepath.Dir(filepath.Dir(from)) // the checkout's output/
-	default:
-		c.Image = image
-	}
-	// Complete or not at all: config.json, written last, is what makes it a machine.
-	fail := func(err error) {
-		_ = os.RemoveAll(dir)
-		die("%v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "ssh"), 0o700); err != nil {
-		fail(err)
-	}
-	for _, f := range []string{"var.img", "var.img.machine-id", "ssh/id_ed25519", "ssh/id_ed25519.pub"} {
-		if err := vardisk.Copy(filepath.Join(from, f), filepath.Join(dir, f)); err != nil { // 0600
-			fail(err)
-		}
-	}
-	taken, _ := filepath.Glob(filepath.Join(from, "snapshots", "*", "taken"))
-	for _, t := range taken {
-		when, err := os.ReadFile(t)
-		if err != nil {
-			fail(err)
-		}
-		at, _, _ := strings.Cut(string(when), ",")
-		snap := filepath.Dir(t)
-		if err := vardisk.Import(filepath.Join(snap, "var.img"), dir, filepath.Base(snap), vardisk.Info{Taken: at}); err != nil {
-			fail(err)
-		}
-	}
-	if err := writeJSON(filepath.Join(dir, "config.json"), c); err != nil {
-		fail(err)
-	}
-	say("imported '%s' (%d snapshots of /var); %s is untouched: delete it once this one works", name, len(taken), from)
-	if c.Image != "" {
-		fmt.Printf("   it boots %s; kaetzli start%s --snapshot latest follows the releases instead\n", c.Image, hint(name))
-	}
 }
