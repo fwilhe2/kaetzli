@@ -87,6 +87,7 @@ jobs:
       - name: Start a machine, log in, stop it
         env:
           TIMEOUT: "1200"
+          GH_TOKEN: ${{ github.token }} # the runners share addresses, and so the anonymous rate limit
         run: |
           (cd go && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/kaetzli" ./cmd/kaetzli)
           k=$RUNNER_TEMP/kaetzli

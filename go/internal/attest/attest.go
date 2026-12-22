@@ -36,6 +36,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -483,15 +484,38 @@ func checkpoint(envelope string, size uint64, root []byte, key *ecdsa.PublicKey)
 // for a public repository).
 const API = "https://api.github.com"
 
-// Fetch returns the bundles GitHub holds for digest in repo.
-func Fetch(c *http.Client, api, repo string, digest [32]byte) ([]json.RawMessage, error) {
-	url := fmt.Sprintf("%s/repos/%s/attestations/sha256:%s", api, repo, hex.EncodeToString(digest[:]))
+// Get asks GitHub's API for url, with GH_TOKEN or GITHUB_TOKEN when one is set, which lifts
+// the anonymous rate limit (per address, so easily spent behind a shared one, as on CI's
+// macOS runners). Only for the API: the token goes to whatever url names.
+func Get(c *http.Client, url string) (*http.Response, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := c.Do(req)
+	token := os.Getenv("GH_TOKEN")
+	if token == "" {
+		token = os.Getenv("GITHUB_TOKEN")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return c.Do(req)
+}
+
+// StatusError is the error for an API answer that is not the one wanted.
+func StatusError(url string, resp *http.Response) error {
+	if resp.Header.Get("X-RateLimit-Remaining") == "0" &&
+		(resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) {
+		return fmt.Errorf("%s: %s: GitHub's API rate limit is spent; set GH_TOKEN, or try again later", url, resp.Status)
+	}
+	return fmt.Errorf("%s: %s", url, resp.Status)
+}
+
+// Fetch returns the bundles GitHub holds for digest in repo.
+func Fetch(c *http.Client, api, repo string, digest [32]byte) ([]json.RawMessage, error) {
+	url := fmt.Sprintf("%s/repos/%s/attestations/sha256:%s", api, repo, hex.EncodeToString(digest[:]))
+	resp, err := Get(c, url)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +524,7 @@ func Fetch(c *http.Client, api, repo string, digest [32]byte) ([]json.RawMessage
 		return nil, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", url, resp.Status)
+		return nil, StatusError(url, resp)
 	}
 	var out struct {
 		Attestations []struct {
