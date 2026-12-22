@@ -63,7 +63,7 @@ def _both(launcher, image, tmp_path, *, arch, kvm, exts, secureboot=None):
     pub = tmp_path / "vm" / "id_ed25519.pub"
     pub.write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample kaetzli-dev@host\n")
     log = tmp_path / "vm" / "console.log"
-    argv = ["print-argv", "--arch", arch, "--kvm", "1" if kvm else "0",
+    argv = ["print-argv", "--arch", arch, "--accel", "kvm" if kvm else "",
             "--mem", "3072", "--cpus", "4", "--image", str(image), "--var", str(var),
             "--ssh-port", "2201", "--pubkey", str(pub), "--hostname", "dev",
             "--console-port", "40001", "--qmp-port", "40002", "--log", str(log)]  # fmt: skip

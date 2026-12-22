@@ -107,7 +107,7 @@ func prepareSecureBoot(dir, img string, m qemu.Machine, fromSnapshot bool) (*qem
 	}
 	bin, err := exec.LookPath(m.Binary())
 	if err != nil {
-		return nil, fmt.Errorf("%s not found: install qemu", m.Binary())
+		return nil, fmt.Errorf("%s not found: %s", m.Binary(), installQEMU)
 	}
 	fw, err := firmware.SecureBoot(firmware.Dirs(bin), "x86_64")
 	if err != nil {

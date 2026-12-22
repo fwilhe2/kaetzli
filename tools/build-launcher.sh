@@ -20,7 +20,9 @@ command -v podman >/dev/null || { echo "error: podman not found (the launcher is
 mkdir -p "$OUT"
 # GOOS GOARCH and the name uname gives the pair.
 targets="linux amd64 linux-x86_64
-linux arm64 linux-aarch64"
+linux arm64 linux-aarch64
+darwin arm64 darwin-arm64
+darwin amd64 darwin-x86_64"
 while read -r goos goarch name; do
     echo ">> kaetzli-$name (Go $go_version)"
     podman run --rm --network=none \

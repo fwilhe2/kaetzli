@@ -71,7 +71,12 @@ ARCHES = ("amd64", "arm64")
 # The launcher (go/cmd/kaetzli), as tools/build-launcher.sh names it: `uname -s`-`uname -m`,
 # so the README's install line works unchanged. The release job builds it into
 # <artifacts>/launcher/.
-LAUNCHERS = ("kaetzli-linux-x86_64", "kaetzli-linux-aarch64")
+LAUNCHERS = (
+    "kaetzli-linux-x86_64",
+    "kaetzli-linux-aarch64",
+    "kaetzli-darwin-arm64",
+    "kaetzli-darwin-x86_64",
+)
 ASSET_MAX = 2 * 2**30  # GitHub's limit for one release asset
 NAME = re.compile(r"^[0-9]{8}\.[0-9]{6}-[1-9][0-9]*$")
 # What ci.yml's `changes` job skips the build for: docs/** and the root *.md. The two
@@ -577,7 +582,7 @@ def _launcher(repo_name: str) -> list[str]:
     url = f"https://github.com/{repo_name}/releases/latest/download"
     return [
         "Or with the launcher, which fetches and verifies the image itself, keeps `/var` "
-        "and logs in over ssh (Linux, with qemu installed):",
+        "and logs in over ssh (Linux or macOS, with qemu installed):",
         "",
         "```sh",
         f"curl -fLo ~/.local/bin/kaetzli {url}/kaetzli-$(uname -s | tr A-Z a-z)-$(uname -m)",

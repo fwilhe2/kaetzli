@@ -44,9 +44,11 @@ with dm-verity. Extensions loaded from `/var` are not verified.
 
 ## Quick start
 
-On Linux, with QEMU installed, the launcher is one file and needs no checkout:
+On Linux or macOS, with QEMU installed (`brew install qemu` on a Mac), the launcher is one
+file and needs no checkout:
 
 ```sh
+mkdir -p ~/.local/bin   # and have it on PATH
 curl -fLo ~/.local/bin/kaetzli \
   https://github.com/fwilhe2/kaetzli/releases/latest/download/kaetzli-$(uname -s | tr A-Z a-z)-$(uname -m)
 chmod +x ~/.local/bin/kaetzli
@@ -65,7 +67,7 @@ failed snapshot on future starts. `/var` is copied before the first start on ano
 and put back with the old snapshot. Use `kaetzli rollback` to pin a machine to its previous
 snapshot (`--var`: with `/var` as it was before the update), or `kaetzli start --snapshot latest` to follow the newest snapshot again.
 
-On amd64, `kaetzli start --secure-boot` enables UEFI Secure Boot. It requires OVMF
+On amd64 Linux, `kaetzli start --secure-boot` enables UEFI Secure Boot. It requires OVMF
 (`ovmf` on Debian or Ubuntu, `edk2-ovmf` on Fedora). The firmware verifies the kernel,
 command line, and extensions selected at startup. See [Secure Boot](docs/guides/secure-boot.md).
 

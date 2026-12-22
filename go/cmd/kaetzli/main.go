@@ -232,7 +232,7 @@ func snapDir(name, arch string) string { return filepath.Join(cacheDir(), name+"
 func sshConfig(dir string, port int) error {
 	key, _ := filepath.Abs(filepath.Join(dir, "ssh", "id_ed25519"))
 	cfg := fmt.Sprintf("Host kaetzli\n    HostName 127.0.0.1\n    Port %d\n    User root\n"+
-		"    IdentityFile %s\n    IdentitiesOnly yes\n    BatchMode yes\n    StrictHostKeyChecking no\n"+
+		"    IdentityFile \"%s\"\n    IdentitiesOnly yes\n    BatchMode yes\n    StrictHostKeyChecking no\n"+
 		"    UserKnownHostsFile /dev/null\n    LogLevel ERROR\n", port, key)
 	return os.WriteFile(filepath.Join(dir, "ssh", "config"), []byte(cfg), 0o600)
 }
@@ -246,7 +246,7 @@ func machine(name string, c config, img string, p ports) qemu.Machine {
 		die("%v", err)
 	}
 	return qemu.Machine{
-		Arch: c.Arch, KVM: kvm(), Mem: c.Mem, CPUs: c.CPUs,
+		Arch: c.Arch, Accel: accel(c.Arch), Mem: c.Mem, CPUs: c.CPUs,
 		Kernel: filepath.Join(img, "bzImage"), Rootfs: filepath.Join(img, "rootfs.erofs"),
 		Cmdline: filepath.Join(img, "rootfs.cmdline"), Init: "/usr/lib/systemd/systemd",
 		VarDisk: filepath.Join(dir, "var.img"), Sysexts: c.Exts, ExtDir: img,
@@ -267,15 +267,6 @@ func display(port int, log string) []string {
 
 func qmpArgs(port int) []string {
 	return []string{"-qmp", fmt.Sprintf("tcp:127.0.0.1:%d,server=on,wait=off", port)}
-}
-
-func kvm() bool {
-	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
-	if err != nil {
-		return false
-	}
-	f.Close()
-	return true
 }
 
 func sshTo(dir, login string, args ...string) *exec.Cmd {
@@ -387,8 +378,9 @@ func cmdStart(args []string) {
 	if secureBoot != "" {
 		c.SecureBoot = secureBoot == "on"
 	}
-	if c.SecureBoot && c.Arch != "amd64" {
-		die("--secure-boot is amd64 only for now") // before anything is remembered
+	if c.SecureBoot && (c.Arch != "amd64" || runtime.GOOS == "darwin") {
+		// Before anything is remembered. The firmware needs SMM, which HVF does not have.
+		die("--secure-boot is for amd64 on Linux for now")
 	}
 	img, snap := image(c)
 	if c.Image != "" {
@@ -421,10 +413,10 @@ func cmdStart(args []string) {
 			die("%v", err)
 		}
 		if _, err := exec.LookPath(m.Binary()); err != nil {
-			die("%s not found: install qemu", m.Binary())
+			die("%s not found: %s", m.Binary(), installQEMU)
 		}
-		if !m.KVM && first {
-			fmt.Println("note: /dev/kvm not available, emulating (slow)")
+		if m.Accel == "" && first {
+			fmt.Printf("note: no %s for %s guests here, emulating (slow)\n", hypervisor, c.Arch)
 		}
 		id := imageID(img, snap)
 		if c.Var.NeedsBackup(id) {
@@ -503,7 +495,7 @@ func cmdStart(args []string) {
 		img, snap = snapDir(to, c.Arch), to
 	}
 	h := hint(name)
-	fmt.Printf("   kaetzli ssh%s [--root]   a shell (or: ssh -F %s kaetzli)\n", h, filepath.Join(dir, "ssh", "config"))
+	fmt.Printf("   kaetzli ssh%s [--root]   a shell (or: ssh -F %q kaetzli)\n", h, filepath.Join(dir, "ssh", "config"))
 	fmt.Printf("   kaetzli console%s        the serial console (Ctrl-] to leave)\n", h)
 	fmt.Printf("   kaetzli stop%s\n", h)
 }
@@ -1090,8 +1082,8 @@ func cmdPrintArgv(args []string) {
 		switch k {
 		case "--arch":
 			m.Arch = v
-		case "--kvm":
-			m.KVM = v == "1"
+		case "--accel":
+			m.Accel = v
 		case "--mem":
 			m.Mem = v
 		case "--cpus":

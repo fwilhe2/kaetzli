@@ -18,7 +18,7 @@ const letters = "bcdefghijklmnopqrstuvwxyz"
 // Machine is what one boot needs. Paths are as given; the caller makes them absolute.
 type Machine struct {
 	Arch    string // amd64 or arm64
-	KVM     bool
+	Accel   string // KVM, HVF, or "" to emulate
 	Mem     string
 	CPUs    string
 	Kernel  string
@@ -48,6 +48,12 @@ type SecureBoot struct {
 	Vars string // its variable store, written by the firmware
 }
 
+// The hypervisors a host may have for guests of its own architecture.
+const (
+	KVM = "kvm" // Linux
+	HVF = "hvf" // macOS
+)
+
 const credentials = "name=opt/io.systemd.credentials/"
 
 // Binary is the qemu for the machine's architecture.
@@ -67,13 +73,16 @@ func (m Machine) console() string {
 
 func (m Machine) accel() []string {
 	if m.Arch == "arm64" {
-		if m.KVM {
-			return []string{"-machine", "virt,accel=kvm", "-cpu", "host"}
+		if m.Accel != "" {
+			return []string{"-machine", "virt,accel=" + m.Accel, "-cpu", "host"}
 		}
 		return []string{"-machine", "virt", "-cpu", "max"}
 	}
-	if m.KVM {
+	switch m.Accel {
+	case KVM:
 		return []string{"-enable-kvm", "-cpu", "host"}
+	case HVF:
+		return []string{"-accel", "hvf", "-cpu", "host"}
 	}
 	return []string{"-cpu", "max"}
 }

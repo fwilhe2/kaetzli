@@ -48,7 +48,7 @@ func killAndWait(pid int) {
 }
 
 // running is qemu's pid while the machine runs. A pid alone could be reused by anything,
-// so on Linux its command line has to name the machine's /var disk.
+// so its command line has to name the machine's console log, as every one of them does.
 func running(dir string) (int, bool) {
 	b, err := os.ReadFile(filepath.Join(dir, "qemu.pid"))
 	if err != nil {
@@ -58,13 +58,24 @@ func running(dir string) (int, bool) {
 	if err != nil || !alive(pid) {
 		return 0, false
 	}
-	if cmdline, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); err == nil {
-		abs, _ := filepath.Abs(filepath.Join(dir, "var.img"))
-		if !strings.Contains(string(cmdline), abs) {
-			return 0, false
-		}
+	abs, _ := filepath.Abs(filepath.Join(dir, "console.log"))
+	if !strings.Contains(commandLine(pid), abs) {
+		return 0, false
 	}
 	return pid, true
+}
+
+// commandLine is a process's, from /proc, or from ps where there is none (macOS).
+func commandLine(pid int) string {
+	if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); err == nil {
+		return string(b)
+	}
+	return psCommandLine(pid)
+}
+
+func psCommandLine(pid int) string {
+	out, _ := exec.Command("ps", "-ww", "-o", "args=", "-p", strconv.Itoa(pid)).Output()
+	return string(out)
 }
 
 // rawTerminal puts the terminal in raw mode for the console, and returns what undoes it.

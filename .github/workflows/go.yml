@@ -60,3 +60,38 @@ jobs:
           ./tools/build-launcher.sh output/b test
           (cd output/a && sha256sum *) > a.sha256
           (cd output/b && sha256sum --check ../../a.sha256)
+
+  # The launcher on a Mac, as a user has it: qemu from Homebrew, the latest snapshot. The
+  # hosted runners are VMs without nested virtualisation, so the guest is emulated, and
+  # Hypervisor.framework is the one thing this does not cover.
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.mod
+
+      - name: Lint and tests
+        working-directory: go
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Install qemu
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install qemu
+
+      - name: Start a machine, log in, stop it
+        env:
+          TIMEOUT: "1200"
+        run: |
+          (cd go && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/kaetzli" ./cmd/kaetzli)
+          k=$RUNNER_TEMP/kaetzli
+          "$k" start mac --no-ext --size 2G
+          "$k" ssh mac 'test "$(id -un)" = user && test "$(</proc/sys/kernel/hostname)" = mac'
+          "$k" ssh --root mac 'findmnt -no SOURCE /var | grep -x /dev/vdb'
+          "$k" list
+          "$k" stop mac

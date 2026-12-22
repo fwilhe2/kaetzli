@@ -79,7 +79,7 @@ func TestPanickedSeesAKernelThatGaveUp(t *testing.T) {
 
 func secureBoot(t *testing.T, d string) Machine {
 	t.Helper()
-	return Machine{Arch: "amd64", KVM: true, Mem: "2048", CPUs: "2", Kernel: "unused", Rootfs: "r",
+	return Machine{Arch: "amd64", Accel: KVM, Mem: "2048", CPUs: "2", Kernel: "unused", Rootfs: "r",
 		Init: "/init", Cmdline: filepath.Join(d, "rootfs.cmdline"), VarDisk: filepath.Join(d, "var.img"),
 		PubKey: []byte("ssh-ed25519 AAAA\n"), PubKeyFile: "/m/ssh/id_ed25519.pub", Hostname: "dev",
 		SecureBoot: &SecureBoot{UKI: "/m/kaetzli.efi", Code: "/fw/code.fd", Vars: "/m/ovmf-vars.fd"}}
@@ -181,5 +181,20 @@ func TestSecureBootSealsTheExtensionsIntoTheUKIsCommandLine(t *testing.T) {
 	plain := secureBoot(t, d)
 	if same, _ := plain.SealedCmdline(ukiCmdline); same != ukiCmdline {
 		t.Errorf("no extensions changed it: %s", same)
+	}
+}
+
+func TestEachAcceleratorOnEachArchitecture(t *testing.T) {
+	for _, c := range []struct{ arch, accel, want string }{
+		{"amd64", KVM, "-enable-kvm -cpu host"},
+		{"amd64", HVF, "-accel hvf -cpu host"},
+		{"amd64", "", "-cpu max"},
+		{"arm64", KVM, "-machine virt,accel=kvm -cpu host"},
+		{"arm64", HVF, "-machine virt,accel=hvf -cpu host"},
+		{"arm64", "", "-machine virt -cpu max"},
+	} {
+		if got := strings.Join(Machine{Arch: c.arch, Accel: c.accel}.accel(), " "); got != c.want {
+			t.Errorf("%s with %q: %s, not %s", c.arch, c.accel, got, c.want)
+		}
 	}
 }

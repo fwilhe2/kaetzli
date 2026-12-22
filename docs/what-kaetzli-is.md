@@ -165,8 +165,7 @@ on stale cached data.
 The launcher (`kaetzli`, a static Go binary included in each release) and `tools/vm.sh` can
 replace a machine's root while preserving `/var`. If a new snapshot fails to boot or does
 not provide SSH before the timeout, the launcher restarts with the last snapshot that
-booted successfully and skips the failed snapshot on later starts. CI tests this behavior
-with `test/launcher-rollback.py`.
+booted successfully and skips the failed snapshot on later starts.
 
 ## Testing
 
