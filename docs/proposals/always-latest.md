@@ -85,7 +85,9 @@ Version skew is the largest of them.
 3. **`/var` only moves forward.** Software on the image may migrate its state in `/var`
    on first start (podman's database, etcd, the kubelet's checkpoints), and an older
    image may not read it afterwards. A rollback is only safe with a snapshot of `/var`
-   taken before the update. `vm.sh snapshot` exists but nothing calls it automatically.
+   taken before the update. The launcher takes one before the first start on another
+   image, puts it back when that image does not come up, and on `rollback --var`.
+   `vm.sh snapshot` exists but nothing calls it automatically.
 4. **No place for persistent system configuration.** `/etc` is the image's, and a
    confext is the intended route ([sysext.md](../guides/sysext.md)), but there is no
    documented workflow for a user's own: a rootful Quadlet file, a network override, a

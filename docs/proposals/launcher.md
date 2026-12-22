@@ -2,7 +2,7 @@
 
 **Status: partly implemented.** The Linux launcher is available as `go/cmd/kaetzli` and
 included in each snapshot. It supports `start`, `ssh`, `console`, `stop`, `list`, `info`,
-`update`, `rollback`, and `rm`. Updates can roll back after a failed boot, and
+`update`, `rollback`, and `rm`. Updates can roll back after a failed boot, `/var` included, and
 `start --secure-boot` enrolls the digest of the UKI used for that start; see the
 [Secure Boot guide](../guides/secure-boot.md). The launcher also provides `print-argv`,
 which `python/tests/test_launcher.py` checks against the test harness.

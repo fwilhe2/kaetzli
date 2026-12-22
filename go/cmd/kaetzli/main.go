@@ -4,10 +4,12 @@
 //
 //	kaetzli start [NAME] [--ext a,b | --no-ext] [--mem MB] [--cpus N] [--size 8G]
 //	              [--image DIR | --snapshot NAME|latest] [--secure-boot | --no-secure-boot]
+//	              [--no-backup]
 //	kaetzli ssh [--root] [NAME] [command...]
 //	kaetzli console [NAME]           the serial console (Ctrl-] to leave)
 //	kaetzli stop [NAME] [--force]
-//	kaetzli list | info [NAME] | update | rollback [NAME] | rm [NAME] [--yes] | version
+//	kaetzli list | info [NAME] | update | rollback [NAME] [--var]
+//	kaetzli rm [NAME] [--yes] | version
 //
 // A machine is a directory under the platform's data directory: its /var disk and machine
 // ID, an ssh key made once, its remembered options and this boot's console log. Images are
@@ -17,12 +19,14 @@
 // up on, and one that does not come up (no ssh before the timeout, or qemu exits) is
 // marked bad for that machine and the machine is started again on the last good one.
 // `update` keeps the newest two and whatever a machine needs; `rollback` pins the one
-// before.
+// before. /var goes along (go/internal/vardisk): it is copied before a start on another
+// image, put back when that image does not come up, and by `rollback --var`.
 package main
 
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +46,7 @@ import (
 	"github.com/fwilhe2/kaetzli/go/internal/qemu"
 	"github.com/fwilhe2/kaetzli/go/internal/rollout"
 	"github.com/fwilhe2/kaetzli/go/internal/snapshot"
+	"github.com/fwilhe2/kaetzli/go/internal/vardisk"
 )
 
 // Set at build time (-ldflags -X main.version=...), to the snapshot it is released with.
@@ -52,13 +57,14 @@ const defaultName = "kaetzli"
 var nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
 
 type config struct {
-	Arch          string   `json:"arch"`
-	Exts          []string `json:"exts"`
-	Mem           string   `json:"mem"`
-	CPUs          string   `json:"cpus"`
-	Image         string   `json:"image"`                 // "" for snapshots, else a directory
-	SecureBoot    bool     `json:"secure_boot,omitempty"` // the UKI, its digest alone in db (secureboot.go)
-	rollout.State          // which snapshot: pinned, last good, failed here
+	Arch          string        `json:"arch"`
+	Exts          []string      `json:"exts"`
+	Mem           string        `json:"mem"`
+	CPUs          string        `json:"cpus"`
+	Image         string        `json:"image"`                 // "" for snapshots, else a directory
+	SecureBoot    bool          `json:"secure_boot,omitempty"` // the UKI, its digest alone in db (secureboot.go)
+	rollout.State               // which snapshot: pinned, last good, failed here
+	Var           vardisk.State `json:"var"` // which image /var is from, and whether there is a copy
 }
 
 type ports struct {
@@ -280,6 +286,7 @@ func cmdStart(args []string) {
 	var exts []string
 	setExts, imageArg, snapArg, mem, cpus, size := false, "", "", "", "", "8G"
 	secureBoot := ""
+	noBackup := false
 	for i := 0; i < len(rest); i++ {
 		next := func() string {
 			if i+1 >= len(rest) {
@@ -318,6 +325,8 @@ func cmdStart(args []string) {
 			secureBoot = "on"
 		case "--no-secure-boot":
 			secureBoot = "off"
+		case "--no-backup":
+			noBackup = true
 		default:
 			die("unknown option '%s' (kaetzli help)", rest[i])
 		}
@@ -388,6 +397,9 @@ func cmdStart(args []string) {
 		}
 		img = copied
 	}
+	if c.Var.Image == "" {
+		c.Var.Image = c.Good // a machine from before the launcher kept track
+	}
 	cfgPath := filepath.Join(dir, "config.json")
 	log := filepath.Join(dir, "console.log")
 	for first := true; ; first = false {
@@ -410,6 +422,22 @@ func cmdStart(args []string) {
 		if !m.KVM && first {
 			fmt.Println("note: /dev/kvm not available, emulating (slow)")
 		}
+		id := imageID(img, snap)
+		if c.Var.NeedsBackup(id) {
+			if noBackup {
+				say("/var is not copied (--no-backup): going back to %s would keep what the new image writes", short(c.Var.Image))
+			} else {
+				say("another image than the last (%s): copying /var first", short(c.Var.Image))
+				if err := vardisk.Backup(dir, c.Var.Image, time.Now()); err != nil {
+					die("copying /var: %v (--no-backup starts without the copy)", err)
+				}
+				c.Var.Saved = true
+			}
+		} else if c.Var.Tried != "" && c.Var.Saved && id == c.Var.Image {
+			say("%s did not come up on this /var, but may have written to it; a copy from before is there: "+
+				"kaetzli rollback%s --var", short(c.Var.Tried), hint(name))
+		}
+		c.Var = c.Var.Starting(id)
 		// Remembered once they are known to make a command line: a typo must not stick.
 		if err := writeJSON(cfgPath, c); err != nil {
 			die("%v", err)
@@ -439,8 +467,9 @@ func cmdStart(args []string) {
 		if werr == nil {
 			if snap != "" {
 				c.State = c.Up(snap)
-				_ = writeJSON(cfgPath, c)
 			}
+			c.Var = c.Var.Up(id)
+			_ = writeJSON(cfgPath, c)
 			break
 		}
 		tail(log, 40)
@@ -459,12 +488,52 @@ func cmdStart(args []string) {
 		_ = os.Remove(filepath.Join(dir, "qemu.pid"))
 		say("snapshot %s did not come up (%v; its console is %s.1): marked bad for '%s', back to %s, its last good one",
 			snap, werr, log, name, to)
+		if c.Var.Saved && c.Var.Image == to {
+			if _, err := vardisk.Restore(dir); err != nil {
+				die("putting /var back: %v", err)
+			}
+			c.Var = vardisk.State{Image: to}
+			_ = writeJSON(cfgPath, c)
+			say("/var is as %s left it; what %s wrote is in %s", to, snap, filepath.Join(dir, "var.img.replaced"))
+		}
 		img, snap = snapDir(to, c.Arch), to
 	}
 	h := hint(name)
 	fmt.Printf("   kaetzli ssh%s [--root]   a shell (or: ssh -F %s kaetzli)\n", h, filepath.Join(dir, "ssh", "config"))
 	fmt.Printf("   kaetzli console%s        the serial console (Ctrl-] to leave)\n", h)
 	fmt.Printf("   kaetzli stop%s\n", h)
+}
+
+// imageID names an image for vardisk: the snapshot, or for a directory a digest of what
+// identifies its root and extensions, their dm-verity hashes.
+func imageID(img, snap string) string {
+	if snap != "" {
+		return snap
+	}
+	files := []string{filepath.Join(img, "rootfs.cmdline")}
+	for _, d := range []string{"extensions", "confexts"} {
+		more, _ := filepath.Glob(filepath.Join(img, d, "*.dm-verity")) // sorted
+		files = append(files, more...)
+	}
+	h := sha256.New()
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			die("%v", err)
+		}
+		rel, _ := filepath.Rel(img, f)
+		fmt.Fprintf(h, "%s %d\n", rel, len(b))
+		h.Write(b)
+	}
+	return fmt.Sprintf("build:%x", h.Sum(nil))
+}
+
+// short is an imageID to show: a snapshot's name, or the start of a build's digest.
+func short(id string) string {
+	if d, ok := strings.CutPrefix(id, "build:"); ok && len(d) > 12 {
+		return "build " + d[:12]
+	}
+	return id
 }
 
 // waitUp waits for the guest's sshd to let root in: nil once it does, else why not. A
@@ -807,6 +876,9 @@ func cmdInfo(args []string) {
 		fmt.Printf("state       stopped\n")
 		fmt.Printf("image       %s\n", describe(c.Image))
 	}
+	if i, ok := vardisk.Read(dir); ok {
+		fmt.Printf("/var copy   as %s left it, taken %s (kaetzli rollback%s --var)\n", short(i.Image), i.Taken, hint(name))
+	}
 	if c.Image == "" {
 		if cached := snapshot.Cached(cacheDir(), c.Arch); len(cached) > 0 {
 			fmt.Printf("newest      %s, cached\n", cached[0])
@@ -844,7 +916,7 @@ func cmdUpdate() {
 		say("and goes back to the snapshot it last came up on if this one does not come up")
 	}
 	// Older snapshots go, but for the one before the newest (a way back), and any a machine
-	// is pinned to, last came up on, or is running now (rollout.Keep).
+	// is pinned to, last came up on, has a copy of /var from, or is running now (rollout.Keep).
 	var states []rollout.State
 	var inUse []string
 	entries, _ := os.ReadDir(filepath.Join(dataDir(), "machines"))
@@ -858,6 +930,9 @@ func cmdUpdate() {
 		if _, ok := running(dir); ok && readJSON(filepath.Join(dir, "ports.json"), &p) == nil {
 			inUse = append(inUse, strings.TrimSuffix(filepath.Base(p.Image), "-"+a))
 		}
+		if i, ok := vardisk.Read(dir); ok {
+			inUse = append(inUse, i.Image) // what rollback --var goes back to
+		}
 	}
 	cached = snapshot.Cached(cacheDir(), a)
 	keep := rollout.Keep(cached, states, inUse)
@@ -869,9 +944,19 @@ func cmdUpdate() {
 	}
 }
 
-// cmdRollback pins a machine to the cached snapshot before the one it boots now.
+// cmdRollback pins a machine to the cached snapshot before the one it boots now, or with
+// --var to the one its copy of /var is from, which it puts back.
 func cmdRollback(args []string) {
-	name, extra := nameArg(args)
+	withVar := false
+	var rest []string
+	for _, a := range args {
+		if a == "--var" {
+			withVar = true
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	name, extra := nameArg(rest)
 	if len(extra) > 0 {
 		die("unknown option '%s'", extra[0])
 	}
@@ -889,6 +974,11 @@ func cmdRollback(args []string) {
 	if err != nil {
 		die("%v", err)
 	}
+	saved, haveCopy := vardisk.Read(dir)
+	if withVar {
+		rollbackVar(name, dir, c, cached, saved, haveCopy)
+		return
+	}
 	prev := rollout.Previous(cached, current)
 	if prev == "" {
 		die("'%s' boots %s and no older snapshot is cached", name, current)
@@ -898,10 +988,35 @@ func cmdRollback(args []string) {
 		die("%v", err)
 	}
 	say("'%s' is pinned to snapshot %s (was %s); it boots it at its next start", name, prev, current)
+	if haveCopy && saved.Image == prev {
+		say("/var stays as it is; kaetzli rollback%s --var also puts back the copy from %s", hint(name), saved.Taken)
+	}
 	if _, ok := running(dir); ok {
 		say("it is running now: kaetzli stop%s, then kaetzli start%s", hint(name), hint(name))
 	}
 	say("back to the newest: kaetzli start%s --snapshot latest", hint(name))
+}
+
+func rollbackVar(name, dir string, c config, cached []string, saved vardisk.Info, haveCopy bool) {
+	if !haveCopy {
+		die("'%s' has no copy of /var from before an update", name)
+	}
+	if !contains(cached, saved.Image) {
+		die("the copy of /var is %s's, which is not a cached snapshot", short(saved.Image))
+	}
+	if _, ok := running(dir); ok {
+		die("'%s' is running (kaetzli stop%s)", name, hint(name))
+	}
+	if _, err := vardisk.Restore(dir); err != nil {
+		die("%v", err)
+	}
+	c.Pin, c.Var = saved.Image, vardisk.State{Image: saved.Image}
+	if err := writeJSON(filepath.Join(dir, "config.json"), c); err != nil {
+		die("%v", err)
+	}
+	say("'%s' is pinned to snapshot %s, with /var as it was at %s", name, saved.Image, saved.Taken)
+	say("the /var it had is %s; back to the newest: kaetzli start%s --snapshot latest",
+		filepath.Join(dir, "var.img.replaced"), hint(name))
 }
 
 func cmdRm(args []string) {
@@ -1058,20 +1173,24 @@ const usage = `kaetzli: kaetzli virtual machines, from the latest snapshot relea
 
   kaetzli start [NAME] [--ext a,b | --no-ext] [--mem MB] [--cpus N] [--size 8G]
                 [--image DIR | --snapshot NAME|latest] [--secure-boot | --no-secure-boot]
+                [--no-backup]
   kaetzli ssh [--root] [NAME] [command...]
   kaetzli console [NAME]           the serial console (Ctrl-] to leave)
   kaetzli stop [NAME] [--force]
   kaetzli list
   kaetzli info [NAME]
   kaetzli update                   fetch the newest snapshot; machines boot it at their next start,
-                                   and go back to their last good one if it does not come up
-  kaetzli rollback [NAME]          pin NAME to the snapshot before the one it boots
+                                   and go back to their last good one, /var
+                                   included, if it does not come up
+  kaetzli rollback [NAME] [--var]  pin NAME to the snapshot before the one it boots; --var: to the
+                                   one before its last update, with /var as it was then
   kaetzli rm [NAME] [--yes]
   kaetzli version
 
 NAME defaults to kaetzli. Options to start are remembered. --secure-boot (amd64) boots
 the image's UKI, with the extensions' verity tables in its command line, under firmware
-that admits that one image and nothing else.
+that admits that one image and nothing else. A start on another image than the last copies
+/var first (var.img.backup, one copy); --no-backup skips that.
 Machines: KAETZLI_HOME (default: the platform's data directory). Images: KAETZLI_CACHE.
 `
 

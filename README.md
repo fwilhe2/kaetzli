@@ -60,8 +60,9 @@ data. It supports `start`, `ssh`, `console`, `stop`, `list`, `info`, `update`, a
 Run `kaetzli update` to fetch the newest snapshot. Machines use it at their next start. If
 the new snapshot fails to boot, or SSH does not become available before the timeout, the
 launcher restarts the machine with the last snapshot that booted successfully and skips the
-failed snapshot on future starts. Use `kaetzli rollback` to pin a machine to its previous
-snapshot, or `kaetzli start --snapshot latest` to follow the newest snapshot again.
+failed snapshot on future starts. `/var` is copied before the first start on another image
+and put back with the old snapshot. Use `kaetzli rollback` to pin a machine to its previous
+snapshot (`--var`: with `/var` as it was before the update), or `kaetzli start --snapshot latest` to follow the newest snapshot again.
 
 On amd64, `kaetzli start --secure-boot` enables UEFI Secure Boot. It requires OVMF
 (`ovmf` on Debian or Ubuntu, `edk2-ovmf` on Fedora). The firmware verifies the kernel,
