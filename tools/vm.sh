@@ -15,6 +15,7 @@
 #     ./tools/vm.sh info dev                   # one of them in detail, and whether an update waits
 #
 #     ./tools/vm.sh update                     # fetch the latest snapshot (tools/fetch-image.sh)
+#     ./tools/vm.sh update --min-age 3d        # or the newest that is at least that old
 #     ./tools/vm.sh restart dev                # ...and boot it, /var and all
 #
 #     ./tools/vm.sh snapshot dev before-k8s    # copy the /var disk (the machine stopped)
@@ -35,6 +36,11 @@
 #                          the remembered list; --ext can be repeated
 #   --mem MB, --cpus N     the guest's size (default 2048, 2)
 #   --size SIZE            the /var disk of a new machine (default 8G, sparse)
+#   --no-snapshot          this once: do not snapshot /var before booting another image
+#
+# A start that boots another image than the last one snapshots /var first, as auto-<time>,
+# since newer software may migrate it and an older image not read it then; the last two of
+# those are kept.
 #
 # More in README.md, under "Machines".
 
@@ -298,6 +304,10 @@ pin_image() {
 
     old=$(root_hash "$DIR/image/rootfs.cmdline")
     new=$(root_hash "$tmp/rootfs.cmdline")
+    # While image/ is still the one /var was last written by, which `taken` records.
+    if [ -n "$old" ] && [ "$old" != "$new" ] && [ "$NO_SNAPSHOT" = 0 ]; then
+        auto_snapshot
+    fi
     rm -rf "$DIR/image.old"
     [ ! -d "$DIR/image" ] || mv "$DIR/image" "$DIR/image.old"
     mv "$tmp" "$DIR/image"
@@ -316,6 +326,7 @@ pin_image() {
 # Options of start and run, applied to the remembered config. Leaves NAME, DIR and the
 # config loaded, the machine created if it was new.
 prepare() {
+    NO_SNAPSHOT=0
     local name="$DEFAULT_VM" size=8G exts= set_exts=0 image= mem= cpus= e
     if [ $# -gt 0 ] && [[ "$1" != -* ]]; then name="$1"; shift; fi
     while [ $# -gt 0 ]; do
@@ -326,6 +337,7 @@ prepare() {
             --mem)    mem="${2:?--mem needs MB}"; shift 2 ;;
             --cpus)   cpus="${2:?--cpus needs a number}"; shift 2 ;;
             --size)   size="${2:?--size needs a size}"; shift 2 ;;
+            --no-snapshot) NO_SNAPSHOT=1; shift ;;
             *) die "unknown option '$1' (./tools/vm.sh help)" ;;
         esac
     done
@@ -548,17 +560,40 @@ cmd_info() {
 # stay sparse where it cannot.
 copy_disk() { cp --reflink=auto --sparse=always "$1" "$2"; }
 
+# take_snapshot <name> — of the selected machine, which is stopped and locked.
+take_snapshot() {
+    local tmp="$DIR/snapshots/.$1.tmp"
+    mkdir -p "$tmp"
+    if ! copy_disk "$DIR/var.img" "$tmp/var.img"; then
+        rm -rf "$tmp"
+        return 1
+    fi
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ), image $(root_hash "$DIR/image/rootfs.cmdline")" > "$tmp/taken"
+    mv "$tmp" "$DIR/snapshots/$1"
+}
+
+# Before an update: a snapshot of its own name, and of those only the newest two stay, so
+# that one failed update after another does not replace the good state at once.
+auto_snapshot() {
+    local snap old
+    snap="auto-$(date -u +%Y%m%d-%H%M%S)"
+    [ ! -e "$DIR/snapshots/$snap" ] || return 0
+    take_snapshot "$snap" || die "could not snapshot /var before the update (--no-snapshot boots without)"
+    say "/var snapshotted before the update; back to it: ./tools/vm.sh restore $NAME $snap"
+    find "$DIR/snapshots" -mindepth 1 -maxdepth 1 -type d -name 'auto-[0-9]*-[0-9]*' | sort -r | tail -n +3 |
+        while read -r old; do
+            rm -rf "$old"
+            say "deleted the older snapshot $(basename "$old")"
+        done
+}
+
 cmd_snapshot() {
     select_vm "${1:-$DEFAULT_VM}"
     local snap="${2:-$(date -u +%Y%m%d-%H%M%S)}"
     valid_name "$snap" || [[ "$snap" =~ ^[0-9]{8}-[0-9]{6}$ ]] || die "'$snap' is not a snapshot name"
     require_stopped
     [ ! -e "$DIR/snapshots/$snap" ] || die "'$NAME' already has a snapshot '$snap'"
-    mkdir -p "$DIR/snapshots/.$snap.tmp"
-    copy_disk "$DIR/var.img" "$DIR/snapshots/.$snap.tmp/var.img"
-    load_config
-    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ), image $(root_hash "$DIR/image/rootfs.cmdline")" > "$DIR/snapshots/.$snap.tmp/taken"
-    mv "$DIR/snapshots/.$snap.tmp" "$DIR/snapshots/$snap"
+    take_snapshot "$snap" || die "could not copy $DIR/var.img"
     say "snapshot '$snap' of '$NAME'"
 }
 
@@ -607,8 +642,8 @@ cmd_rm() {
     say "deleted '$NAME'"
 }
 
-cmd_update() {
-    ARCH="${ARCH:-}" ./tools/fetch-image.sh
+cmd_update() { # [--min-age AGE], as fetch-image.sh takes it
+    ARCH="${ARCH:-}" ./tools/fetch-image.sh "$@"
     local d
     for d in "$STATE"/*/config; do
         [ -f "$d" ] || continue
@@ -644,7 +679,7 @@ case "$command" in
     console)  cmd_console "$@" ;;
     list|ls)  cmd_list ;;
     info)     cmd_info "$@" ;;
-    update)   cmd_update ;;
+    update)   cmd_update "$@" ;;
     snapshot) cmd_snapshot "$@" ;;
     restore)  cmd_restore "$@" ;;
     resize)   cmd_resize "$@" ;;

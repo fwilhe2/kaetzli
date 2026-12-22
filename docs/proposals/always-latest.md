@@ -87,7 +87,7 @@ Version skew is the largest of them.
    image may not read it afterwards. A rollback is only safe with a snapshot of `/var`
    taken before the update. The launcher takes one before the first start on another
    image, puts it back when that image does not come up, and on `rollback --var`.
-   `vm.sh snapshot` exists but nothing calls it automatically.
+   `vm.sh` snapshots `/var` before each update and `restore` puts it back by hand.
 4. **No place for persistent system configuration.** `/etc` is the image's, and a
    confext is the intended route ([sysext.md](../guides/sysext.md)), but there is no
    documented workflow for a user's own: a rootful Quadlet file, a network override, a
@@ -98,8 +98,9 @@ Version skew is the largest of them.
    also rules out staying behind. That is deliberate (*The model is rolling* in
    [release.md](release.md)), and users should be told.
 6. **No delayed channel.** Every machine that updates takes the newest snapshot. See
-   *Risk* for why some users want a lag. The launcher's `update --min-age 3d` takes the
-   newest snapshot that is at least three days old: a flag, not a channel.
+   *Risk* for why some users want a lag. `update --min-age 3d` (the launcher, `vm.sh`,
+   `fetch-image.sh`) takes the newest snapshot that is at least three days old: a flag,
+   not a channel.
 7. **Image authenticity must be preserved by future updaters.** `tools/fetch-image.sh`
    checks bundle signatures and can require attestations with `REQUIRE_ATTESTATION=1`.
    The standalone launcher verifies snapshot attestations without requiring `gh`. Any

@@ -195,7 +195,7 @@ create or manage additional machines. Machines use image updates the next time t
 
 By default, `ssh` connects as the unprivileged `user`; pass `--root` for administrative
 access. `stop` preserves the machine and its data. Use `snapshot`, `restore`, and `resize`
-to manage its `/var` disk. Run `./tools/vm.sh --help` for the full command list.
+to manage its `/var` disk; an update snapshots it by itself (`auto-<time>`). Run `./tools/vm.sh --help` for the full command list.
 
 ## System extensions
 
