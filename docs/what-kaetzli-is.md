@@ -70,8 +70,7 @@ write to `/etc` before the overlay is ready.
 The image is kept small by removing files that are not needed at runtime. Trimming removes
 link-time files, documentation, locales other than C, most gconv modules and terminfo, and
 PAM/NSS modules that no configuration references. The size ceilings in
-`test/size-budget.txt` are enforced in CI; comments in that file explain each change to a
-limit. Entries in `test/image-files/` also ensure that removed files do not reappear after
+`test/size-budget.txt` are enforced in CI; the commit that raises a limit says why. Entries in `test/image-files/` also ensure that removed files do not reappear after
 a version bump.
 
 The kernel starts from `defconfig` and `kvm_guest.config`. Configuration fragments remove
