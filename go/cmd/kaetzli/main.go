@@ -55,7 +55,10 @@ var version = "dev"
 
 const defaultName = "kaetzli"
 
-var nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)
+var (
+	nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`)  // a machine: its hostname
+	extRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$`) // an extension: kubernetes-1.37
+)
 
 type config struct {
 	Arch          string        `json:"arch"`
@@ -300,7 +303,7 @@ func cmdStart(args []string) {
 		case "--ext":
 			setExts = true
 			for _, e := range strings.Split(next(), ",") {
-				if !nameRE.MatchString(e) {
+				if !extRE.MatchString(e) {
 					die("'%s' is not an extension name", e)
 				}
 				if !contains(exts, e) {

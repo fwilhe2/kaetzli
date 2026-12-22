@@ -16,7 +16,8 @@
 # The compile runs --network=none against our glibc (staging/glibc/rootfs, or
 # SYSROOT_DIR), so glibc is built first. It installs into staging/<pkg>/, which replaces
 # the previous build only once it succeeded, and rootfs/ is then re-merged from every
-# package's tree. With EXTENSION=<name> the files go to a system extension instead.
+# package's tree. With EXTENSION=<name> the files go to a system extension instead; several
+# names, separated by spaces, get the same files each (containerd, in every kubernetes*).
 set -euo pipefail
 
 source tools/lib.sh
@@ -41,7 +42,8 @@ BUILDING="staging/.building-$PKG"
 as_owner() { "$@" 2>/dev/null || podman unshare "$@"; }
 as_owner rm -rf "$BUILDING"
 DEST_DIR="$BUILDING/rootfs"
-[ -z "${EXTENSION:-}" ] || DEST_DIR="$BUILDING/extensions/$EXTENSION"
+read -ra extensions <<< "${EXTENSION:-}"
+[ ${#extensions[@]} -eq 0 ] || DEST_DIR="$BUILDING/extensions/${extensions[0]}"
 mkdir -p "$DEST_DIR"
 
 sysroot_mount=()
@@ -195,11 +197,16 @@ podman run --rm \
     --security-opt label=disable \
     "${src_mount[@]}" \
     "${license_mount[@]}" \
-    --volume "$PWD/$PKG_DIR/build.sh":/package-build.sh:ro \
+    --volume "$(realpath "$PKG_DIR/build.sh")":/package-build.sh:ro \
     --volume "$PWD/$DEST_DIR":/usr/local/rootfs \
     "${sysroot_mount[@]}" \
     "${component_env[@]}" \
     "$BUILDER" /build.sh
+
+for ext in "${extensions[@]:1}"; do
+    mkdir "$BUILDING/extensions/$ext"
+    as_owner cp -a --reflink=auto "$DEST_DIR"/. "$BUILDING/extensions/$ext"/
+done
 
 as_owner rm -rf "$STAGE"
 mv "$BUILDING" "$STAGE"

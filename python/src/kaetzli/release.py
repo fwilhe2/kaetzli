@@ -85,7 +85,7 @@ NOTICE = (
     "> Rolling snapshot. No fixes are backported; the only fix is a newer snapshot. "
     "Deleted after at least 37 days."
 )
-EXT_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+EXT_NAME = re.compile(r"^[a-z0-9][a-z0-9.-]*$")
 
 
 class ReleaseError(Exception):
@@ -924,7 +924,7 @@ def main(argv: list[str]) -> int:
         return 0
 
     server, run_id = os.environ.get("GITHUB_SERVER_URL"), os.environ.get("GITHUB_RUN_ID")
-    exts = sorted({v for v in repo.env_get_all("EXTENSION").values() if v})
+    exts = sorted({e for v in repo.env_get_all("EXTENSION").values() for e in v.split()})
     return publish(
         Options(
             repo=args.repo,

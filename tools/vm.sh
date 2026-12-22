@@ -93,6 +93,8 @@ usage() { sed -n '2,/^# More in README.md/p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # A hostname, since it becomes one.
 valid_name() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; }
+# An extension's: kubernetes-1.37.
+valid_ext() { [[ "$1" =~ ^[a-z0-9][a-z0-9.-]{0,62}$ ]]; }
 exists() { valid_name "$1" && [ -f "$STATE/$1/config" ]; }
 
 # --- a machine's state -------------------------------------------------------------------
@@ -343,7 +345,7 @@ prepare() {
     done
     local list=""
     for e in ${exts//,/ }; do
-        valid_name "$e" || die "'$e' is not an extension name"
+        valid_ext "$e" || die "'$e' is not an extension name"
         [[ " $list " == *" $e "* ]] || list+="${list:+ }$e"
     done
     exts="$list"

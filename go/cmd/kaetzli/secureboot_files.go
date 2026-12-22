@@ -59,7 +59,7 @@ func cmdSecureBootFiles(args []string) {
 			certPath = next()
 		case "--ext":
 			e := next()
-			if !nameRE.MatchString(e) {
+			if !extRE.MatchString(e) {
 				die("'%s' is not an extension name", e)
 			}
 			exts = append(exts, e)
