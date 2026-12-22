@@ -20,6 +20,10 @@
 #
 # Without SIG_URL a package is listed as unsigned and passes: not every upstream signs.
 # MIRRORS are not tried for the signature; it comes from beside $URL, as the bump did.
+#
+# kernel.org signs the uncompressed tar: a SIG_URL ending in .tar.sign is checked against
+# the tarball decompressed (signed_bytes in tools/lib.sh), whose compressed bytes the
+# SHA256 already pins.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -63,7 +67,8 @@ for pkg in "${packages[@]}"; do
         continue
     fi
     gpg --batch --quiet --dearmor < "$key" > "$tmp/keyring.gpg"
-    if out=$(gpgv --keyring "$tmp/keyring.gpg" "$tmp/sig" "downloads/$tarball" 2>&1); then
+    if out=$(signed_bytes "$sig_url" "downloads/$tarball" |
+                 gpgv --keyring "$tmp/keyring.gpg" "$tmp/sig" - 2>&1); then
         echo "  $pkg: $tarball: good signature from a key in $key"
         good=$((good + 1))
     else

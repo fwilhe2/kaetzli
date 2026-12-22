@@ -60,7 +60,8 @@ for src in "${sources[@]}"; do
     # still calls valid, but export-minimal drops their expired subkeys and gpgv then
     # finds no key at all. The imports accumulate, so a later source's newer
     # self-signature brings such a copy up to date.
-    status=$(gpg --homedir "$tmp/find" --batch --status-fd 1 --verify "$tmp/sig" "downloads/$tarball" 2>/dev/null || true)
+    status=$(signed_bytes "$sig_url" "downloads/$tarball" |
+                 gpg --homedir "$tmp/find" --batch --status-fd 1 --verify "$tmp/sig" - 2>/dev/null || true)
     found=$(sed -n 's/^\[GNUPG:\] VALIDSIG .* \([0-9A-F]\{40,64\}\)$/\1/p' <<< "$status" | head -n1)
     grep -q '^\[GNUPG:\] GOODSIG ' <<< "$status" || found=
     if [ -n "$found" ]; then

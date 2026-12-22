@@ -119,6 +119,21 @@ gh_api() {
     fi
 }
 
+# signed_bytes <sig-url> <tarball> — what the signature at <sig-url> covers, on stdout: the
+# tarball as downloaded, or for kernel.org's .tar.sign the tar inside it.
+signed_bytes() {
+    case "$1" in
+        *.tar.sign)
+            case "$2" in
+                *.tar.xz) xz -dc -- "$2" ;;
+                *.tar.gz) gzip -dc -- "$2" ;;
+                *) echo "error: $2: .tar.sign covers the uncompressed tar, and this is no .tar.xz or .tar.gz" >&2
+                   return 1 ;;
+            esac ;;
+        *) cat -- "$2" ;;
+    esac
+}
+
 # mib <bytes> — "12.3", rounded to the nearest tenth, in integer arithmetic.
 mib() {
     local tenths=$(( ($1 * 10 + 524288) / 1048576 ))
