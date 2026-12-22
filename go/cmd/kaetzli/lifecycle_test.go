@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -322,4 +323,50 @@ func TestImportOfAVmShMachine(t *testing.T) {
 		t.Error("the original is gone")
 	}
 	h.refused("already", "import", old)
+}
+
+// The console logs in without a password and QMP can run commands on the host: neither may
+// be reachable by the host's other users, as a TCP port is.
+func TestTheConsoleAndQMPAreSocketsOnlyWeCanReach(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.start()
+	argv := h.read(h.argv)
+	if strings.Contains(argv, "tcp:127.0.0.1:") && strings.Count(argv, "tcp:127.0.0.1:") != 1 || strings.Contains(argv, "host=127.0.0.1") {
+		t.Errorf("a TCP port besides ssh's forward:\n%s", argv)
+	}
+	m := regexp.MustCompile(`path=(.*)/console\.sock,`).FindStringSubmatch(argv)
+	if m == nil || !strings.Contains(argv, "unix:"+m[1]+"/qmp.sock,") {
+		t.Fatalf("no sockets:\n%s", argv)
+	}
+	if st, err := os.Stat(m[1]); err != nil || st.Mode().Perm() != 0o700 {
+		t.Errorf("%s: %v, %v", m[1], st, err)
+	}
+	h.ok("stop", "dev")
+	if _, err := os.Stat(m[1]); err == nil {
+		t.Errorf("%s is left behind", m[1])
+	}
+}
+
+func TestASocketDirectoryOfSomeoneElsesIsRefused(t *testing.T) {
+	d := t.TempDir()
+	open, link := filepath.Join(d, "open"), filepath.Join(d, "link")
+	if err := os.Mkdir(open, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(open, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := private(open); err != nil {
+		t.Error(err)
+	}
+	if private(link) == nil {
+		t.Error("a symlink is taken")
+	}
+	if err := os.Chmod(open, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if private(open) == nil {
+		t.Error("a directory others can write is taken")
+	}
 }

@@ -202,6 +202,18 @@ func prepare(name string, o options) *boot {
 	return b
 }
 
+// socket is where qemu makes one of the machine's sockets: in runDir, made for it.
+func (b *boot) socket(name string) string {
+	d := runDir(b.dir)
+	if err := os.Mkdir(d, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		die("%v", err)
+	}
+	if err := private(d); err != nil {
+		die("%v", err)
+	}
+	return filepath.Join(d, name+".sock")
+}
+
 // command is the qemu command for one boot of b, and its ports; everything a boot leaves in
 // the machine's directory is written, and /var copied if the image is another than the last.
 func (b *boot) command(p ports, display []string) (string, []string) {
@@ -308,7 +320,7 @@ func cmdStart(args []string) {
 	b := prepare(name, o)
 	dir, log := b.dir, b.log()
 	for {
-		p := ports{SSH: freePort(), Console: freePort(), QMP: freePort(), Image: b.img}
+		p := ports{SSH: freePort(), Console: b.socket("console"), QMP: b.socket("qmp"), Image: b.img}
 		binary, argv := b.command(p, display(p.Console, log))
 		pid, err := detach(binary, argv, filepath.Join(dir, "qemu.log"))
 		if err != nil {
@@ -347,7 +359,7 @@ func (b *boot) revert(why error) {
 	if pid, ok := running(b.dir); ok {
 		killAndWait(pid)
 	}
-	_ = os.Remove(filepath.Join(b.dir, "qemu.pid"))
+	gone(b.dir)
 	say("snapshot %s did not come up (%v; its console is %s.1): marked bad for '%s', back to %s, its last good one",
 		snap, why, log, b.name, to)
 	if c.Var.Saved && c.Var.Image == to {
@@ -385,7 +397,7 @@ func cmdRun(args []string) {
 		unlock()
 	}
 	b := prepare(name, o)
-	p := ports{SSH: freePort(), QMP: freePort(), Image: b.img}
+	p := ports{SSH: freePort(), QMP: b.socket("qmp"), Image: b.img}
 	binary, argv := b.command(p, foreground(b.log()))
 	say("'%s' in the foreground (%s): Ctrl-a x quits; kaetzli ssh%s from another terminal", name, b.describe(), hint(name))
 	cmd := exec.Command(binary, argv...)
@@ -415,7 +427,7 @@ func cmdRun(args []string) {
 		cancel()
 		<-seen
 	}
-	_ = os.Remove(filepath.Join(dir, "qemu.pid"))
+	gone(dir)
 	if o.rm {
 		_ = os.RemoveAll(dir)
 	}

@@ -1,6 +1,6 @@
 // Package qemu builds the launcher's qemu command line: the pc profile of
-// test/qemu-lib.sh and python/src/kaetzli/qemu/machine.py, a third copy that
-// python/tests/test_launcher.py holds equal to the Python one for the same machine.
+// python/src/kaetzli/qemu/machine.py, which boots the tests, in Go:
+// python/tests/test_launcher.py holds the two equal for the same machine.
 package qemu
 
 import (
@@ -177,7 +177,7 @@ var (
 )
 
 // mergeTables joins the extensions' tables to the root's dm-mod.create= and their disks
-// to what the kernel waits for (test/qemu-lib.sh's two sed expressions, line by line).
+// to what the kernel waits for (as kaetzli.qemu does, line by line).
 func mergeTables(root, tables, wait string) string {
 	if tables == "" {
 		return root

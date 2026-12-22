@@ -3,6 +3,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,6 +47,31 @@ func killAndWait(pid int) {
 	for alive(pid) {
 		time.Sleep(200 * time.Millisecond)
 	}
+}
+
+// runDir is where a machine's sockets are: the console, which logs in without a password,
+// and QMP, which can do what the user can. A directory only the user can enter, and a short
+// one, since a socket's path has to fit in 104 bytes (macOS) and a machine's may not.
+func runDir(dir string) string {
+	base := os.Getenv("XDG_RUNTIME_DIR")
+	if base == "" {
+		base = os.TempDir() // on macOS the user's own
+	}
+	abs, _ := filepath.Abs(dir)
+	return filepath.Join(base, fmt.Sprintf("kaetzli-%d-%.6x", os.Getuid(), sha256.Sum256([]byte(abs))))
+}
+
+// private says whether dir is a directory of the user's that nobody else can use. In /tmp
+// anyone could have made it first.
+func private(dir string) error {
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() || st.Mode().Perm()&0o077 != 0 || int(st.Sys().(*syscall.Stat_t).Uid) != os.Getuid() {
+		return fmt.Errorf("%s is not a directory only you can use; remove it", dir)
+	}
+	return nil
 }
 
 var held *os.File // the locked machine's, for as long as this process runs

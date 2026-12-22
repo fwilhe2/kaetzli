@@ -1,11 +1,10 @@
 """The launcher (go/cmd/kaetzli) boots the machine the harness boots.
 
-Its qemu command line is a third copy of the pc profile's, after test/qemu-lib.sh and
-kaetzli.qemu (docs/proposals/launcher.md). `kaetzli print-argv` prints what `start` would
-run, and this holds it to kaetzli.qemu.Machine's for the same machine as tools/vm.sh sets
-it up: a /var disk, extensions, the ssh forward and key, the hostname, reboot in place.
-What is the launcher's own — its console and QMP on localhost TCP rather than vm.sh's
-Unix sockets — is given to the Machine as its display arguments and as the tail.
+Its qemu command line is a second copy of kaetzli.qemu's pc profile
+(docs/proposals/launcher.md). `kaetzli print-argv` prints what `start` would run, and this
+holds it to kaetzli.qemu.Machine's for the same machine: a /var disk, extensions, the ssh
+forward and key, the hostname, reboot in place. What is the launcher's own — its console
+and QMP on Unix sockets — is given to the Machine as its display arguments and as the tail.
 """
 
 import base64
@@ -66,7 +65,7 @@ def _both(launcher, image, tmp_path, *, arch, kvm, exts, secureboot=None):
     argv = ["print-argv", "--arch", arch, "--accel", "kvm" if kvm else "",
             "--mem", "3072", "--cpus", "4", "--image", str(image), "--var", str(var),
             "--ssh-port", "2201", "--pubkey", str(pub), "--hostname", "dev",
-            "--console-port", "40001", "--qmp-port", "40002", "--log", str(log)]  # fmt: skip
+            "--console", "/run/c.sock", "--qmp", "/run/q.sock", "--log", str(log)]  # fmt: skip
     for e in exts:
         argv += ["--ext", e]
     if secureboot:
@@ -74,10 +73,10 @@ def _both(launcher, image, tmp_path, *, arch, kvm, exts, secureboot=None):
     got = json.loads(subprocess.run([str(launcher), *argv], capture_output=True, text=True,
                                     check=True).stdout)  # fmt: skip
 
-    # The same machine, as tools/vm.sh's prepare() and qemu_ssh_setup make it.
+    # The same machine.
     display = [
         "-display", "none", "-monitor", "none",
-        "-chardev", f"socket,id=con,host=127.0.0.1,port=40001,server=on,wait=off,logfile={log}",
+        "-chardev", f"socket,id=con,path=/run/c.sock,server=on,wait=off,logfile={log}",
         "-serial", "chardev:con",
     ]  # fmt: skip
     m = Machine(
@@ -87,7 +86,7 @@ def _both(launcher, image, tmp_path, *, arch, kvm, exts, secureboot=None):
         display_args=display, reboot=True, kvm=kvm, secureboot=str(secureboot or ""),
     )  # fmt: skip
     if secureboot:
-        # What qemu_ssh_setup sets for the key, and the hostname the stub would ignore on
+        # What ssh_setup sets for the key, and the hostname the stub would ignore on
         # the command line, as a credential.
         m.ssh_pub = str(pub)
         m.fwcfg_credentials = ["system.hostname=dev"]
@@ -98,7 +97,7 @@ def _both(launcher, image, tmp_path, *, arch, kvm, exts, secureboot=None):
         + base64.b64encode(pub.read_bytes()).decode()
         + " systemd.hostname=dev"
     )
-    want = [m.qemu, *m.argv(), "-qmp", "tcp:127.0.0.1:40002,server=on,wait=off"]
+    want = [m.qemu, *m.argv(), "-qmp", "unix:/run/q.sock,server=on,wait=off"]
     if secureboot:
         # The harness boots a fresh copy of the variables each time; the launcher a store of
         # the machine's own, which it writes before each start.

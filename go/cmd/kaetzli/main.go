@@ -64,8 +64,8 @@ type config struct {
 
 type ports struct {
 	SSH     int    `json:"ssh"`
-	Console int    `json:"console"`
-	QMP     int    `json:"qmp"`
+	Console string `json:"console_sock"` // Unix sockets, in runDir
+	QMP     string `json:"qmp_sock"`
 	Image   string `json:"image"` // what this boot booted
 }
 
@@ -219,7 +219,7 @@ func image(c config) (string, string) {
 
 func snapDir(name, arch string) string { return filepath.Join(cacheDir(), name+"-"+arch) }
 
-// sshConfig is the machine's ssh_config, as test/qemu-lib.sh writes it.
+// sshConfig is the machine's ssh_config, as kaetzli.qemu writes it.
 func sshConfig(dir string, port int) error {
 	key, _ := filepath.Abs(filepath.Join(dir, "ssh", "id_ed25519"))
 	cfg := fmt.Sprintf("Host kaetzli\n    HostName 127.0.0.1\n    Port %d\n    User root\n"+
@@ -249,18 +249,18 @@ func machine(name string, c config, img string, p ports) qemu.Machine {
 	}
 }
 
-// display replaces -nographic: the console is a TCP socket on localhost that logs
-// everything to console.log, and `kaetzli console` attaches to it.
-func display(port int, log string) []string {
+// display replaces -nographic: the console is a socket that logs everything to console.log,
+// and `kaetzli console` attaches to it.
+func display(socket, log string) []string {
 	return []string{
 		"-display", "none", "-monitor", "none",
-		"-chardev", fmt.Sprintf("socket,id=con,host=127.0.0.1,port=%d,server=on,wait=off,logfile=%s", port, log),
+		"-chardev", fmt.Sprintf("socket,id=con,path=%s,server=on,wait=off,logfile=%s", socket, log),
 		"-serial", "chardev:con",
 	}
 }
 
-func qmpArgs(port int) []string {
-	return []string{"-qmp", fmt.Sprintf("tcp:127.0.0.1:%d,server=on,wait=off", port)}
+func qmpArgs(socket string) []string {
+	return []string{"-qmp", fmt.Sprintf("unix:%s,server=on,wait=off", socket)}
 }
 
 func sshTo(dir, login string, args ...string) *exec.Cmd {
@@ -491,17 +491,17 @@ func cmdStop(args []string) {
 		for alive(pid) {
 			time.Sleep(200 * time.Millisecond)
 		}
-		_ = os.Remove(filepath.Join(dir, "qemu.pid"))
+		gone(dir)
 		say("'%s' killed; ext4's journal puts /var right at the next boot", name)
 		return
 	}
-	_ = os.Remove(filepath.Join(dir, "qemu.pid"))
+	gone(dir)
 	say("'%s' stopped", name)
 }
 
 // qmp sends one command to qemu's monitor, after the handshake it requires.
-func qmp(port int, command string) {
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 5*time.Second)
+func qmp(socket, command string) {
+	conn, err := net.DialTimeout("unix", socket, 5*time.Second)
 	if err != nil {
 		return
 	}
@@ -556,10 +556,10 @@ func cmdConsole(args []string) {
 	if err := readJSON(filepath.Join(dir, "ports.json"), &p); err != nil {
 		die("%v", err)
 	}
-	if p.Console == 0 {
-		die("'%s' runs in the foreground; its console is that terminal", name)
+	if p.Console == "" {
+		die("'%s' runs in the foreground, and its console is that terminal (or an older kaetzli started it: kaetzli restart%s)", name, hint(name))
 	}
-	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", p.Console))
+	conn, err := net.Dial("unix", p.Console)
 	if err != nil {
 		die("the console: %v", err)
 	}
@@ -640,7 +640,7 @@ func cmdInfo(args []string) {
 	if pid, ok := running(dir); ok {
 		var p ports
 		_ = readJSON(filepath.Join(dir, "ports.json"), &p)
-		fmt.Printf("state       running (pid %d), ssh 127.0.0.1:%d, console 127.0.0.1:%d\n", pid, p.SSH, p.Console)
+		fmt.Printf("state       running (pid %d), ssh 127.0.0.1:%d\n", pid, p.SSH)
 		fmt.Printf("image       %s\n", describe(p.Image))
 	} else {
 		fmt.Printf("state       stopped\n")
@@ -868,7 +868,7 @@ func cmdPrintArgv(args []string) {
 	var m qemu.Machine
 	m.Mem, m.CPUs, m.Init, m.Reboot = "2048", "2", systemd, true
 	m.Arch = arch()
-	console, qmpPort, log := 0, 0, ""
+	console, qmpSocket, log := "", "", ""
 	for i := 0; i+1 < len(args); i += 2 {
 		k, v := args[i], args[i+1]
 		switch k {
@@ -900,10 +900,10 @@ func cmdPrintArgv(args []string) {
 				Code: filepath.Join(v, "ovmf-code.fd"), Vars: filepath.Join(v, "ovmf-vars.fd")}
 		case "--hostname":
 			m.Hostname = v
-		case "--console-port":
-			console, _ = strconv.Atoi(v)
-		case "--qmp-port":
-			qmpPort, _ = strconv.Atoi(v)
+		case "--console":
+			console = v
+		case "--qmp":
+			qmpSocket = v
 		case "--log":
 			log = v
 		default:
@@ -915,7 +915,7 @@ func cmdPrintArgv(args []string) {
 	if err != nil {
 		die("%v", err)
 	}
-	out, _ := json.Marshal(append([]string{m.Binary()}, append(argv, qmpArgs(qmpPort)...)...))
+	out, _ := json.Marshal(append([]string{m.Binary()}, append(argv, qmpArgs(qmpSocket)...)...))
 	fmt.Println(string(out))
 }
 
@@ -937,6 +937,12 @@ func mustExist(name string) {
 	if !exists(name) {
 		die("no machine '%s' (kaetzli start%s makes it)", name, hint(name))
 	}
+}
+
+// gone removes what a machine has only while it runs.
+func gone(dir string) {
+	_ = os.Remove(filepath.Join(dir, "qemu.pid"))
+	_ = os.RemoveAll(runDir(dir))
 }
 
 func mustLock(name string) {
