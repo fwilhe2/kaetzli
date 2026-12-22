@@ -2,6 +2,7 @@
 #   every boot. --disable-pylibmount: python bindings (constraint 5), off today only
 #   because the builder lacks python3-dev. --without-udev: lsblk and findmnt would link
 #   libudev, which the container image deletes; lsblk falls back to sysfs.
+# --disable-setpriv: it needs libcap-ng, which does not ship.
 # --disable-makeinstall-setuid: nothing in the image is setuid (su, mount, umount would be).
 #
 # The rest is a denylist, and has to be: --disable-all-programs cannot be undone for the
@@ -58,6 +59,7 @@
     --disable-copyfilerange \
     --disable-hardlink \
     --disable-switch_root \
+    --disable-setpriv \
     --disable-uuidd \
     --disable-lslogins \
     --disable-makeinstall-setuid

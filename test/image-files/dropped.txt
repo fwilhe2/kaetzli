@@ -42,6 +42,9 @@ absent usr/bin/pcre2grep
 absent usr/bin/pcre2test
 absent usr/bin/pcre2-config
 
+# util-linux setpriv needs libcap-ng, which does not ship.
+absent usr/bin/setpriv
+
 # util-linux tools for hardware clocks, serial lines, zoned and optical disks, swap
 # labels and the like (packages/util-linux/build.sh).
 absent usr/bin/colrm
