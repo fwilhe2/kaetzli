@@ -18,6 +18,9 @@
 # person's decision (a new maintainer, a rotated key), made with
 # tools/pin-upstream-key.sh and reviewed as its own commit.
 #
+# A package that FOLLOWS another (linux-tools) has that one's tarball and SIG_URL, so it is
+# checked against that one's key: there is no second copy to pin.
+#
 # Without SIG_URL a package is listed as unsigned and passes: not every upstream signs.
 # MIRRORS are not tried for the signature; it comes from beside $URL, as the bump did.
 #
@@ -42,13 +45,13 @@ trap 'rm -rf "$tmp"' EXIT
 failed=() unsigned=() good=0
 for pkg in "${packages[@]}"; do
     pkg=$(package_name "$pkg")
-    mapfile -t v < <(env_get "$pkg" SIG_URL TARBALL)
-    sig_url=${v[0]} tarball=${v[1]}
+    mapfile -t v < <(env_get "$pkg" SIG_URL TARBALL FOLLOWS)
+    sig_url=${v[0]} tarball=${v[1]} owner=${v[2]:-$pkg}
     if [ -z "$sig_url" ]; then
         unsigned+=("$pkg")
         continue
     fi
-    key="packages/$pkg/upstream-key.asc"
+    key="packages/$owner/upstream-key.asc"
     if [ ! -f "$key" ]; then
         echo "error: $pkg sets SIG_URL but has no $key to verify it against" >&2
         failed+=("$pkg")
@@ -75,7 +78,7 @@ for pkg in "${packages[@]}"; do
         echo "error: $pkg: $tarball does not verify against $key:" >&2
         sed 's/^/    /' <<< "$out" >&2
         echo "    A new signing key is pinned by hand, after checking it is upstream's:" >&2
-        echo "    ./tools/pin-upstream-key.sh $pkg" >&2
+        echo "    ./tools/pin-upstream-key.sh $owner" >&2
         failed+=("$pkg")
     fi
 done

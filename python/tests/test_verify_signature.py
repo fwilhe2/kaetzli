@@ -39,8 +39,9 @@ def signer(tmp_path_factory):
     subprocess.run(["gpgconf", "--kill", "all"], env=env, check=False)
 
 
-def tree(tmp_path, signer, suffix, compress, sig_suffix, signed):
-    """A checkout of one package, `pkg`, whose signature covers `signed`."""
+def tree(tmp_path, signer, suffix, compress, sig_suffix, signed, check="pkg"):
+    """A checkout of `pkg`, whose signature covers `signed`, and `tools`, which FOLLOWS it;
+    `check` is the one verified."""
     repo = tmp_path / "repo"
     (repo / "tools").mkdir(parents=True)
     for f in ("lib.sh", "verify-signature.sh", "fetch-sources.sh"):
@@ -61,8 +62,11 @@ def tree(tmp_path, signer, suffix, compress, sig_suffix, signed):
         f'SIG_URL="file://{upstream}/pkg-1.tar{sig_suffix}"\n'
         f'SHA256="{hashlib.sha256(data).hexdigest()}"\n'
     )
+    follower = repo / "packages" / "tools"
+    follower.mkdir()
+    (follower / "env.sh").write_text("source packages/pkg/env.sh\nFOLLOWS=pkg\n")
     return subprocess.run(
-        ["./tools/verify-signature.sh", "pkg"], cwd=repo, capture_output=True, text=True
+        ["./tools/verify-signature.sh", check], cwd=repo, capture_output=True, text=True
     )
 
 
@@ -86,3 +90,17 @@ def test_a_signature_of_something_else_fails(tmp_path, signer, sig_suffix):
     r = tree(tmp_path, signer, "xz", lzma.compress, sig_suffix, lambda _: b"other bytes")
     assert r.returncode == 1
     assert "does not verify" in r.stderr
+
+
+def test_a_package_that_follows_another_is_held_to_its_key(tmp_path, signer):
+    """linux-tools: the kernel's tarball and SIG_URL, so the kernel's key, not a copy."""
+    r = tree(tmp_path, signer, "xz", lzma.compress, ".sign", lambda _: TAR, check="tools")
+    assert r.returncode == 0, r.stderr
+    assert "good signature from a key in packages/pkg/upstream-key.asc" in r.stdout
+
+
+def test_a_follower_of_a_badly_signed_package_fails(tmp_path, signer):
+    r = tree(tmp_path, signer, "xz", lzma.compress, ".sign", lambda _: b"other", check="tools")
+    assert r.returncode == 1
+    assert "does not verify" in r.stderr
+    assert "pin-upstream-key.sh pkg" in r.stderr
