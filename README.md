@@ -188,6 +188,17 @@ To boot a local build, point `--image` at it. `run` keeps the console in the ter
 ./tools/kaetzli.sh run --rm --image output
 ```
 
+With Go installed (the version in `go/go.mod`), `go run` works too, from the root of the
+checkout:
+
+```sh
+go run -C go ./cmd/kaetzli start dev --image "$PWD/output"
+go run -C go ./cmd/kaetzli ssh dev
+```
+
+`-C go` runs the launcher inside `go/`, so give paths in full. Both ways use the same
+machines as an installed `kaetzli`; set `KAETZLI_HOME` to another directory to keep them apart.
+
 Machines made with the former `tools/vm.sh` are copied with
 `./tools/kaetzli.sh import output/vms/NAME`.
 
