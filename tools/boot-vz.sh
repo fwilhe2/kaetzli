@@ -36,7 +36,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/vmm-lib.sh
 
-[ "$(uname -s)" = Darwin ] || { echo "error: Virtualization.framework is macOS-only; on Linux use tools/kaetzli.sh or tools/boot-firecracker.sh" >&2; exit 1; }
+[ "$(uname -s)" = Darwin ] || { echo "error: Virtualization.framework is macOS-only; on Linux use go run ./go/cmd/kaetzli or tools/boot-firecracker.sh" >&2; exit 1; }
 ARCH=$(normalize_arch "${ARCH:-}")
 [ "$ARCH" = arm64 ] || { echo "error: only Apple silicon (arm64) is supported" >&2; exit 1; }
 fetched_image_defaults

@@ -166,7 +166,7 @@ install_bundle() {
     ls -la "$OUT/rootfs.erofs" "$OUT/rootfs.cmdline" "$OUT/bzImage" "$OUT"/kaetzli.efi "$OUT"/extensions/*.raw "$OUT"/confexts/*.raw 2>/dev/null || true
     local arch=
     [ "$ARCH" = "$host_arch" ] || arch=" --arch $ARCH"
-    echo "Boot it with: ./tools/kaetzli.sh run --rm --image $OUT$arch"
+    echo "Boot it with: go run ./go/cmd/kaetzli run --rm --image $OUT$arch"
 }
 
 # --- A snapshot release ----------------------------------------------------------------

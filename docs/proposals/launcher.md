@@ -1,7 +1,7 @@
 # A launcher without a checkout
 
 **Status: implemented for Linux and macOS.** The launcher is `go/cmd/kaetzli`, included in
-each snapshot, and `tools/kaetzli.sh` in a checkout. It replaced `tools/vm.sh` and
+each snapshot, and `go run ./go/cmd/kaetzli` in a checkout. It replaced `tools/vm.sh` and
 `tools/boot-qemu.py`. Updates can roll back after a failed boot, `/var` included, and
 `start --secure-boot` (Linux) enrolls the digest of the UKI used for that start; see the
 [Secure Boot guide](../guides/secure-boot.md).

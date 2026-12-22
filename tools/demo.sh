@@ -15,19 +15,19 @@
 #   4. a container: a one-layer image made from the guest's own bash, run by podman and
 #      crun, offline
 #
-# It needs what the launcher needs — qemu, ssh, and KVM to be quick — and an image with its
+# It needs Go and what the launcher needs — qemu, ssh, and KVM to be quick — and an image with its
 # extensions: this checkout's build (./tools/build-image.sh) if there is one, else CI's
 # (./tools/fetch-image.sh). Nothing is added to the image; the demo is a machine of
-# the launcher (tools/kaetzli.sh) named kaetzli-demo, so every run starts from a fresh /var
+# the launcher (go/cmd/kaetzli) named kaetzli-demo, so every run starts from a fresh /var
 # and leaves the image as it was. Each run resets first; `reset` alone just cleans up. The
-# machine stays up afterwards for a look around (./tools/kaetzli.sh ssh kaetzli-demo).
+# machine stays up afterwards for a look around (go run ./go/cmd/kaetzli ssh kaetzli-demo).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 source tools/lib.sh
 
 NAME=kaetzli-demo
-vm() { ./tools/kaetzli.sh "$@"; }
+vm() { go run ./go/cmd/kaetzli "$@"; }
 
 reset() {
     if vm list | grep -q "^$NAME "; then
@@ -92,6 +92,6 @@ guest "podman run --rm localhost/demo /usr/bin/bash -c 'echo \"hello from PID \$
 cat <<EOF
 
 Done. The machine is still running:
-   ./tools/kaetzli.sh ssh $NAME --root   look around
+   go run ./go/cmd/kaetzli ssh $NAME --root   look around
    ./tools/demo.sh reset                         delete it; the next ./tools/demo.sh starts fresh
 EOF

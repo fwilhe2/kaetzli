@@ -1,6 +1,6 @@
 // kaetzli starts and manages kaetzli virtual machines without a checkout of the
 // repository: one file, and qemu (docs/proposals/launcher.md). A checkout runs its own as
-// tools/kaetzli.sh. The commands are in usage, below.
+// go run ./go/cmd/kaetzli. The commands are in usage, below.
 //
 // A machine is a directory under the platform's data directory: its /var disk and machine
 // ID, an ssh key made once, its remembered options and this boot's console log. Images are

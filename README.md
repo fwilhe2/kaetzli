@@ -71,7 +71,7 @@ On amd64 Linux, `kaetzli start --secure-boot` enables UEFI Secure Boot. It requi
 (`ovmf` on Debian or Ubuntu, `edk2-ovmf` on Fedora). The firmware verifies the kernel,
 command line, and extensions selected at startup. See [Secure Boot](docs/guides/secure-boot.md).
 
-In a checkout, `./tools/kaetzli.sh` builds and runs the same launcher. See
+In a checkout, `go run ./go/cmd/kaetzli` is the same launcher. See
 [Machines](#machines) for managing several VMs and booting your own build.
 
 The published OCI image can also run under Podman or Docker. It has no package manager;
@@ -180,28 +180,18 @@ kaetzli list
 `ssh` connects as the unprivileged `user`; pass `--root` for administrative access. Options
 to `start` are remembered. `kaetzli help` lists every command.
 
-To boot a local build, point `--image` at `output`; an image downloaded with
-`./tools/fetch-image.sh` is in `output/boot-image`. `run` keeps the console in the terminal, and
-`--rm` leaves nothing behind:
+In a checkout with Go installed, run the launcher from source. `--image output` boots your
+own build, or what `./tools/fetch-image.sh` downloaded if there is none; leave it out to boot
+the latest release:
 
 ```sh
-./tools/kaetzli.sh start dev --image output
-./tools/kaetzli.sh run --rm --image output
+go run ./go/cmd/kaetzli start dev --image output
+go run ./go/cmd/kaetzli ssh dev
+go run ./go/cmd/kaetzli run --rm --image output   # console here, nothing kept
 ```
 
-With Go installed (the version in `go/go.mod`), `go run` works too, from the root of the
-checkout:
-
-```sh
-go run -C go ./cmd/kaetzli start dev --image "$PWD/output"
-go run -C go ./cmd/kaetzli ssh dev
-```
-
-`-C go` runs the launcher inside `go/`, so give paths in full. Both ways use the same
-machines as an installed `kaetzli`; set `KAETZLI_HOME` to another directory to keep them apart.
-
-Machines made with the former `tools/vm.sh` are copied with
-`./tools/kaetzli.sh import output/vms/NAME`.
+`go install ./go/cmd/kaetzli` installs it as `kaetzli`. Either way it uses the same machines.
+Copy one made with the former `tools/vm.sh` with `kaetzli import output/vms/NAME`.
 
 ## System extensions
 

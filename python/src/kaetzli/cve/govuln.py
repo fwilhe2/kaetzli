@@ -215,7 +215,7 @@ def build(out: Path, run: Callable[..., subprocess.CompletedProcess] = _run) -> 
     p = run(
         [go, "build", "-trimpath", "-o", str(exe), "golang.org/x/vuln/cmd/govulncheck"],
         cwd=repo.ROOT / TOOLS,
-        env={**os.environ, "GOFLAGS": "-mod=readonly"},
+        env={**os.environ, "GOFLAGS": "-mod=readonly", "GOWORK": "off"},
     )
     if p.returncode != 0:
         raise Unavailable(f"could not build govulncheck: {p.stderr.strip()}")

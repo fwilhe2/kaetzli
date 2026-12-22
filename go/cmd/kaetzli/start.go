@@ -110,10 +110,13 @@ func parseOptions(args []string) options {
 			die("--image %s: %v", o.image, err)
 		}
 		if !isFile(filepath.Join(abs, "rootfs.erofs")) {
-			if fetched := filepath.Join(abs, "boot-image"); isFile(filepath.Join(fetched, "rootfs.erofs")) {
-				die("--image %s: no rootfs.erofs there; the one tools/fetch-image.sh downloaded is --image %s", o.image, fetched)
+			// A checkout's output/ without a build may have what tools/fetch-image.sh got.
+			fetched := filepath.Join(abs, "boot-image")
+			if !isFile(filepath.Join(fetched, "rootfs.erofs")) {
+				die("--image %s: no rootfs.erofs there", o.image)
 			}
-			die("--image %s: no rootfs.erofs there", o.image)
+			say("no build in %s: the image fetched into %s", o.image, fetched)
+			abs = fetched
 		}
 		o.image = abs
 	}

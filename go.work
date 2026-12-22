@@ -1,0 +1,5 @@
+// So that `go run ./go/cmd/kaetzli` works from the root of a checkout, with paths as they
+// are typed. go/tools is a module of its own, built with GOWORK=off (kaetzli.cve.govuln).
+go 1.26
+
+use ./go

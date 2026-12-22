@@ -29,7 +29,7 @@ cd "$(dirname "$0")/.."
 SSH_DIR="${SSH_DIR:-output/ssh}"
 if [ ! -f "$SSH_DIR/config" ]; then
     echo "error: no $SSH_DIR/config — is a guest running? Start one with ./tools/boot-firecracker.sh or boot-vz.sh" >&2
-    echo "       (a machine started with ./tools/kaetzli.sh is ./tools/kaetzli.sh ssh [name])" >&2
+    echo "       (the launcher's machines: go run ./go/cmd/kaetzli ssh [name])" >&2
     exit 1
 fi
 

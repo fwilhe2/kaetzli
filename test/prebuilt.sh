@@ -141,8 +141,8 @@ SRC
         (
             export GOFLAGS= GOCACHE="$work/gocache" GOTOOLCHAIN=local
             cd "$work/go"
-            CGO_ENABLED=1 go build -o "$out/go-cgo" .
-            CGO_ENABLED=0 go build -o "$out/go-static" .
+            GOWORK=off CGO_ENABLED=1 go build -o "$out/go-cgo" .
+            GOWORK=off CGO_ENABLED=0 go build -o "$out/go-static" .
         )
     fi
 

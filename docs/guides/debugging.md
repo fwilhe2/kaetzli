@@ -4,7 +4,7 @@ The base image includes tools for inspecting systemd, processes, networking, and
 containers. The optional `debug` system extension adds tracing, profiling, packet capture,
 and JSON utilities.
 
-Attach it to a machine of the launcher (`./tools/kaetzli.sh` in a checkout):
+Attach it to a machine of the launcher (`go run ./go/cmd/kaetzli` in a checkout):
 
 ```sh
 kaetzli start dev --ext podman,debug

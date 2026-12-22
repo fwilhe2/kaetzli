@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What tools/boot-firecracker.sh and tools/boot-vz.sh share: where the image is, the ssh key
 # of a boot and a /var disk. Sourced, never executed, and on macOS too: stay within bash 3.2
-# and BSD tools here. Machines on qemu are the launcher's (go/, tools/kaetzli.sh) and, for
+# and BSD tools here. Machines on qemu are the launcher's (go/cmd/kaetzli) and, for
 # the boot tests, kaetzli.qemu's; the kernel arguments below are theirs as well.
 
 source tools/lib.sh   # normalize_arch
