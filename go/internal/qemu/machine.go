@@ -33,6 +33,8 @@ type Machine struct {
 	// Where PubKey is: under Secure Boot it goes by fw_cfg, which reads a file.
 	PubKeyFile string
 	Hostname   string
+	// More systemd credentials, NAME=VALUE, by fw_cfg.
+	Credentials []string
 	// Replace -nographic: the launcher's console is a socket, not its terminal.
 	Display []string
 	Reboot  bool // a guest's reboot restarts qemu in place rather than ending it
@@ -279,6 +281,10 @@ func (m Machine) Argv() ([]string, error) {
 		// as the image ships no /etc/hostname. After the nic, where kaetzli.qemu puts its
 		// fwcfg_credentials.
 		argv = append(argv, "-fw_cfg", credentials+"system.hostname,string="+m.Hostname)
+	}
+	for _, c := range m.Credentials {
+		name, value, _ := strings.Cut(c, "=")
+		argv = append(argv, "-fw_cfg", credentials+name+",string="+strings.ReplaceAll(value, ",", ",,"))
 	}
 	argv = append(argv,
 		"-append", root+" console="+m.console()+" init="+m.Init+

@@ -1,0 +1,325 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The test binary is the launcher when told to be, so these run whole commands.
+func TestMain(m *testing.M) {
+	if os.Getenv("KAETZLI_TEST_MAIN") == "1" {
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// host is a data directory, an image, and a qemu and ssh that only pretend: qemu records its
+// arguments and runs until ssh is asked to power it off.
+type host struct {
+	t               *testing.T
+	home, img, argv string
+	env             []string
+}
+
+const stubQEMU = `#!/bin/sh
+printf '%s\n' "$@" > "$STUB/argv"
+[ ! -e "$STUB/broken" ] || exit 1
+rm -f "$STUB/off"; touch "$STUB/up"
+while [ ! -e "$STUB/off" ]; do sleep 0.05; done
+rm -f "$STUB/up"
+`
+
+const stubSSH = `#!/bin/sh
+case "$*" in *poweroff*) touch "$STUB/off" ;; esac
+[ -e "$STUB/up" ]
+`
+
+func newHost(t *testing.T) *host {
+	t.Helper()
+	d := t.TempDir()
+	h := &host{t: t, home: filepath.Join(d, "Application Support"), img: filepath.Join(d, "img"), argv: filepath.Join(d, "argv")}
+	for f, c := range map[string]string{
+		"bin/qemu-system-x86_64": stubQEMU, "bin/qemu-system-aarch64": stubQEMU, "bin/ssh": stubSSH,
+		"img/rootfs.erofs": "root a", "img/bzImage": "kernel",
+		"img/extensions/podman.raw": "p", "img/extensions/podman.dm-verity": "0 8 verity 1 @DEV@ @DEV@\n",
+	} {
+		h.write(filepath.Join(d, f), c, 0o755)
+	}
+	h.release("a")
+	h.env = append(os.Environ(), "KAETZLI_TEST_MAIN=1", "KAETZLI_HOME="+h.home, "KAETZLI_CACHE="+filepath.Join(d, "cache"),
+		"STUB="+d, "TIMEOUT=10", "PATH="+filepath.Join(d, "bin")+":"+os.Getenv("PATH"))
+	t.Cleanup(func() { h.write(filepath.Join(d, "off"), "", 0o644) })
+	return h
+}
+
+func (h *host) write(path, content string, mode os.FileMode) {
+	h.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// release makes the image another one.
+func (h *host) release(hash string) {
+	h.write(filepath.Join(h.img, "rootfs.cmdline"), `root=/dev/dm-0 dm-mod.waitfor=/dev/vda dm-mod.create="root,,,ro,0 8 verity `+hash+`"`+"\n", 0o644)
+}
+
+func (h *host) run(args ...string) (string, error) {
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Env = h.env
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (h *host) ok(args ...string) string {
+	h.t.Helper()
+	out, err := h.run(args...)
+	if err != nil {
+		h.t.Fatalf("kaetzli %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return out
+}
+
+// refused runs a command that has to fail, saying want.
+func (h *host) refused(want string, args ...string) {
+	h.t.Helper()
+	if out, err := h.run(args...); err == nil || !strings.Contains(out, want) {
+		h.t.Errorf("kaetzli %s: %v, without %q:\n%s", strings.Join(args, " "), err, want, out)
+	}
+}
+
+func (h *host) file(name string) string { return filepath.Join(h.home, "machines", "dev", name) }
+
+func (h *host) read(path string) string {
+	h.t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func (h *host) setVar(content string) {
+	h.t.Helper()
+	f, err := os.OpenFile(h.file("var.img"), os.O_RDWR, 0)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteAt([]byte(content), 0); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *host) wantVar(want string) {
+	h.t.Helper()
+	f, err := os.Open(h.file("var.img"))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer f.Close()
+	got := make([]byte, len(want))
+	if _, err := f.ReadAt(got, 0); err != nil || string(got) != want {
+		h.t.Errorf("/var is %q, not %q (%v)", got, want, err)
+	}
+}
+
+func (h *host) start(args ...string) string {
+	h.t.Helper()
+	return h.ok(append([]string{"start", "dev", "--image", h.img, "--size", "1M"}, args...)...)
+}
+
+func TestAMachineStartsRestartsAndStops(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.start("--ext", "podman")
+	h.refused("is running", "resize", "dev", "2M")
+	h.refused("is running", "snapshot", "dev")
+	if out := h.ok("restart", "dev", "--mem", "4096"); !strings.Contains(out, "'dev' stopped") || !strings.Contains(out, "4096 MB, 2 CPUs, extensions: podman") {
+		t.Errorf("restart:\n%s", out)
+	}
+	h.ok("stop", "dev")
+	if out := h.ok("list"); !strings.Contains(out, "stopped") {
+		t.Errorf("list:\n%s", out)
+	}
+	h.ok("rm", "dev", "--yes")
+}
+
+func TestSnapshotsOfVar(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.start()
+	h.ok("stop", "dev")
+	h.setVar("one")
+	h.ok("snapshot", "dev", "before")
+	h.refused("already", "snapshot", "dev", "before")
+	h.refused("not a snapshot name", "snapshot", "dev", "../x")
+	h.setVar("two")
+	if out := h.ok("info", "dev"); !strings.Contains(out, "before") {
+		t.Errorf("info does not list it:\n%s", out)
+	}
+	h.ok("restore", "dev", "before")
+	h.wantVar("one")
+	h.ok("rm", "dev", "before")
+	h.refused("no snapshot", "restore", "dev", "before")
+}
+
+func TestResizeOnlyGrows(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.start()
+	h.ok("stop", "dev")
+	h.setVar("kept")
+	h.refused("not larger", "resize", "dev", "1M")
+	h.ok("resize", "dev", "3M")
+	if st, _ := os.Stat(h.file("var.img")); st.Size() != 3<<20 {
+		t.Errorf("the disk is %d bytes", st.Size())
+	}
+	h.wantVar("kept")
+}
+
+func TestAnImageDirectorysUpdateCanBeTakenBack(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.start()
+	h.ok("stop", "dev")
+	h.refused("no copy", "restore", "dev")
+	h.setVar("by a")
+	h.release("b")
+	h.start()
+	h.ok("stop", "dev")
+	h.setVar("by b")
+	h.ok("restore", "dev")
+	h.wantVar("by a")
+}
+
+func TestAMachineOutlivesTheImageItWasCopiedFrom(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.start("--ext", "podman")
+	h.ok("stop", "dev")
+	if err := os.RemoveAll(h.img); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.ok("start", "dev"); !strings.Contains(out, "warning") {
+		t.Errorf("no warning:\n%s", out)
+	}
+	h.ok("stop", "dev")
+	h.refused("no rootfs.erofs", "start", "dev", "--ext", "debug")
+}
+
+func TestRunIsTheMachineInTheForeground(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	done := make(chan string)
+	go func() { out, _ := h.run("run", "dev", "--image", h.img, "--size", "1M"); done <- out }()
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(h.ok("list"), "running") {
+		if time.Now().After(deadline) {
+			t.Fatal("it never ran")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	h.refused("foreground", "console", "dev")
+	h.ok("stop", "dev")
+	<-done
+	argv := h.read(h.argv)
+	for _, want := range []string{"stdio,id=con,mux=on,signal=off,logfile=", "chardev=con,mode=readline", "format=raw,if=none\n"} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("no %q in\n%s", want, argv)
+		}
+	}
+	if !isFile(h.file("var.img")) {
+		t.Error("run did not keep the machine")
+	}
+}
+
+func TestRunRmKeepsNothing(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.write(filepath.Join(filepath.Dir(h.argv), "broken"), "", 0o644) // qemu exits at once
+	_, _ = h.run("run", "--rm", "--image", h.img, "--init", "/bin/bash", "--credential", "a=b,c", "--", "-s")
+	argv := h.read(h.argv)
+	for _, want := range []string{"init=/bin/bash", "name=opt/io.systemd.credentials/a,string=b,,c\n", "\n-s\n"} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("no %q in\n%s", want, argv)
+		}
+	}
+	if strings.Contains(argv, "id=var") {
+		t.Error("a /var disk nobody asked for")
+	}
+	if left, _ := os.ReadDir(filepath.Join(h.home, "machines")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestOptionsThatMakeNoSense(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.refused("only run", "start", "dev", "--rm")
+	h.refused("NAME=VALUE", "start", "dev", "--credential", "x")
+	h.refused("amd64 or arm64", "start", "dev", "--arch", "riscv64")
+	other := "arm64"
+	if runtime.GOARCH == other {
+		other = "amd64"
+	}
+	h.start()
+	h.ok("stop", "dev")
+	h.refused("is "+runtime.GOARCH, "start", "dev", "--arch", other)
+}
+
+func TestTwoAtOnceDoNotTouchOneMachine(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.start()
+	h.ok("stop", "dev")
+	if !lock(h.home + "/machines/dev") {
+		t.Fatal("no lock")
+	}
+	h.refused("another kaetzli", "resize", "dev", "2M")
+}
+
+// What tools/vm.sh kept in output/vms/<name>.
+func TestImportOfAVmShMachine(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	old := filepath.Join(t.TempDir(), "output", "vms", "dev")
+	for f, c := range map[string]string{
+		"config":             "VM_IMAGE=ci\nVM_ARCH=" + runtime.GOARCH + "\nVM_EXTS=podman\\ debug\nVM_MEM=3072\nVM_CPUS=4\n",
+		"var.img":            "its state",
+		"var.img.machine-id": "0123456789abcdef0123456789abcdef",
+		"ssh/id_ed25519":     "private", "ssh/id_ed25519.pub": "public",
+		"snapshots/before/var.img": "older state",
+		"snapshots/before/taken":   "2026-12-01T10:00:00Z, image abc\n",
+	} {
+		h.write(filepath.Join(old, f), c, 0o600)
+	}
+	h.ok("import", old)
+	h.wantVar("its state")
+	var c config
+	if err := json.Unmarshal([]byte(h.read(h.file("config.json"))), &c); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(c.Exts, " ") != "podman debug" || c.Mem != "3072" || c.CPUs != "4" || c.Image != "" {
+		t.Errorf("%+v", c)
+	}
+	if h.read(h.file("var.img.machine-id")) != "0123456789abcdef0123456789abcdef" || h.read(h.file("ssh/id_ed25519")) != "private" {
+		t.Error("its identity did not come along")
+	}
+	h.ok("restore", "dev", "before")
+	h.wantVar("older state")
+	if !isFile(filepath.Join(old, "var.img")) {
+		t.Error("the original is gone")
+	}
+	h.refused("already", "import", old)
+}

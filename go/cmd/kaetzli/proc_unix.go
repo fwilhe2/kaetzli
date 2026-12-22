@@ -47,6 +47,23 @@ func killAndWait(pid int) {
 	}
 }
 
+var held *os.File // the locked machine's, for as long as this process runs
+
+// lock keeps two launchers from changing one machine at once. qemu does not inherit it.
+func lock(dir string) bool {
+	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil || syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return false
+	}
+	held = f
+	return true
+}
+
+func unlock() { held.Close() }
+
+// allocated is what a sparse file takes on the disk.
+func allocated(st os.FileInfo) int64 { return st.Sys().(*syscall.Stat_t).Blocks * 512 }
+
 // running is qemu's pid while the machine runs. A pid alone could be reused by anything,
 // so its command line has to name the machine's console log, as every one of them does.
 func running(dir string) (int, bool) {
