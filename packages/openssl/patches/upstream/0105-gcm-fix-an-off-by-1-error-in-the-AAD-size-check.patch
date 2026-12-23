@@ -1,0 +1,35 @@
+From d001f872104b6f9dbaa3c111a644e9769ce10d76 Mon Sep 17 00:00:00 2001
+From: Paul Dale <paul.dale@oracle.com>
+Date: Tue, 22 Dec 2026 10:01:01 +1100
+Subject: [PATCH] gcm: fix an off by 1 error in the AAD size check
+
+NIST SP 800-38D Section 5.2.1.1 mandates a maximum AAD length of
+2^64 - 1 bits which is 2^61 - 1 bytes. The check allowed 2^61 bytes.
+Now it doesn't.
+
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Merge-date: Wed Dec 23 03:43:43 2026
+Merged-from: https://github.com/openssl/openssl/pull/34623
+(cherry picked from commit 47fa23ff850c707c8fff2fb3dd11ff22c3998f80)
+---
+ crypto/modes/gcm128.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/crypto/modes/gcm128.c b/crypto/modes/gcm128.c
+index 16c13e2961e4..45b9a8524d06 100644
+--- a/crypto/modes/gcm128.c
++++ b/crypto/modes/gcm128.c
+@@ -724,7 +724,11 @@ int CRYPTO_gcm128_aad(GCM128_CONTEXT *ctx, const unsigned char *aad,
+         return -2;
+ 
+     alen += len;
+-    if (alen > (U64(1) << 61) || (sizeof(len) == 8 && alen < len))
++    /*
++     * As per NIST SP 800-38D Section 5.2.1.1 maximum AAD length is 2^64 - 1 bits
++     * which truncates to 2^61 - 1 bytes
++     */
++    if (alen >= (U64(1) << 61) || (sizeof(len) == 8 && alen < len))
+         return -1;
+     ctx->len.u[0] = alen;
+ 
