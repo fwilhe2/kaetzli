@@ -1,0 +1,117 @@
+From f750918cd60cfb48060e1d7d1d86ec31811425e3 Mon Sep 17 00:00:00 2001
+From: Neil Horman <nhorman@openssl.org>
+Date: Tue, 15 Dec 2026 12:22:41 -0500
+Subject: [PATCH] Restrict FIPS mode TDES from generating random keys
+
+TDES should not be allowed to generate random keys in FIPS, as we're not
+approved to do so.  FIPS only allows decryption in TDES using existing
+keys.
+
+Fix it by informing libcrypto that TDES in FIPS mode doesn't support
+random keys, and return an error if anyone tries to use the PRAM
+interface to do so.
+
+Reviewed-by: Paul Dale <paul.dale@oracle.com>
+Reviewed-by: Norbert Pocs <norbertp@openssl.org>
+Reviewed-by: Nikola Pajkovsky <nikolap@openssl.org>
+Merge-date: Wed Dec 23 13:02:47 2026
+Merged-from: https://github.com/openssl/openssl/pull/34462
+(cherry picked from commit 74ce796f42272d7073095566c083090ea46279b5)
+---
+ .../implementations/ciphers/cipher_tdes.h     |  8 +++++
+ .../ciphers/cipher_tdes_common.c              |  5 ++++
+ test/evp_libctx_test.c                        | 29 ++++++++++++++-----
+ 3 files changed, 34 insertions(+), 8 deletions(-)
+
+diff --git a/providers/implementations/ciphers/cipher_tdes.h b/providers/implementations/ciphers/cipher_tdes.h
+index 7aa453268894..b01ace886efb 100644
+--- a/providers/implementations/ciphers/cipher_tdes.h
++++ b/providers/implementations/ciphers/cipher_tdes.h
+@@ -14,7 +14,15 @@
+ 
+ #define DES_BLOCK_SIZE 8
+ #define TDES_IVLEN 8
++/*
++ * Don't announce support for RAND_KEY generation
++ * when in FIPS mode
++ */
++#if defined(FIPS_MODULE)
++#define TDES_FLAGS 0
++#else
+ #define TDES_FLAGS PROV_CIPHER_FLAG_RAND_KEY
++#endif
+ 
+ typedef struct prov_tdes_ctx_st {
+     PROV_CIPHER_CTX base; /* Must be first */
+diff --git a/providers/implementations/ciphers/cipher_tdes_common.c b/providers/implementations/ciphers/cipher_tdes_common.c
+index 6d4ff9a28aad..1aa873097cd0 100644
+--- a/providers/implementations/ciphers/cipher_tdes_common.c
++++ b/providers/implementations/ciphers/cipher_tdes_common.c
+@@ -159,6 +159,10 @@ OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_RANDOM_KEY, NULL, 0),
+ 
+         static int tdes_generatekey(PROV_CIPHER_CTX *ctx, void *ptr)
+ {
++#if defined(FIPS_MODULE)
++    return 0;
++#else
++
+     DES_cblock *deskey = ptr;
+     size_t kl = ctx->keylen;
+ 
+@@ -171,6 +175,7 @@ OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_RANDOM_KEY, NULL, 0),
+             DES_set_odd_parity(deskey + 2);
+     }
+     return 1;
++#endif
+ }
+ 
+ int ossl_tdes_get_ctx_params(void *vctx, OSSL_PARAM params[])
+diff --git a/test/evp_libctx_test.c b/test/evp_libctx_test.c
+index df6a39187a40..6e431afca05d 100644
+--- a/test/evp_libctx_test.c
++++ b/test/evp_libctx_test.c
+@@ -653,7 +653,7 @@ static int kem_rsa_gen_recover(void)
+  */
+ static int test_cipher_tdes_randkey(void)
+ {
+-    int ret;
++    int ret = 0;
+     EVP_CIPHER_CTX *ctx = NULL;
+     EVP_CIPHER *tdes_cipher = NULL, *aes_cipher = NULL;
+     unsigned char key[24] = { 0 };
+@@ -662,15 +662,28 @@ static int test_cipher_tdes_randkey(void)
+ 
+     params[0] = OSSL_PARAM_construct_int("encrypt-check", &check);
+     params[1] = OSSL_PARAM_construct_end();
+-    ret = TEST_ptr(aes_cipher = EVP_CIPHER_fetch(libctx, "AES-256-CBC", NULL))
+-        && TEST_int_eq(EVP_CIPHER_get_flags(aes_cipher) & EVP_CIPH_RAND_KEY, 0)
+-        && TEST_ptr(tdes_cipher = EVP_CIPHER_fetch(libctx, "DES-EDE3-CBC", NULL))
+-        && TEST_int_ne(EVP_CIPHER_get_flags(tdes_cipher) & EVP_CIPH_RAND_KEY, 0)
+-        && TEST_ptr(ctx = EVP_CIPHER_CTX_new())
+-        && TEST_true(EVP_CipherInit_ex2(ctx, tdes_cipher, NULL, NULL, 1,
++    if (!TEST_ptr(aes_cipher = EVP_CIPHER_fetch(libctx, "AES-256-CBC", NULL))
++        || !TEST_int_eq(EVP_CIPHER_get_flags(aes_cipher) & EVP_CIPH_RAND_KEY, 0))
++        goto err;
++
++    if (!TEST_ptr(tdes_cipher = EVP_CIPHER_fetch(libctx, "DES-EDE3-CBC", NULL)))
++        goto err;
++
++    /*
++     * FIPS TDES ciphers don't support the RAND_KEY param
++     */
++    if (!TEST_int_eq(EVP_CIPHER_get_flags(tdes_cipher) & EVP_CIPH_RAND_KEY, is_fips ? 0 : EVP_CIPH_RAND_KEY))
++        goto err;
++
++    if (!TEST_ptr(ctx = EVP_CIPHER_CTX_new())
++        || !TEST_true(EVP_CipherInit_ex2(ctx, tdes_cipher, NULL, NULL, 1,
+             params))
+-        && TEST_int_gt(EVP_CIPHER_CTX_rand_key(ctx, key), 0);
++        || !TEST_int_gt(EVP_CIPHER_CTX_rand_key(ctx, key), 0))
++        goto err;
+ 
++    ret = 1;
++
++err:
+     EVP_CIPHER_CTX_free(ctx);
+     EVP_CIPHER_free(tdes_cipher);
+     EVP_CIPHER_free(aes_cipher);
