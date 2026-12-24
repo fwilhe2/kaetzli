@@ -7,11 +7,11 @@
 # Releases are date-and-commit tags with no tarballs; the source is the git web
 # interface's snapshot of the tag, which is what Debian packages too, and which came
 # back byte-identical on repeated downloads when this was pinned.
-VERSION="2026_12_04.a39d958"
+VERSION="2026_12_23.4f22a85"
 PACKAGE="passt-${VERSION}"
 TARBALL="$PACKAGE.tar.xz"
 URL="https://passt.top/passt/snapshot/${TARBALL}"
-SHA256="664e4c8dc7fddf7acc250685eeb39ab0fc4c9d4e3ea2ab135ec226f5d0864a50"
+SHA256="2698ffd31210ebb101cfcae26b548b1de7f0876fc1c9b3926ccfd8c7d4624362"
 LICENSE="GPL-2.0-or-later AND BSD-3-Clause"
 # In the podman system extension, not the image (EXTENSION, see build.sh): the base keeps
 # the container runtime — the kernel, crun, conmon — and an engine is loaded on demand
