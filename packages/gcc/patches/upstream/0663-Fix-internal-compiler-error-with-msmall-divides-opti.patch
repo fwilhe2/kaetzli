@@ -1,0 +1,54 @@
+From 2154a81d1c4a1d1fa1270fa4537618b4e665005e Mon Sep 17 00:00:00 2001
+From: "Michael J. Eager" <eager@eagercon.com>
+Date: Wed, 23 Dec 2026 08:42:34 -0800
+Subject: [PATCH] Fix internal compiler error with -msmall-divides option
+
+With the -msmall-divides  -mxl-barrel-shift options expand_divsi3
+invokes microblaze_expand_divide function. This function generates code
+that uses a QIMode table lookup to perform division for 4-bit unsigned
+integers instead of using __divsi3. The use of gen_rtx_SUBREG in the
+function triggers an internal compiler error. Replace use of gen_rtx_SUBREG
+with that of gen_zero_extendqisi2 for computing SImode result from QImode
+table lookup.
+
+gcc/Changelog
+
+	PR target/8639
+	* config/microblaze/microblaze.cc (microblaze_expand_divide):
+	use gen_zero_extendqisi2 for QImode to SImode conversion instead
+	of gen_rtx_SUBREG
+
+Signed-off-by: Nagaraju Mekala <nmekala@xilix.com>
+Signed-off-by: Gopi Kumar Bulusu <gopi@sankhya.com>
+Signed-off-by: Michael J. Eager <eager@eagercon.com>
+---
+ gcc/config/microblaze/microblaze.cc | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
+
+diff --git a/gcc/config/microblaze/microblaze.cc b/gcc/config/microblaze/microblaze.cc
+index 84f40f9eedf9..a8b55b980767 100644
+--- a/gcc/config/microblaze/microblaze.cc
++++ b/gcc/config/microblaze/microblaze.cc
+@@ -3728,7 +3728,6 @@ microblaze_expand_divide (rtx operands[])
+ 
+   rtx regt1 = gen_reg_rtx (SImode);
+   rtx reg18 = gen_rtx_REG (SImode, R_TMP);
+-  rtx regqi = gen_reg_rtx (QImode);
+   rtx_code_label *div_label = gen_label_rtx ();
+   rtx_code_label *div_end_label = gen_label_rtx ();
+   rtx div_table_rtx = gen_rtx_SYMBOL_REF (QImode,"_divsi3_table");
+@@ -3747,11 +3746,10 @@ microblaze_expand_divide (rtx operands[])
+   emit_insn (gen_ashlsi3_bshift (regt1, operands[1], GEN_INT(4)));
+   emit_insn (gen_addsi3 (regt1, regt1, operands[2]));
+   mem_rtx = gen_rtx_MEM (QImode,
+-                            gen_rtx_PLUS (Pmode, regt1, div_table_rtx));
++			 gen_rtx_PLUS (QImode, regt1, div_table_rtx));
+ 
+-  insn = emit_insn (gen_movqi (regqi, mem_rtx));
+-  insn = emit_insn (gen_movsi (operands[0], gen_rtx_SUBREG (SImode, regqi, 0)));
+-  jump = emit_jump_insn_after (gen_jump (div_end_label), insn);
++  insn = emit_insn (gen_zero_extendqisi2 (operands[0], mem_rtx));
++  rtx_jump_insn *jump = emit_jump_insn_after (gen_jump (div_end_label), insn);
+   JUMP_LABEL (jump) = div_end_label;
+   LABEL_NUSES (div_end_label) = 1;
+   emit_barrier ();

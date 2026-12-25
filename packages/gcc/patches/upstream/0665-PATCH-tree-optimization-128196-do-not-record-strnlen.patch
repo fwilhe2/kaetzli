@@ -1,0 +1,103 @@
+From e69174f51534ddf53290da378a28e298d49f13bb Mon Sep 17 00:00:00 2001
+From: Xionghu Luo <yinyuefengyi@gmail.com>
+Date: Sat, 28 Nov 2026 11:47:25 -0700
+Subject: [PATCH] [PATCH] tree-optimization/128196: do not record strnlen as
+ the full string length
+
+strnlen returns min (strlen (src), bound).  When a strinfo already held
+only a lower bound, handle_builtin_strlen installed that result as the
+full string length, so a later strlen reused the bound.  Record the full
+length only for strlen, matching the new_strinfo path from PR86204.
+
+Bootstrapped on x86_64-pc-linux-gnu.  Regression tested with make -k check.
+
+Backport tested on releases/gcc-16, x86_64-pc-linux-gnu.
+3-stage bootstrap succeeded, including comparison of stages 2 and 3.
+make -k check: gcc 220336 passes, 111 unexpected failures;
+g++ 264323 passes, 16 unexpected failures; libstdc++ 19761 passes,
+1 unexpected failure.  gcc.dg/strlenopt-98.c compile and execution
+tests passed.  Compared with an unpatched baseline built and tested the same way,
+the FAIL set is unchanged: 128 before and after.
+
+Assisted-by: Cursor Grok
+Co-authored-by: Cursor <cursoragent@cursor.com>
+
+gcc/ChangeLog:
+
+	PR tree-optimization/128196
+	* tree-ssa-strlen.cc (strlen_pass::handle_builtin_strlen): Do not
+	record a strnlen result as the full string length.
+
+gcc/testsuite/ChangeLog:
+
+	PR tree-optimization/128196
+	* gcc.dg/strlenopt-98.c: New test.
+
+(cherry picked from commit aac1795891f408893e4e3c54275e1444defb1728)
+---
+ gcc/testsuite/gcc.dg/strlenopt-98.c | 38 +++++++++++++++++++++++++++++
+ gcc/tree-ssa-strlen.cc              |  6 ++++-
+ 2 files changed, 43 insertions(+), 1 deletion(-)
+ create mode 100644 gcc/testsuite/gcc.dg/strlenopt-98.c
+
+diff --git a/gcc/testsuite/gcc.dg/strlenopt-98.c b/gcc/testsuite/gcc.dg/strlenopt-98.c
+new file mode 100644
+index 000000000000..f5b3d2e840ef
+--- /dev/null
++++ b/gcc/testsuite/gcc.dg/strlenopt-98.c
+@@ -0,0 +1,38 @@
++/* PR tree-optimization/128196 - wrong strlen result after strnlen
++   of a string with a known prefix.
++   { dg-do run }
++   { dg-options "-O2 -Wall" } */
++
++#include "strlenopt.h"
++
++#define NOIPA __attribute__ ((noipa))
++
++NOIPA size_t
++f (const char *s)
++{
++  char b[16];
++  strcpy (b, s);
++  memcpy (b, "abc", 3);
++  size_t n = strnlen (b, 5);
++  return n * 100 + strlen (b);
++}
++
++NOIPA unsigned long
++g (void)
++{
++  char b[16];
++  __builtin_memcpy (b, "0123456789", 11);
++  __builtin_memcpy (b, "abc", 3);
++  unsigned long n = __builtin_strnlen (b, 5);
++  return n * 100 + __builtin_strlen (b);
++}
++
++int
++main (void)
++{
++  if (f ("0123456789") != 510)
++    abort ();
++  if (g () != 510)
++    abort ();
++  return 0;
++}
+diff --git a/gcc/tree-ssa-strlen.cc b/gcc/tree-ssa-strlen.cc
+index d32e04c01158..682d1ec99669 100644
+--- a/gcc/tree-ssa-strlen.cc
++++ b/gcc/tree-ssa-strlen.cc
+@@ -2354,7 +2354,11 @@ strlen_pass::handle_builtin_strlen ()
+       strinfo *si = get_strinfo (idx);
+       if (si != NULL)
+ 	{
+-	  if (!si->full_string_p && !si->stmt)
++	  /* For strnlen LHS is min (strlen (src), bound) rather than the
++	     length of the string, so it must not be installed as the full
++	     length; see the !bound guard on the new_strinfo path below
++	     (PR86204) and, for the same reason, keep the lower bound.  */
++	  if (!si->full_string_p && !si->stmt && !bound)
+ 	    {
+ 	      /* Until now we only had a lower bound on the string length.
+ 		 Install LHS as the actual length.  */
