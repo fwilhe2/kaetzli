@@ -1,0 +1,32 @@
+From c99246d7eb61c5974c0626d735a29742ff0e86ec Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Thu, 24 Dec 2026 00:20:58 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog | 7 +++++++
+ gcc/DATESTAMP | 2 +-
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index 3c2bdbec255c..97e6c33a3086 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,10 @@
++2026-12-23  Michael J. Eager  <eager@eagercon.com>
++
++	PR target/8639
++	* config/microblaze/microblaze.cc (microblaze_expand_divide):
++	use gen_zero_extendqisi2 for QImode to SImode conversion instead
++	of gen_rtx_SUBREG
++
+ 2026-12-22  Uros Bizjak  <ubizjak@gmail.com>
+ 
+ 	Backported from master:
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 895cc04a35d6..91b611995a06 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261223
++20261224
