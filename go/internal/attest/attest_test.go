@@ -56,7 +56,7 @@ var policy = ForRepo("fwilhe2/kaetzli")
 
 func TestTheReleaseProvenanceVerifies(t *testing.T) {
 	bundles, digest := fixture(t)
-	if err := root(t).VerifyAny(bundles, digest, policy); err != nil {
+	if _, err := root(t).VerifyAny(bundles, digest, policy); err != nil {
 		t.Fatal(err)
 	}
 	if err := root(t).Verify(bundles[0], digest, policy); err != nil {
@@ -74,7 +74,7 @@ func TestGitHubsOwnReleaseAttestationIsNotOne(t *testing.T) {
 
 func TestAnotherDigestIsRefused(t *testing.T) {
 	bundles, _ := fixture(t)
-	err := root(t).VerifyAny(bundles, sha256.Sum256([]byte("other")), policy)
+	_, err := root(t).VerifyAny(bundles, sha256.Sum256([]byte("other")), policy)
 	if err == nil || !strings.Contains(err.Error(), "no subject has sha256") {
 		t.Fatalf("got %v", err)
 	}
@@ -195,7 +195,7 @@ func TestFetchAsksTheAPIForTheDigest(t *testing.T) {
 	if err != nil || none != nil {
 		t.Fatalf("a digest with none: %v %v", none, err)
 	}
-	if err := root(t).VerifyAny(none, digest, policy); err == nil || !strings.Contains(err.Error(), "no attestation for") {
+	if _, err := root(t).VerifyAny(none, digest, policy); err == nil || !strings.Contains(err.Error(), "no attestation for") {
 		t.Fatalf("got %v", err)
 	}
 }

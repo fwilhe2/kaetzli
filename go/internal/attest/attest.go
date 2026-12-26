@@ -541,20 +541,20 @@ func Fetch(c *http.Client, api, repo string, digest [32]byte) ([]json.RawMessage
 	return bundles, nil
 }
 
-// VerifyAny passes when one of bundles verifies; otherwise it says why each did not.
+// VerifyAny returns the first of bundles that verifies; otherwise it says why each did not.
 // Bundles of another kind (GitHub's own release attestation, signed by its internal
 // Fulcio with no Rekor entry) are among those that do not, which is fine.
-func (r *Root) VerifyAny(bundles []json.RawMessage, digest [32]byte, p Policy) error {
+func (r *Root) VerifyAny(bundles []json.RawMessage, digest [32]byte, p Policy) (json.RawMessage, error) {
 	if len(bundles) == 0 {
-		return fmt.Errorf("no attestation for sha256:%s", hex.EncodeToString(digest[:]))
+		return nil, fmt.Errorf("no attestation for sha256:%s", hex.EncodeToString(digest[:]))
 	}
 	var why []string
 	for i, b := range bundles {
 		err := r.Verify(b, digest, p)
 		if err == nil {
-			return nil
+			return b, nil
 		}
 		why = append(why, fmt.Sprintf("bundle %d: %v", i+1, err))
 	}
-	return fmt.Errorf("no attestation verifies (%s)", strings.Join(why, "; "))
+	return nil, fmt.Errorf("no attestation verifies (%s)", strings.Join(why, "; "))
 }

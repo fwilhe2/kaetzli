@@ -1,7 +1,8 @@
 # Air-gapped instances
 
-**Status: partly implemented.** Steps 1 and 2 of *Order* are done: the image has no default
-servers, and `test/airgap.py` holds it to sending nothing unasked. The rest is not
+**Status: partly implemented.** Steps 1 to 3 of *Order* are done: the image has no default
+servers, `test/airgap.py` holds it to sending nothing unasked, and `kaetzli mirror` carries
+updates across. The rest is not
 implemented. This document describes the work needed to run kaetzli without network access. It
 covers two use cases: a Podman host running a fixed set of containers, and a kubeadm
 Kubernetes cluster. It also considers how to transfer images and updates while preserving the verification available on connected systems.
@@ -17,7 +18,7 @@ and journal upload is off (`-Dremote=disabled`). What does go out:
 | **containerd** pre-pulls `registry.k8s.io/pause` at start | always, on the kubernetes extension | an `err` in the journal, then no pod sandbox |
 | **kubeadm** | `kubeadm config images pull`, preflight, `stable-1` lookup without `kubernetesVersion` | init fails |
 | CNI manifests | flannel/Calico images from `ghcr.io`/`quay.io`/`docker.io` | pods stay in `ImagePullBackOff` |
-| **launcher** `update`, `fetch-image.sh` | GitHub releases, plus the attestation API | no update, or with `KAETZLI_RELEASES=` set, **no attestation check** (`go/internal/snapshot`: `Attest` is nil off GitHub) |
+| **launcher** `update`, `fetch-image.sh` | GitHub releases, plus the attestation API | the launcher updates from a mirror (item 5); `fetch-image.sh` cannot |
 | **launcher** machines | time servers it names (`--ntp`), where DHCP names none | `--no-ntp`, or the site's server |
 | user data | the OpenStack metadata service | works: it is link-local |
 
@@ -112,21 +113,21 @@ confext. kaetzli does not ship a registry.
 - `k8s-demo.py up --images <sysext>` applies the CNI manifests it already pins, with images
   that are present.
 
-### 5. Updates across the gap
+### 5. Updates across the gap (done for the launcher)
 
 A transfer, then the same verification as connected:
 
-- **Connected side:** `kaetzli mirror DIR [snapshot]` downloads a snapshot's assets as
-  `update` does, **plus each attestation bundle**, saved as
-  `SHA256SUMS.sigstore.json`. It verifies them before writing.
+- **Connected side:** `kaetzli mirror DIR [snapshot]` downloads what `update` does, every
+  launcher, and the attestation of `SHA256SUMS`, saved as `SHA256SUMS.sigstore.json`. It
+  verifies them before writing. `DIR/latest` names the newest snapshot in the mirror.
 - **Air-gapped side:** `KAETZLI_RELEASES=file:///media/kaetzli` (or a plain-HTTP mirror
-  with the same layout). `snapshot.New` stops treating a non-GitHub base as "no
-  attestation". It reads the saved bundle and verifies it against
+  with the same layout). The launcher reads the saved bundle and verifies it against
   `go/internal/attest/trusted_root.json` and the `fwilhe2/kaetzli` ci.yml policy. Sigstore
-  bundles verify offline, with the inclusion proof and signed timestamp in the bundle; only
-  `attest.Fetch` needs the network today. A mirror with no bundle fails, unless the user
-  passes `--no-attest` explicitly.
-- `tools/fetch-image.sh --snapshot` gets the same `file://` support and saved-bundle check.
+  bundles verify offline, with the inclusion proof and signed timestamp in the bundle. A
+  mirror with no bundle fails, unless `update` is given `--no-attest`.
+- The signature covers `SHA256SUMS`, not the snapshot's name, on GitHub as in a mirror: whoever
+  serves it can offer an older snapshot under a newer name, though not an altered one.
+- **Open:** `tools/fetch-image.sh --snapshot` gets the same `file://` support and saved-bundle check.
 - The pinned trusted root ages. Its key-validity windows cover the bundles of the launcher's
   own era, so a launcher too old for a new release's bundle is updated through the same
   path: it is a release asset with its own attestation.
@@ -147,8 +148,8 @@ A transfer, then the same verification as connected:
 - **Kubernetes**: single-node `kubeadm init` under `restrict=on` with a k8s images sysext
   built in the job (the host may pull). A pod runs, and CoreDNS answers. It gates nothing,
   like `k8s`.
-- **Launcher**: unit tests for a `file://` base with a saved bundle (testdata has bundles),
-  for a missing bundle failing, and for a bundle for other bytes failing.
+- **Launcher** (done): `go/internal/snapshot/mirror_test.go`, with a published snapshot's
+  `SHA256SUMS` and bundle: verified offline, and refused when missing or for other bytes.
 - **`test/selftest.sh`**: if the outbound check becomes a script, it gets a fixture that
   sends one packet.
 
@@ -172,7 +173,7 @@ A transfer, then the same verification as connected:
 
 1. `test/airgap.py`, which shows what leaks today (done).
 2. Empty DNS/NTP fallbacks, and the test in CI (done).
-3. Offline attestation for `file://` mirrors, and `kaetzli mirror`.
+3. Offline attestation for `file://` mirrors, and `kaetzli mirror` (done; `fetch-image.sh` is open).
 4. Images sysext: the tool, the podman load unit and its test.
 5. Site confext tool: registries, containerd hosts, CA, DNS and NTP.
 6. The kubernetes import unit, the sandbox image and a single-node air-gapped kubeadm test.

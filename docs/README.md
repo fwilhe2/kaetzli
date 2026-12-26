@@ -29,7 +29,7 @@ fully complete.
 - [Cloud VPS](proposals/cloud-vps.md): using kaetzli as the operating system booted by a
   VPS provider, including provider requirements and remaining integration work.
 - [Air-gapped instances](proposals/air-gapped.md): running without internet access; the image
-  itself is done, moving updates and container images across is not.
+  itself and updates are done, moving container images across is not.
 - [GitHub Actions runner](proposals/github-runner.md): each job in a VM of its own.
 - [Kiosk](proposals/kiosk.md): an extension that boots into a locked-down browser.
 - [macOS container host](proposals/container-host.md): use the image as a Podman VM.

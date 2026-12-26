@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -398,4 +400,35 @@ func TestOutputWithoutABuildIsTheFetchedImage(t *testing.T) {
 	}
 	h.ok("start", "dev", "--image", out, "--size", "1M")
 	h.ok("stop", "dev")
+}
+
+// An update from a mirror directory: refused without the attestation `kaetzli mirror` saves
+// beside SHA256SUMS, unless told to do without.
+func TestUpdateFromAMirrorNeedsItsAttestation(t *testing.T) {
+	h := newHost(t)
+	const snap = "20261104.163955-812"
+	dir := filepath.Join(t.TempDir(), "mirror")
+	var sums string
+	for _, a := range []string{"rootfs-amd64.erofs", "rootfs-amd64.cmdline", "kernel-amd64"} {
+		h.write(filepath.Join(dir, "download", snap, a), a, 0o644)
+		sums += fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(a)), a)
+	}
+	h.write(filepath.Join(dir, "download", snap, "SHA256SUMS"), sums, 0o644)
+	h.write(filepath.Join(dir, "latest"), snap+"\n", 0o644)
+
+	h.refused("only for a mirror", "update", "--no-attest")
+	h.env = append(h.env, "KAETZLI_RELEASES=file://"+dir)
+	h.refused("SHA256SUMS.sigstore.json", "update", "--arch", "amd64")
+	h.refused("SHA256SUMS.sigstore.json", "mirror", filepath.Join(t.TempDir(), "copy"), "--arch", "amd64")
+	h.refused("usage: kaetzli mirror", "mirror")
+	h.refused("not a snapshot name", "mirror", t.TempDir(), "../x")
+	out := h.ok("update", "--no-attest", "--arch", "amd64")
+	if !strings.Contains(out, "not attested") {
+		t.Errorf("update --no-attest does not say so:\n%s", out)
+	}
+	if out := h.ok("update", "--arch", "amd64"); !strings.Contains(out, "and cached") {
+		t.Errorf("a second update:\n%s", out)
+	}
+	h.env = append(h.env, "KAETZLI_RELEASES=file://media/kaetzli")
+	h.refused("file:///", "update")
 }

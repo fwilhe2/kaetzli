@@ -66,6 +66,14 @@ failed snapshot on future starts. `/var` is copied before the first start on ano
 and put back with the old snapshot. Use `kaetzli rollback` to pin a machine to its previous
 snapshot (`--var`: with `/var` as it was before the update), or `kaetzli start --snapshot latest` to follow the newest snapshot again.
 
+For a host without internet access, copy a snapshot where there is some, carry the directory
+over (or serve it over HTTP), and update from it. The signature is checked there as well:
+
+```sh
+kaetzli mirror /media/usb/kaetzli                               # --arch arm64: for another
+KAETZLI_RELEASES=file:///media/usb/kaetzli kaetzli update
+```
+
 On amd64 Linux, `kaetzli start --secure-boot` enables UEFI Secure Boot. It requires OVMF
 (`ovmf` on Debian or Ubuntu, `edk2-ovmf` on Fedora). The firmware verifies the kernel,
 command line, and extensions selected at startup. See [Secure Boot](docs/guides/secure-boot.md).

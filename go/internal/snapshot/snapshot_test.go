@@ -3,6 +3,7 @@ package snapshot
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -74,6 +75,13 @@ func withSums(a map[string]string) map[string]string {
 
 const name = "20261104.163955-812"
 
+// unattested is a client that takes SHA256SUMS as it comes (update --no-attest).
+func unattested(base string) *Client {
+	c := New(base)
+	c.Attest = nil
+	return c
+}
+
 func TestLatestFollowsTheRedirectToATag(t *testing.T) {
 	srv := serve(t, name, nil, "/fwilhe2/kaetzli/releases/tag/"+name)
 	got, err := New(srv.URL).Latest()
@@ -93,7 +101,7 @@ func TestLatestIsEmptyWithoutASnapshot(t *testing.T) {
 func TestFetchLaysOutWhatAnArchBoots(t *testing.T) {
 	srv := serve(t, name, withSums(assets), "")
 	cache := t.TempDir()
-	dir, err := New(srv.URL).Fetch(cache, name, "amd64", io.Discard)
+	dir, err := unattested(srv.URL).Fetch(cache, name, "amd64", io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +128,7 @@ func TestATamperedAssetLeavesNothingBehind(t *testing.T) {
 	files["podman-amd64.sysext.raw"] = "podmaN"
 	srv := serve(t, name, files, "")
 	cache := t.TempDir()
-	_, err := New(srv.URL).Fetch(cache, name, "amd64", io.Discard)
+	_, err := unattested(srv.URL).Fetch(cache, name, "amd64", io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "checksum mismatch: podman-amd64.sysext.raw") {
 		t.Fatalf("err = %v", err)
 	}
@@ -168,7 +176,7 @@ func TestANameThatIsNotASnapshotsIsRefused(t *testing.T) {
 // the signature would otherwise cover whatever the cache holds by then.
 func TestVerifyChecksCachedFilesAgainstSHA256SUMSAgain(t *testing.T) {
 	srv := serve(t, name, withSums(assets), "")
-	dir, err := New(srv.URL).Fetch(t.TempDir(), name, "amd64", io.Discard)
+	dir, err := unattested(srv.URL).Fetch(t.TempDir(), name, "amd64", io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,9 +203,9 @@ func TestOnGitHubSHA256SUMSMustBeAttested(t *testing.T) {
 	if c.Repo != "fwilhe2/kaetzli" || c.Attest == nil {
 		t.Fatalf("repo %q, attest set: %v", c.Repo, c.Attest != nil)
 	}
-	for _, base := range []string{"http://127.0.0.1:1", "https://example.org/fwilhe2/kaetzli/releases", "https://github.com/a/b/releases/x"} {
-		if New(base).Attest != nil {
-			t.Fatalf("%s: attestation expected only for a GitHub repository's releases", base)
+	for _, base := range []string{"file:///media/x", "http://127.0.0.1:1", "https://example.org/fwilhe2/kaetzli/releases"} {
+		if c := New(base); c.Repo != "" || c.Attest == nil {
+			t.Fatalf("%s: a mirror has to have a saved attestation", base)
 		}
 	}
 }
@@ -209,7 +217,7 @@ func TestAttestSeesSHA256SUMSBeforeAnyAsset(t *testing.T) {
 	srv := serve(t, name, files, "/tag/"+name)
 	c := New(srv.URL)
 	var seen string
-	c.Attest = func(sums []byte) error { seen = string(sums); return nil }
+	c.Attest = func(_ string, sums []byte) (json.RawMessage, error) { seen = string(sums); return nil, nil }
 	var log strings.Builder
 	if _, err := c.Fetch(t.TempDir(), name, "amd64", &log); err != nil {
 		t.Fatal(err)
@@ -228,7 +236,7 @@ func TestAnUnattestedSnapshotLeavesNothingBehind(t *testing.T) {
 	})
 	srv := serve(t, name, files, "/tag/"+name)
 	c := New(srv.URL)
-	c.Attest = func([]byte) error { return errors.New("no attestation verifies") }
+	c.Attest = func(string, []byte) (json.RawMessage, error) { return nil, errors.New("no attestation verifies") }
 	cache := t.TempDir()
 	_, err := c.Fetch(cache, name, "amd64", io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "no attestation verifies") {
@@ -239,13 +247,13 @@ func TestAnUnattestedSnapshotLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-func TestElsewhereFetchSaysItIsNotAttested(t *testing.T) {
+func TestWithoutAttestFetchSaysSo(t *testing.T) {
 	files := withSums(map[string]string{
 		"rootfs-amd64.erofs": "erofs", "rootfs-amd64.cmdline": "root=x", "kernel-amd64": "k",
 	})
 	srv := serve(t, name, files, "/tag/"+name)
 	var log strings.Builder
-	if _, err := New(srv.URL).Fetch(t.TempDir(), name, "amd64", &log); err != nil {
+	if _, err := unattested(srv.URL).Fetch(t.TempDir(), name, "amd64", &log); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(log.String(), "checked, not attested") {

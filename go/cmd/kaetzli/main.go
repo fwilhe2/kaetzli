@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,6 +123,9 @@ func cacheDir() string {
 
 func releases() *snapshot.Client {
 	if u := os.Getenv("KAETZLI_RELEASES"); u != "" {
+		if strings.HasPrefix(u, "file:") && !strings.HasPrefix(u, "file:///") {
+			die("KAETZLI_RELEASES=%s: a directory is file:///absolute/path", u)
+		}
 		return snapshot.New(u)
 	}
 	return snapshot.New(snapshot.Releases)
@@ -673,22 +677,71 @@ func cmdInfo(args []string) {
 	}
 }
 
+// cmdMirror copies a snapshot, attestation included, into a directory for hosts without
+// internet access, which read it with KAETZLI_RELEASES=file:///DIR.
+func cmdMirror(args []string) {
+	const use = "usage: kaetzli mirror DIR [SNAPSHOT] [--arch amd64|arm64]"
+	a := arch()
+	var rest []string
+	for ; len(args) > 0; args = args[1:] {
+		switch {
+		case args[0] == "--arch" && len(args) > 1:
+			a = checkArch(args[1])
+			args = args[1:]
+		case strings.HasPrefix(args[0], "-"):
+			die(use)
+		default:
+			rest = append(rest, args[0])
+		}
+	}
+	if len(rest) < 1 || len(rest) > 2 {
+		die(use)
+	}
+	dir, err := filepath.Abs(rest[0])
+	if err != nil {
+		die("%v", err)
+	}
+	name := ""
+	if len(rest) == 2 {
+		name = rest[1]
+	} else if name, err = releases().Latest(); err != nil {
+		die("the releases cannot be reached: %v", err)
+	} else if name == "" {
+		die("no snapshot is published yet")
+	}
+	say("mirroring snapshot %s (%s) into %s", name, a, dir)
+	if err := releases().Mirror(dir, name, a, os.Stdout); err != nil {
+		die("%v", err)
+	}
+	say("verified; on the other side, with the path it has there:")
+	say("KAETZLI_RELEASES='%s' kaetzli update", (&url.URL{Scheme: "file", Path: dir}).String())
+}
+
 func cmdUpdate(args []string) {
-	minAge, a := "", arch()
-	for ; len(args) > 0; args = args[2:] {
+	minAge, a, from := "", arch(), releases()
+	for len(args) > 0 {
+		if args[0] == "--no-attest" {
+			if from.Repo != "" {
+				die("--no-attest is only for a mirror (KAETZLI_RELEASES)")
+			}
+			from.Attest = nil
+			args = args[1:]
+			continue
+		}
 		switch {
 		case len(args) > 1 && args[0] == "--min-age":
 			minAge = args[1]
 		case len(args) > 1 && args[0] == "--arch":
 			a = checkArch(args[1])
 		default:
-			die("usage: kaetzli update [--min-age 3d] [--arch amd64|arm64]")
+			die("usage: kaetzli update [--min-age 3d] [--arch amd64|arm64] [--no-attest]")
 		}
+		args = args[2:]
 	}
 	latest, what := "", "the newest"
 	var err error
 	if minAge == "" {
-		if latest, err = releases().Latest(); err != nil {
+		if latest, err = from.Latest(); err != nil {
 			die("the releases cannot be reached: %v", err)
 		}
 		if latest == "" {
@@ -699,7 +752,7 @@ func cmdUpdate(args []string) {
 		if err != nil {
 			die("--min-age: %v", err)
 		}
-		names, err := releases().Names(attest.API)
+		names, err := from.Names(attest.API)
 		if err != nil {
 			die("the releases cannot be listed: %v", err)
 		}
@@ -715,7 +768,7 @@ func cmdUpdate(args []string) {
 		say("snapshot %s is %s, and cached", latest, what)
 	} else {
 		say("fetching snapshot %s (%s)", latest, a)
-		if _, err := releases().Fetch(cacheDir(), latest, a, os.Stdout); err != nil {
+		if _, err := from.Fetch(cacheDir(), latest, a, os.Stdout); err != nil {
 			die("%v", err)
 		}
 		say("verified and cached; a machine boots it at its next start (kaetzli restart),")
@@ -1007,7 +1060,10 @@ const usage = `kaetzli: kaetzli virtual machines, from the latest snapshot relea
   kaetzli restart [NAME] [OPTIONS]
   kaetzli list
   kaetzli info [NAME]
-  kaetzli update [--min-age 3d] [--arch A]
+  kaetzli mirror DIR [SNAPSHOT] [--arch A]
+                                   copy the newest snapshot (or that one) and its attestation
+                                   into DIR, for hosts without internet access
+  kaetzli update [--min-age 3d] [--arch A] [--no-attest]
                                    fetch the newest snapshot (at least that old); machines
                                    boot it at their next start, and go back to their last good one, /var
                                    included, if it does not come up
@@ -1039,6 +1095,8 @@ host's is emulated). For one boot: --no-backup (a start on another image than th
 and -- ARGS for qemu itself.
 
 Machines: KAETZLI_HOME (default: the platform's data directory). Images: KAETZLI_CACHE.
+KAETZLI_RELEASES=file:///DIR (or a URL that serves DIR) updates from a mirror; one without the
+attestation is refused, unless by update --no-attest.
 GH_TOKEN, if set, lifts the rate limit of GitHub's API, which attestations come from.
 `
 
@@ -1071,6 +1129,8 @@ func main() {
 		cmdList()
 	case "info":
 		cmdInfo(args)
+	case "mirror":
+		cmdMirror(args)
 	case "update":
 		cmdUpdate(args)
 	case "rollback":

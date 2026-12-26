@@ -236,7 +236,7 @@ policy checks are done).
 ./test/cve-context.py [dir]           # findings + EPSS, KEV, distro verdicts (RUN=, ARCH=)
 
 # running and maintenance
-go run ./go/cmd/kaetzli start|run|ssh|console|stop|restart|list|update|snapshot ... [name]  # the launcher from go/: machines keeping /var; --image output
+go run ./go/cmd/kaetzli start|run|ssh|console|stop|restart|list|update|mirror|snapshot ... [name]  # the launcher from go/: machines keeping /var; --image output
 go run ./go/cmd/kaetzli run --rm --image output  # once, console here (Ctrl-a x); --init /bin/bash
 ./tools/demo.sh [reset]               # fresh `kaetzli-demo` machine: verity, identity, sysext, a container
 ./tools/k8s-demo.py up|ps|kubectl|ssh|restart|down  # 3-node cluster, this checkout's build if any

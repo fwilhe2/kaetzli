@@ -41,49 +41,64 @@ func IsName(s string) bool { return nameRE.MatchString(s) }
 type Client struct {
 	Base string
 	HTTP *http.Client
-	// Attest checks SHA256SUMS before anything it lists is downloaded; nil only for a
-	// base that is not a GitHub repository's releases, which Fetch says.
-	Attest func(sums []byte) error
+	// Attest checks a snapshot's SHA256SUMS before anything it lists is downloaded, and
+	// returns the attestation that verified; nil to do without, which Fetch says.
+	Attest func(name string, sums []byte) (json.RawMessage, error)
 	// Repo is owner/name when Base is a GitHub repository's releases.
 	Repo string
 }
 
 var githubReleases = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases$`)
 
-// New is a client for base (Releases unless a fork or mirror is wanted). On GitHub,
-// SHA256SUMS must carry a build provenance attestation by that repository's ci.yml on
-// main, verified here with Sigstore's pinned trusted root — no gh needed.
+// New is a client for base (Releases unless a fork or mirror is wanted). SHA256SUMS must
+// carry a build provenance attestation by the repository's ci.yml on main, verified here
+// with Sigstore's pinned trusted root — no gh needed. A mirror (mirror.go) has it as a file.
 func New(base string) *Client {
 	c := &Client{Base: strings.TrimSuffix(base, "/"), HTTP: &http.Client{Timeout: 10 * time.Minute}}
 	if m := githubReleases.FindStringSubmatch(c.Base); m != nil {
 		c.Repo = m[1]
-		c.Attest = func(sums []byte) error {
-			root, err := attest.PublicGood()
+		c.Attest = func(_ string, sums []byte) (json.RawMessage, error) {
+			bundles, err := attest.Fetch(c.HTTP, attest.API, c.Repo, sha256.Sum256(sums))
 			if err != nil {
-				return err
+				return nil, fmt.Errorf("could not fetch its attestation: %w", err)
 			}
-			digest := sha256.Sum256(sums)
-			bundles, err := attest.Fetch(c.HTTP, attest.API, c.Repo, digest)
-			if err != nil {
-				return fmt.Errorf("could not fetch its attestation: %w", err)
-			}
-			return root.VerifyAny(bundles, digest, attest.ForRepo(c.Repo))
+			return verified(bundles, sums, attest.ForRepo(c.Repo))
 		}
+		return c
+	}
+	c.Attest = c.savedAttestation
+	if strings.HasPrefix(c.Base, "file:///") {
+		// Only then: a server must not redirect to a file of this host.
+		t := &http.Transport{}
+		t.RegisterProtocol("file", http.NewFileTransport(http.Dir("/")))
+		c.HTTP.Transport = t
 	}
 	return c
 }
 
+func verified(bundles []json.RawMessage, sums []byte, by attest.Policy) (json.RawMessage, error) {
+	root, err := attest.PublicGood()
+	if err != nil {
+		return nil, err
+	}
+	return root.VerifyAny(bundles, sha256.Sum256(sums), by)
+}
+
 // Latest is the newest snapshot's name, or "" when none is published: GitHub redirects
-// releases/latest to releases/tag/<name>, or to the releases page when there is none.
+// releases/latest to releases/tag/<name>, or to the releases page when there is none. A
+// mirror has the name in a file there.
 func (c *Client) Latest() (string, error) {
 	noFollow := *c.HTTP
 	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := noFollow.Head(c.Base + "/latest")
+	resp, err := noFollow.Get(c.Base + "/latest")
 	if err != nil {
 		return "", err
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
 	loc := resp.Header.Get("Location")
+	if c.Repo == "" && loc == "" {
+		return mirrorLatest(resp, c.Base+"/latest")
+	}
 	if i := strings.Index(loc, "/releases/tag/"); i >= 0 {
 		name := loc[i+len("/releases/tag/"):]
 		if !IsName(name) {
@@ -204,6 +219,70 @@ func (c *Client) get(url string, w io.Writer) error {
 	return err
 }
 
+// open reads and checks a snapshot's SHA256SUMS: its bytes, what it lists, what arch boots
+// of that, and the attestation (none when c.Attest is nil).
+func (c *Client) open(name, arch string, log io.Writer) (data []byte, sums, wanted map[string]string, bundle json.RawMessage, err error) {
+	fail := func(err error) ([]byte, map[string]string, map[string]string, json.RawMessage, error) {
+		return nil, nil, nil, nil, err
+	}
+	var buf bytes.Buffer
+	if err := c.get(c.Base+"/download/"+name+"/SHA256SUMS", &buf); err != nil {
+		return fail(fmt.Errorf("snapshot %s has no SHA256SUMS (expired?): %w", name, err))
+	}
+	if sums, err = Sums(buf.Bytes()); err != nil {
+		return fail(err)
+	}
+	if wanted, err = Wanted(sums, arch); err != nil {
+		return fail(fmt.Errorf("snapshot %s: %w", name, err))
+	}
+	if c.Attest == nil {
+		fmt.Fprintf(log, "   note: SHA256SUMS of %s is checked, not attested\n", c.Base)
+		return buf.Bytes(), sums, wanted, nil, nil
+	}
+	if bundle, err = c.Attest(name, buf.Bytes()); err != nil {
+		return fail(fmt.Errorf("snapshot %s: SHA256SUMS: %w", name, err))
+	}
+	by := c.Repo
+	if by == "" {
+		by = home
+	}
+	fmt.Fprintf(log, "   attested: SHA256SUMS was built by %s's ci.yml on main (Sigstore)\n", by)
+	return buf.Bytes(), sums, wanted, bundle, nil
+}
+
+// download writes one asset to dst, and fails unless its SHA-256 is want.
+func (c *Client) download(name, asset, want, dst string) error {
+	f, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	err = c.get(c.Base+"/download/"+name+"/"+asset, io.MultiWriter(f, h))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("could not download %s: %w", asset, err)
+	}
+	if hex.EncodeToString(h.Sum(nil)) != want {
+		return fmt.Errorf("checksum mismatch: %s", asset)
+	}
+	return nil
+}
+
+func fileSum(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
 // Fetch downloads snapshot name for arch into cache/<name>/, unless it is there already,
 // and returns that directory. A partial or refused download leaves nothing behind.
 func (c *Client) Fetch(cache, name, arch string, log io.Writer) (string, error) {
@@ -223,26 +302,9 @@ func (c *Client) Fetch(cache, name, arch string, log io.Writer) (string, error) 
 	}
 	defer os.RemoveAll(tmp)
 
-	base := c.Base + "/download/" + name
-	var sumsBuf bytes.Buffer
-	if err := c.get(base+"/SHA256SUMS", &sumsBuf); err != nil {
-		return "", fmt.Errorf("snapshot %s has no SHA256SUMS (expired?): %w", name, err)
-	}
-	sums, err := Sums(sumsBuf.Bytes())
+	sumsData, sums, wanted, _, err := c.open(name, arch, log)
 	if err != nil {
 		return "", err
-	}
-	wanted, err := Wanted(sums, arch)
-	if err != nil {
-		return "", fmt.Errorf("snapshot %s: %w", name, err)
-	}
-	if c.Attest == nil {
-		fmt.Fprintf(log, "   note: %s is not a GitHub repository's releases: SHA256SUMS is checked, not attested\n", c.Base)
-	} else {
-		if err := c.Attest(sumsBuf.Bytes()); err != nil {
-			return "", fmt.Errorf("snapshot %s: SHA256SUMS: %w", name, err)
-		}
-		fmt.Fprintf(log, "   attested: SHA256SUMS was built by %s's ci.yml on main (Sigstore)\n", c.Repo)
 	}
 	assets := make([]string, 0, len(wanted))
 	for a := range wanted {
@@ -255,23 +317,11 @@ func (c *Client) Fetch(cache, name, arch string, log io.Writer) (string, error) 
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return "", err
 		}
-		f, err := os.Create(dst)
-		if err != nil {
+		if err := c.download(name, asset, sums[asset], dst); err != nil {
 			return "", err
 		}
-		h := sha256.New()
-		err = c.get(base+"/"+asset, io.MultiWriter(f, h))
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			return "", fmt.Errorf("could not download %s: %w", asset, err)
-		}
-		if got := hex.EncodeToString(h.Sum(nil)); got != sums[asset] {
-			return "", fmt.Errorf("checksum mismatch: %s", asset)
-		}
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "SHA256SUMS"), sumsBuf.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "SHA256SUMS"), sumsData, 0o644); err != nil {
 		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(tmp, "snapshot"), []byte(name+"\n"), 0o644); err != nil {
@@ -332,17 +382,11 @@ func Verify(dir, arch string, files ...string) error {
 		if !ok {
 			return fmt.Errorf("%s: SHA256SUMS lists nothing it would be", f)
 		}
-		file, err := os.Open(filepath.Join(dir, f))
+		got, err := fileSum(filepath.Join(dir, f))
 		if err != nil {
 			return err
 		}
-		h := sha256.New()
-		_, err = io.Copy(h, file)
-		file.Close()
-		if err != nil {
-			return err
-		}
-		if hex.EncodeToString(h.Sum(nil)) != sums[a] {
+		if got != sums[a] {
 			return fmt.Errorf("%s does not match SHA256SUMS (%s): the cached snapshot changed since it was fetched", f, a)
 		}
 	}
