@@ -1,0 +1,54 @@
+From 523e5d91026ed77ae4cb62675d712dbefaae2b47 Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Sat, 26 Dec 2026 00:20:53 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog           | 11 +++++++++++
+ gcc/DATESTAMP           |  2 +-
+ gcc/testsuite/ChangeLog |  9 +++++++++
+ 3 files changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index 29d0cca5fb4b..51e4d4eb8ffc 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,14 @@
++2026-12-25  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-25  liuhongt  <hongtao.liu@intel.com>
++
++	PR target/129868
++	* config/i386/i386.md (*subborrow<mode>_1): Use
++	x86_64_neg_const_int_operand and constraint "n" for operand 2.
++	Remove the now redundant CONST_INT_P check.  Use gen_int_mode
++	for the printed immediate.
++
+ 2026-12-24  Bohan Lei  <garthlei@linux.alibaba.com>
+ 
+ 	Backported from master:
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 5a0ab1e6b87d..3050c4058ceb 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261225
++20261226
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index e32932d1a1f0..c0e3f3709f1c 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,12 @@
++2026-12-25  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-25  liuhongt  <hongtao.liu@intel.com>
++
++	PR target/129868
++	* gcc.target/i386/pr129868-1.c: New test.
++	* gcc.target/i386/pr129868-2.c: New test.
++
+ 2026-12-24  liuhongt  <hongtao.liu@intel.com>
+ 
+ 	Backported from master:
