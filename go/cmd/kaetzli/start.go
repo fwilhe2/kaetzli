@@ -32,6 +32,8 @@ type options struct {
 	mem, cpus, size, arch string
 	secureBoot            string // on, off or "" for as it was
 	ntp                   string // time servers, default, none or "" for as it was
+	health                string // a command in the guest
+	setHealth             bool
 
 	noBackup    bool
 	rm          bool // run --rm: a machine that goes when qemu does
@@ -86,6 +88,13 @@ func parseOptions(args []string) options {
 			o.ntp = parseNTP(next())
 		case "--no-ntp":
 			o.ntp = "none"
+		case "--health":
+			o.setHealth, o.health = true, strings.TrimSpace(next())
+			if o.health == "" {
+				die("--health needs a command (--no-health for none)")
+			}
+		case "--no-health":
+			o.setHealth, o.health = true, ""
 		case "--no-backup":
 			o.noBackup = true
 		case "--rm":
@@ -196,6 +205,9 @@ func prepare(name string, o options) *boot {
 	}
 	if o.ntp != "" {
 		c.NTP = o.ntp
+	}
+	if o.setHealth {
+		c.Health = o.health
 	}
 	if o.secureBoot != "" {
 		c.SecureBoot = o.secureBoot == "on"
@@ -348,11 +360,20 @@ func cmdStart(args []string) {
 		say("'%s' started (pid %d, %s)", name, pid, b.describe())
 
 		werr := waitUp(dir, p.SSH, log)
+		if werr == nil && b.c.Health != "" {
+			say("waiting for the health check: %s", b.c.Health)
+			werr = healthy(context.Background(), dir, b.c.Health, startTimeout())
+		}
 		if werr == nil {
 			b.up()
 			break
 		}
-		tail(log, 40)
+		if !errors.As(werr, new(unhealthy)) {
+			tail(log, 40)
+		} else if !b.canRevert() {
+			// Not marked bad: with no other image known to do better, it may be the workload.
+			die("'%s' is running, but %v", name, werr)
+		}
 		if b.snap == "" {
 			die("%v; the console is above (%s)", werr, log)
 		}
@@ -362,6 +383,15 @@ func cmdStart(args []string) {
 	fmt.Printf("   kaetzli ssh%s [--root]   a shell (or: ssh -F %q kaetzli)\n", h, filepath.Join(dir, "ssh", "config"))
 	fmt.Printf("   kaetzli console%s        the serial console (Ctrl-] to leave)\n", h)
 	fmt.Printf("   kaetzli stop%s\n", h)
+}
+
+// canRevert says whether there is another snapshot, known to be good, to go back to.
+func (b *boot) canRevert() bool {
+	if b.snap == "" {
+		return false
+	}
+	_, ok := rollout.Revert(b.c.State, b.snap, snapshot.Cached(cacheDir(), b.c.Arch))
+	return ok
 }
 
 // revert marks the snapshot that did not come up bad for the machine, and makes b its last
@@ -430,7 +460,7 @@ func cmdRun(args []string) {
 		seen := make(chan struct{})
 		go func() {
 			defer close(seen)
-			if !o.rm && o.init == systemd && upWithin(ctx, dir) {
+			if !o.rm && o.init == systemd && upWithin(ctx, dir) && healthy(ctx, dir, b.c.Health, 0) == nil {
 				b.up()
 			}
 		}()
@@ -499,14 +529,19 @@ func upWithin(ctx context.Context, dir string) bool {
 	return false
 }
 
+// startTimeout bounds the wait for ssh, and then the one for the health check.
+func startTimeout() time.Duration {
+	if t, err := strconv.Atoi(os.Getenv("TIMEOUT")); err == nil {
+		return time.Duration(t) * time.Second
+	}
+	return 300 * time.Second
+}
+
 // waitUp waits for the guest's sshd to let root in: nil once it does, else why not. A
 // kernel panic on the console ends the wait at once: qemu outlives it and its port
 // forward still accepts, so a probe would only ever time out.
 func waitUp(dir string, port int, log string) error {
-	timeout := 300 * time.Second
-	if t, err := strconv.Atoi(os.Getenv("TIMEOUT")); err == nil {
-		timeout = time.Duration(t) * time.Second
-	}
+	timeout := startTimeout()
 	until := time.Now().Add(timeout)
 	fmt.Printf(">> waiting for ssh on 127.0.0.1:%d ", port)
 	for {

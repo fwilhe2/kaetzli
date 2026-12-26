@@ -16,6 +16,9 @@ and boots from the cache. Then, on one machine:
                               comes up on G again by itself, with /var from before B
   3. start                    straight to G: B is skipped, no second failure
   4. rollback                 refused: G is the oldest cached
+  5. start --health CMD       with C cached, newest, the same image with a word more on its
+                              command line: it comes up, but CMD writes to /var and fails
+                              there, and the machine goes back to G, that write gone
 
 Each step is the launcher's own output and config.json, so a regression in main.go's
 wiring (not only in rollout's decisions, which go test covers) fails here.
@@ -30,12 +33,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from kaetzli import repo
 from kaetzli.qemu import Refused, refuse
 
-GOOD, BAD = "20260101.000000-1", "20260102.000000-2"
+GOOD, BAD, SICK = "20260101.000000-1", "20260102.000000-2", "20260103.000000-3"
+HEALTH = "! grep -q kaetzli-sick /proc/cmdline || { touch /var/lib/by-sick; sync; false; }"
 _HASH = re.compile(r"(sha256 )([0-9a-f])([0-9a-f]{63}) ")
 
 
@@ -125,7 +130,9 @@ def main(argv: list[str]) -> int:
 
     try:
         print(f">> 1: start pinned to {GOOD}", flush=True)
+        began = time.monotonic()
         k("start", "t", "--no-ext", "--snapshot", GOOD)
+        took = time.monotonic() - began
         expect(state().get("good") == GOOD, f"{GOOD} came up but is not recorded as good")
         k("ssh", "--root", "t", "echo kept > /var/lib/marker && sync")
         k("stop", "t")
@@ -157,13 +164,33 @@ def main(argv: list[str]) -> int:
         print(f">> 4: rollback from {GOOD}, the oldest", flush=True)
         out = k("rollback", "t", ok=False)
         expect("no older snapshot is cached" in out, "rollback's refusal does not say why")
+
+        print(f">> 5: update to {SICK}, on which the health check fails", flush=True)
+        cache_snapshot(
+            work / "cache", SICK, arch, rootfs, kernel, f"{cmdline.rstrip()} kaetzli-sick\n"
+        )
+        # The check fails for as long as TIMEOUT, which also bounds the boot before it.
+        env["TIMEOUT"] = str(min(int(env["TIMEOUT"]), int(2 * took) + 30))
+        out = k("start", "t", "--health", HEALTH)
+        expect(f"snapshot {SICK} did not come up (the health check did not pass" in out
+               and f"back to {GOOD}" in out, f"{SICK} was not refused for its health")  # fmt: skip
+        s = state()
+        expect(s.get("bad") == [BAD, SICK] and s.get("good") == GOOD,
+               f"after the health check: bad must be [{BAD}, {SICK}], good {GOOD}")  # fmt: skip
+        left = k("ssh", "--root", "t", "ls /var/lib/marker /var/lib/by-sick 2>&1 || true")
+        expect("/var/lib/marker\n" in left and "by-sick: No such file" in left.replace("'", ""),
+               f"/var is not as {GOOD} left it")  # fmt: skip
+        k("stop", "t")
     except (Failed, subprocess.TimeoutExpired) as e:
         print(f">> launcher-rollback test FAILED: {e}", file=sys.stderr, flush=True)
         subprocess.run([launcher, "stop", "t", "--force"], env=env, capture_output=True)
         print(f">> left for a look: {work}", file=sys.stderr)
         return 1
     shutil.rmtree(work)
-    print(">> launcher rollback OK: a bad snapshot reverted with /var, was skipped after")
+    print(
+        ">> launcher rollback OK: a bad snapshot reverted with /var, was skipped after,"
+        " and so was one that came up unhealthy"
+    )
     return 0
 
 

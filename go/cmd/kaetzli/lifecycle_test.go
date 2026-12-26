@@ -39,7 +39,11 @@ rm -f "$STUB/up"
 `
 
 const stubSSH = `#!/bin/sh
-case "$*" in *poweroff*) touch "$STUB/off" ;; esac
+case "$*" in
+    *poweroff*) touch "$STUB/off" ;;
+    # The health check fails on the image whose path has what $STUB/sick says.
+    *is-it-well*) echo "not well"; [ ! -e "$STUB/sick" ] || ! grep -q "$(cat "$STUB/sick")" "$STUB/argv"; exit ;;
+esac
 [ -e "$STUB/up" ]
 `
 
@@ -431,4 +435,83 @@ func TestUpdateFromAMirrorNeedsItsAttestation(t *testing.T) {
 	}
 	h.env = append(h.env, "KAETZLI_RELEASES=file://media/kaetzli")
 	h.refused("file:///", "update")
+}
+
+const snapG, snapB = "20260101.000000-1", "20260102.000000-2"
+
+// cached puts snapshots in the cache, as Fetch leaves them, with no releases to reach.
+func (h *host) cached(names ...string) {
+	d := filepath.Dir(h.argv)
+	for _, n := range names {
+		at := filepath.Join(d, "cache", n+"-"+runtime.GOARCH)
+		for f, c := range map[string]string{"rootfs.erofs": "root " + n, "bzImage": "kernel", "SHA256SUMS": "",
+			"rootfs.cmdline": "root=/dev/dm-0 dm-mod.waitfor=/dev/vda dm-mod.create=\"root,,,ro,0 8 verity " + n + "\"\n"} {
+			h.write(filepath.Join(at, f), c, 0o644)
+		}
+	}
+	h.env = append(h.env, "KAETZLI_RELEASES=http://127.0.0.1:9", "TIMEOUT=2")
+}
+
+func (h *host) sick(image string) { h.write(filepath.Join(filepath.Dir(h.argv), "sick"), image, 0o644) }
+
+func (h *host) config() string { return h.read(h.file("config.json")) }
+
+func TestAnUpdateThatFailsTheHealthCheckGoesBack(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.cached(snapG)
+	h.ok("start", "dev", "--size", "1M", "--health", "is-it-well")
+	h.ok("stop", "dev")
+	h.setVar("by g")
+	h.cached(snapB)
+	h.sick(snapB)
+	out := h.ok("start", "dev") // remembered
+	for _, want := range []string{"the health check did not pass", "not well", "back to " + snapG, "/var is as " + snapG + " left it"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+	h.ok("stop", "dev")
+	h.wantVar("by g")
+	if out := h.ok("start", "dev"); strings.Contains(out, snapB) {
+		t.Errorf("%s was tried again:\n%s", snapB, out)
+	}
+	h.ok("stop", "dev")
+	if out := h.ok("start", "dev", "--no-health", "--snapshot", snapB); strings.Contains(out, "health") {
+		t.Errorf("--no-health:\n%s", out)
+	}
+	h.ok("stop", "dev")
+}
+
+// A workload that fails on the image it ran on before is not the image's fault: marking it
+// bad would move the machine to an older one, with a /var that one may not read.
+func TestAHealthCheckThatFailsOnTheLastGoodImageLeavesItGood(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.cached(snapG, snapB)
+	h.ok("start", "dev", "--size", "1M", "--health", "is-it-well")
+	h.ok("stop", "dev")
+	h.sick(snapB)
+	h.refused("is running, but the health check did not pass", "start", "dev")
+	if c := h.config(); !strings.Contains(c, `"good": "`+snapB+`"`) || strings.Contains(c, `"bad"`) {
+		t.Errorf("config.json:\n%s", c)
+	}
+	if out := h.ok("list"); !strings.Contains(out, "running") {
+		t.Errorf("not left running for a look:\n%s", out)
+	}
+	h.ok("stop", "dev")
+}
+
+// The first start: nothing to go back to, and nothing says the image is at fault.
+func TestAHealthCheckThatNeverPassedCondemnsNoImage(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.cached(snapB)
+	h.sick(snapB)
+	h.refused("the health check did not pass", "start", "dev", "--size", "1M", "--health", "is-it-well")
+	if c := h.config(); strings.Contains(c, `"good"`) || strings.Contains(c, `"bad"`) {
+		t.Errorf("config.json:\n%s", c)
+	}
+	h.ok("stop", "dev")
+	h.refused("--health needs a command", "start", "dev", "--health", " ")
 }

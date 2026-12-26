@@ -59,6 +59,7 @@ type config struct {
 	Image         string        `json:"image"`                 // "" for snapshots, else a directory
 	SecureBoot    bool          `json:"secure_boot,omitempty"` // the UKI, its digest alone in db (secureboot.go)
 	NTP           string        `json:"ntp,omitempty"`         // time servers, "none", or "" for the default (ntp.go)
+	Health        string        `json:"health,omitempty"`      // a command that has to pass in the guest (health.go)
 	rollout.State               // which snapshot: pinned, last good, failed here
 	Var           vardisk.State `json:"var"`                 // which image /var is from, and whether there is a copy
 	Ephemeral     bool          `json:"ephemeral,omitempty"` // of run --rm
@@ -642,6 +643,9 @@ func cmdInfo(args []string) {
 	if c.SecureBoot {
 		fmt.Printf("secure boot on: the firmware boots only this start's UKI (its digest in db)\n")
 	}
+	if c.Health != "" {
+		fmt.Printf("health      %s\n", c.Health)
+	}
 	if pid, ok := running(dir); ok {
 		var p ports
 		_ = readJSON(filepath.Join(dir, "ports.json"), &p)
@@ -1085,6 +1089,8 @@ NAME defaults to kaetzli, and is the guest's hostname. Options, remembered:
   --image DIR                      or a directory with rootfs.erofs: a checkout's output/ or
                                    what tools/fetch-image.sh downloaded
   --ntp a,b|default | --no-ntp     time servers, where DHCP names none (default: Google's)
+  --health CMD | --no-health       a command that has to succeed in the guest, as root, for a
+                                   start to count: an update on which it does not goes back
   --secure-boot | --no-secure-boot amd64 on Linux: boot the image's UKI, the extensions' verity
                                    tables in its command line, under firmware that admits
                                    that one image and nothing else

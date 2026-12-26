@@ -66,6 +66,13 @@ failed snapshot on future starts. `/var` is copied before the first start on ano
 and put back with the old snapshot. Use `kaetzli rollback` to pin a machine to its previous
 snapshot (`--var`: with `/var` as it was before the update), or `kaetzli start --snapshot latest` to follow the newest snapshot again.
 
+To have an update go back when your workload does not work on it, name a command that checks
+it. It runs in the guest as root until it succeeds, for up to five minutes (`TIMEOUT`):
+
+```sh
+kaetzli start dev --health 'curl -fsS localhost:8080'   # remembered; --no-health removes it
+```
+
 For a host without internet access, copy a snapshot where there is some, carry the directory
 over (or serve it over HTTP), and update from it. The signature is checked there as well:
 

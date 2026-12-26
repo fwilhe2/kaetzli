@@ -75,12 +75,12 @@ Version skew is the largest of them.
    Needed: a host-side timer, or a `--watch` mode in the launcher, that fetches, verifies
    and restarts in a maintenance window. A guest cannot update itself, since the host
    owns the image files.
-2. **Rollback after an application failure.** The launcher returns to the previous
-   snapshot if the new one fails to boot or SSH does not become available before the
-   timeout. It does not check whether the workload is healthy after boot. An
-   application-level health check could detect that case and trigger rollback. Restoring
-   the old image may not be sufficient if the new image has already migrated `/var`; see
-   the next item.
+2. **Rollback after an application failure** (done). The launcher returns to the previous
+   snapshot if the new one fails to boot, SSH does not become available before the
+   timeout, or the machine's `--health` command does not pass. The check runs once per start:
+   a workload that breaks later is not noticed. Where it fails with no other good snapshot to
+   go back to, the machine is left running and the snapshot is not marked bad, since the
+   workload may be at fault.
 3. **`/var` only moves forward.** Software on the image may migrate its state in `/var`
    on first start (podman's database, etcd, the kubelet's checkpoints), and an older
    image may not read it afterwards. A rollback is only safe with a snapshot of `/var`
@@ -181,15 +181,14 @@ proposes them only two weeks after a release.
 Each part exists somewhere else. The combination is less common: a VM and node OS
 built from source, reproducibly, released per green commit with upstream's releases
 taken nightly, every build gated by boot, Kubernetes and node-conformance tests, shipped
-with an SBOM and VEX, and updated by replacement. It is a fair differentiator. Calling
-it a USP needs two things first: gap 2 (a way back) and gap 6 (a lag a user can choose),
-since those are what the established systems give their users and what an "always
-latest" claim will be asked about first.
+with an SBOM and VEX, and updated by replacement. It is a fair differentiator, with
+a way back (gap 2) and a lag a user can choose (gap 6), which are what the established
+systems give their users and what an "always latest" claim will be asked about first.
 
 ## Suggested order
 
 1. Keep the previous image and fall back to it automatically (gap 2), with a `/var`
-   snapshot before each switch (gap 3), in the launcher.
+   snapshot before each switch (gap 3), in the launcher (done).
 2. `update --min-age` (gap 6) and an unattended mode of the launcher (gap 1).
 3. A user confext for persistent configuration (gap 4).
 4. An HA control plane in `k8s-demo.py` (gap 9, done), a kubernetes extension per supported
