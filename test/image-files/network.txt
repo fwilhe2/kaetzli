@@ -31,3 +31,7 @@ absent usr/bin/ctstat
 absent usr/bin/rtstat
 absent usr/bin/rtacct
 absent usr/bin/rtmon
+
+# timesyncd after tmpfiles, or it misses the time servers the launcher passes
+# (packages/systemd/build.sh).
+present:erofs usr/lib/systemd/system/systemd-timesyncd.service.d/10-tmpfiles.conf

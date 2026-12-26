@@ -95,7 +95,17 @@ the VMM passes to each boot, not from the image:
 
 The image uses the DNS and time servers DHCP announces and has no defaults of its own. Many
 networks announce no time server, QEMU's user network among them; the clock is then set at
-boot and not corrected afterwards. To name a server:
+boot and not corrected afterwards.
+
+The launcher therefore gives its machines Google's time servers, used when neither DHCP nor
+`/etc` names one. To choose others, or none; the machine remembers it:
+
+```sh
+kaetzli start dev --ntp ntp.example.org
+kaetzli start dev --no-ntp
+```
+
+In a guest started another way, name a server with:
 
 ```sh
 mkdir -p /etc/systemd/timesyncd.conf.d

@@ -263,11 +263,52 @@ func TestRunRmKeepsNothing(t *testing.T) {
 	}
 }
 
+func TestATimeServerIsPassedAndRemembered(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	boots := func(want string, args ...string) {
+		t.Helper()
+		h.ok(append([]string{"start", "dev"}, args...)...)
+		h.ok("stop", "dev")
+		_, got, _ := strings.Cut(h.read(h.argv), "FallbackNTP=")
+		if got, _, _ = strings.Cut(got, `\n`); got != want {
+			t.Errorf("%v: %q, not %q", args, got, want)
+		}
+	}
+	const google = "time1.google.com time2.google.com time3.google.com time4.google.com"
+	boots(google, "--image", h.img)
+	boots("ntp.example.org 192.0.2.7", "--ntp", "ntp.example.org,192.0.2.7")
+	boots("ntp.example.org 192.0.2.7")
+	boots("", "--no-ntp")
+	boots("")
+	boots(google, "--ntp", "default")
+}
+
+func TestATimeServerJoinsTheUsersOwnTmpfiles(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	h.ok("start", "dev", "--image", h.img, "--credential", "tmpfiles.extra=d /run/mine")
+	h.ok("stop", "dev")
+	argv := h.read(h.argv)
+	if !strings.Contains(argv, "string=d /run/mine\nf+ /run/systemd/timesyncd.conf.d/") || strings.Count(argv, "tmpfiles.extra") != 1 {
+		t.Errorf("not one credential with both:\n%s", argv)
+	}
+}
+
+// qemu refuses a longer fw_cfg name, which the stand-in here would not.
+func TestTheCredentialFitsQEMU(t *testing.T) {
+	if n := len("opt/io.systemd.credentials/" + ntpCredential); n > 55 {
+		t.Errorf("%d characters", n)
+	}
+}
+
 func TestOptionsThatMakeNoSense(t *testing.T) {
 	t.Parallel()
 	h := newHost(t)
 	h.refused("only run", "start", "dev", "--rm")
 	h.refused("NAME=VALUE", "start", "dev", "--credential", "x")
+	h.refused("not a time server", "start", "dev", "--ntp", "a;reboot")
+	h.refused("not a time server", "start", "dev", "--ntp", "")
 	h.refused("amd64 or arm64", "start", "dev", "--arch", "riscv64")
 	other := "arm64"
 	if runtime.GOARCH == other {

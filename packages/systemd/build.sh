@@ -96,6 +96,15 @@ for daemon in systemd-resolved systemd-timesyncd; do
     fi
 done
 
+# timesyncd reads its configuration once, when it starts, and upstream does not order it
+# after tmpfiles: a server that tmpfiles.extra writes to /run, which is how the launcher
+# names one (go/cmd/kaetzli/ntp.go), would come too late.
+mkdir -p "$ROOTFS/usr/lib/systemd/system/systemd-timesyncd.service.d"
+cat > "$ROOTFS/usr/lib/systemd/system/systemd-timesyncd.service.d/10-tmpfiles.conf" <<'UNIT'
+[Unit]
+After=systemd-tmpfiles-setup.service
+UNIT
+
 # bootctl: it manages an EFI system partition and the boot loader's variables, and a VM
 # here has neither. And what -Dbootloader brings besides the stub (above): systemd-boot
 # and the addon stub, boot counting (bless-boot), the random seed and update services that

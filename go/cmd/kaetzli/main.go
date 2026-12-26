@@ -57,6 +57,7 @@ type config struct {
 	CPUs          string        `json:"cpus"`
 	Image         string        `json:"image"`                 // "" for snapshots, else a directory
 	SecureBoot    bool          `json:"secure_boot,omitempty"` // the UKI, its digest alone in db (secureboot.go)
+	NTP           string        `json:"ntp,omitempty"`         // time servers, "none", or "" for the default (ntp.go)
 	rollout.State               // which snapshot: pinned, last good, failed here
 	Var           vardisk.State `json:"var"`                 // which image /var is from, and whether there is a copy
 	Ephemeral     bool          `json:"ephemeral,omitempty"` // of run --rm
@@ -1027,6 +1028,7 @@ NAME defaults to kaetzli, and is the guest's hostname. Options, remembered:
   --snapshot NAME|latest           which release to boot (default: the newest fetched)
   --image DIR                      or a directory with rootfs.erofs: a checkout's output/ or
                                    what tools/fetch-image.sh downloaded
+  --ntp a,b|default | --no-ntp     time servers, where DHCP names none (default: Google's)
   --secure-boot | --no-secure-boot amd64 on Linux: boot the image's UKI, the extensions' verity
                                    tables in its command line, under firmware that admits
                                    that one image and nothing else

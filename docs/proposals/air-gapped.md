@@ -18,6 +18,7 @@ and journal upload is off (`-Dremote=disabled`). What does go out:
 | **kubeadm** | `kubeadm config images pull`, preflight, `stable-1` lookup without `kubernetesVersion` | init fails |
 | CNI manifests | flannel/Calico images from `ghcr.io`/`quay.io`/`docker.io` | pods stay in `ImagePullBackOff` |
 | **launcher** `update`, `fetch-image.sh` | GitHub releases, plus the attestation API | no update, or with `KAETZLI_RELEASES=` set, **no attestation check** (`go/internal/snapshot`: `Attest` is nil off GitHub) |
+| **launcher** machines | time servers it names (`--ntp`), where DHCP names none | `--no-ntp`, or the site's server |
 | user data | the OpenStack metadata service | works: it is link-local |
 
 The VM-only target helps here. The clock is set from the hypervisor at boot, though nothing
@@ -34,7 +35,8 @@ announces them over DHCP, and networkd passes them on (`UseDNS=`, `UseNTP=`, bot
 default). [Debugging](../guides/debugging.md#dns-and-time-servers) says how to name others.
 
 A network whose DHCP names no time server, qemu's user network among them, leaves the clock
-uncorrected after boot. Following the host's clock instead would need `PTP_1588_CLOCK_KVM`
+uncorrected after boot. The launcher names Google's to its machines for that reason, so in an
+air gap they need `--no-ntp`, or `--ntp` with the site's server. Following the host's clock instead would need `PTP_1588_CLOCK_KVM`
 in the kernel and something that reads it; timesyncd does not.
 
 ### 2. A site confext

@@ -31,6 +31,7 @@ type options struct {
 	image, snap           string
 	mem, cpus, size, arch string
 	secureBoot            string // on, off or "" for as it was
+	ntp                   string // time servers, default, none or "" for as it was
 
 	noBackup    bool
 	rm          bool // run --rm: a machine that goes when qemu does
@@ -81,6 +82,10 @@ func parseOptions(args []string) options {
 			o.secureBoot = "on"
 		case "--no-secure-boot":
 			o.secureBoot = "off"
+		case "--ntp":
+			o.ntp = parseNTP(next())
+		case "--no-ntp":
+			o.ntp = "none"
 		case "--no-backup":
 			o.noBackup = true
 		case "--rm":
@@ -189,6 +194,9 @@ func prepare(name string, o options) *boot {
 	if o.cpus != "" {
 		c.CPUs = o.cpus
 	}
+	if o.ntp != "" {
+		c.NTP = o.ntp
+	}
 	if o.secureBoot != "" {
 		c.SecureBoot = o.secureBoot == "on"
 	}
@@ -229,7 +237,7 @@ func (b *boot) socket(name string) string {
 func (b *boot) command(p ports, display []string) (string, []string) {
 	c := &b.c
 	m := machine(b.name, *c, b.img, p)
-	m.Display, m.Init, m.Credentials = display, b.o.init, b.o.credentials
+	m.Display, m.Init, m.Credentials = display, b.o.init, withNTP(c.NTP, b.o.credentials)
 	if c.SecureBoot {
 		sb, err := prepareSecureBoot(b.dir, b.img, m, c.Image == "")
 		if err != nil {
