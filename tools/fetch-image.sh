@@ -254,8 +254,10 @@ if [ -z "$RUN_ARG" ]; then
             grep -q "^$need " "$tmp/wanted" || die "snapshot $name lists no $need (older snapshots have no disk)"
         done
 
-        # The signature, where gh can check it: a logged-in gh that cannot is a refusal.
-        if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+        # The signature, where gh can check it: logged in, and new enough to have the command
+        # (Ubuntu 26.10's, 2.46, has not). One that does not verify is a refusal.
+        if command -v gh >/dev/null && gh auth status >/dev/null 2>&1 &&
+                gh attestation verify --help >/dev/null 2>&1; then
             gh attestation verify "$tmp/rel/SHA256SUMS" -R "$REPO" \
                 --signer-workflow "$REPO/.github/workflows/ci.yml" --deny-self-hosted-runners \
                 > "$tmp/attestation.log" 2>&1 || {
@@ -264,7 +266,7 @@ if [ -z "$RUN_ARG" ]; then
             }
             echo "   signed: SHA256SUMS was built by $REPO's ci.yml (gh attestation verify)"
         else
-            echo "   note: no logged-in gh, so SHA256SUMS' signature is not checked"
+            echo "   note: no logged-in gh with \`gh attestation\`, so SHA256SUMS' signature is not checked"
         fi
 
         while read -r asset digest; do
