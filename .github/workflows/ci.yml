@@ -176,8 +176,17 @@ jobs:
 
       # Every pin whose upstream signs its releases, against the keys pinned in git: the
       # checksum says the bytes have not changed since the bump, this that they were
-      # upstream's. prep.sh left the tarballs in downloads/; only the signatures are
-      # fetched.
+      # upstream's. prep.sh left the tarballs in downloads/; only signatures not kept from
+      # an earlier run are fetched, so one upstream's outage does not fail every pull
+      # request. Kept ones are verified again like the rest. A fresh run fetches them all.
+      - name: Restore the signatures earlier runs fetched
+        if: github.event_name != 'schedule' && inputs.fresh != true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: downloads/signatures
+          key: signatures-${{ hashFiles('packages/*/env.sh') }}
+          restore-keys: signatures-
+
       - name: Check upstream signatures
         run: ./tools/verify-signature.sh
 

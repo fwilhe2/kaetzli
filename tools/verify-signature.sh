@@ -24,6 +24,11 @@
 # Without SIG_URL a package is listed as unsigned and passes: not every upstream signs.
 # MIRRORS are not tried for the signature; it comes from beside $URL, as the bump did.
 #
+# A signature that verified is kept in downloads/signatures/, named by the SHA256 of its
+# tarball, and used from there next time (CI caches the directory): a server that is down
+# then fails only the pins never checked before. Being kept proves nothing: it is verified
+# against the pinned key on every run, and fetched again if that fails.
+#
 # kernel.org signs the uncompressed tar: a SIG_URL ending in .tar.sign is checked against
 # the tarball decompressed (signed_bytes in tools/lib.sh), whose compressed bytes the
 # SHA256 already pins.
@@ -42,11 +47,23 @@ packages=("$@")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+# A host that is down is given up on in seconds per attempt, not the kernel's two minutes.
+CURL=("${CURL_DOWNLOAD[@]}" --connect-timeout 20)
+
+kept=downloads/signatures
+mkdir -p "$kept"
+
+# check <sig-url> <tarball> <signature> — gpgv's verdict against $tmp/keyring.gpg.
+check() {
+    signed_bytes "$1" "$2" | gpgv --keyring "$tmp/keyring.gpg" "$3" - 2>&1
+}
+
 failed=() unsigned=() good=0
+declare -A used=()
 for pkg in "${packages[@]}"; do
     pkg=$(package_name "$pkg")
-    mapfile -t v < <(env_get "$pkg" SIG_URL TARBALL FOLLOWS)
-    sig_url=${v[0]} tarball=${v[1]} owner=${v[2]:-$pkg}
+    mapfile -t v < <(env_get "$pkg" SIG_URL TARBALL FOLLOWS SHA256)
+    sig_url=${v[0]} tarball=${v[1]} owner=${v[2]:-$pkg} sha=${v[3]}
     if [ -z "$sig_url" ]; then
         unsigned+=("$pkg")
         continue
@@ -64,14 +81,22 @@ for pkg in "${packages[@]}"; do
         continue
     fi
     rm -f "$tmp/sig" "$tmp/keyring.gpg"
-    if ! "${CURL_DOWNLOAD[@]}" -o "$tmp/sig" "$sig_url"; then
+    gpg --batch --quiet --dearmor < "$key" > "$tmp/keyring.gpg"
+    sig="$kept/$sha-${sig_url##*/}"
+    used[$sig]=1
+    if [ -f "$sig" ] && check "$sig_url" "downloads/$tarball" "$sig" >/dev/null; then
+        echo "  $pkg: $tarball: good signature from a key in $key (kept from an earlier run)"
+        good=$((good + 1))
+        continue
+    fi
+    rm -f "$sig"
+    if ! "${CURL[@]}" -o "$tmp/sig" "$sig_url"; then
         echo "error: $pkg: no signature at $sig_url" >&2
         failed+=("$pkg")
         continue
     fi
-    gpg --batch --quiet --dearmor < "$key" > "$tmp/keyring.gpg"
-    if out=$(signed_bytes "$sig_url" "downloads/$tarball" |
-                 gpgv --keyring "$tmp/keyring.gpg" "$tmp/sig" - 2>&1); then
+    if out=$(check "$sig_url" "downloads/$tarball" "$tmp/sig"); then
+        cp "$tmp/sig" "$sig"
         echo "  $pkg: $tarball: good signature from a key in $key"
         good=$((good + 1))
     else
@@ -82,6 +107,13 @@ for pkg in "${packages[@]}"; do
         failed+=("$pkg")
     fi
 done
+
+# With every package checked, what no pin used is an earlier version's.
+if [ $# -eq 0 ]; then
+    for sig in "$kept"/*; do
+        [ -n "${used[$sig]:-}" ] || rm -f "$sig"
+    done
+fi
 
 echo "$good signed and verified; ${#unsigned[@]} without SIG_URL${unsigned:+: ${unsigned[*]}}"
 if [ ${#failed[@]} -gt 0 ]; then
