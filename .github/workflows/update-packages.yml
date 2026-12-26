@@ -81,8 +81,11 @@ jobs:
           # nightly patch syncs already do, and Go's security releases should not wait.
           echo '[]' > toolchains.json
           if [ -z "$PACKAGES" ] || [ -n "$wanted_toolchains" ]; then
-            ./tools/check-toolchains.py --json $wanted_toolchains > toolchains.json || failed=1
+            ./tools/check-toolchains.py --json $wanted_toolchains > toolchains.json 2> toolchains.err || failed=1
             [ -s toolchains.json ] || echo '[]' > toolchains.json
+            # An outdated toolchain in go/go.mod, the launcher's: a person bumps it.
+            sed -n 's/^warning: /::warning::/p' toolchains.err || true
+            cat toolchains.err >&2 || true
           fi
 
           # The toolchain pin, from its own script for its own reasons: check-updates.py

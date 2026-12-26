@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Are the builder's upstream toolchains (builder/toolchains/) at upstream's latest?
+# Are the builder's upstream toolchains (builder/toolchains/) and the launcher's Go
+# (go/go.mod) at upstream's latest?
 #
 #     ./tools/check-toolchains.py         # every toolchain
 #     ./tools/check-toolchains.py --json  # the shape update-packages.yml consumes

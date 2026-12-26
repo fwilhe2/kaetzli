@@ -18,7 +18,8 @@ nearby `<name>-key.asc` file. `tools/prep.sh` fetches the archives through
 `tools/fetch-toolchains.sh`, which checks both their hashes and signatures, then passes them
 to `podman build` in the `toolchain-tarballs` context. The builder installs the toolchains
 under `/opt/go` and `/opt/rust`; their pins are included in the builder's tag.
-`tools/check-toolchains.py` reports available releases. To update a toolchain, run
+`tools/check-toolchains.py` reports available releases, for the launcher's Go
+(`toolchain` in `go/go.mod`, edited by hand) too. To update a toolchain, run
 `tools/bump-toolchain.sh <name> <version>`. The nightly update workflow also opens pull
 requests for toolchain updates.
 
