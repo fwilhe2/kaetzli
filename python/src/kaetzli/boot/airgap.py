@@ -18,8 +18,10 @@ like silence, so a .network file, passed as a credential, adds the default route
 isolated network has: packets leave the NIC and qemu drops them.
 
 The packets are counted by qemu (filter-dump), outside the guest and from its first one,
-rather than by a rule in the guest that misses early boot. Last the guest sends one on
-purpose, to an address reserved for documentation: a capture without it proves nothing.
+rather than by a rule in the guest that misses early boot. The guest also looks a name up:
+with no DNS server announced that must go nowhere, and resolved's fallback servers show only
+when something asks. Last it sends one packet on purpose, to an address reserved for
+documentation: a capture without it proves nothing.
 """
 
 from __future__ import annotations
@@ -36,6 +38,8 @@ from kaetzli.boot import boot, run
 from kaetzli.qemu import Refused
 
 CONTROL_ADDRESS, CONTROL_PORT = "192.0.2.1", 9  # RFC 5737's TEST-NET-1, discard
+
+LOOKUP = "example.com"
 
 # Before the image's 20-wired.network, which it otherwise repeats.
 NETWORK = """\
@@ -161,7 +165,8 @@ def main(argv: list[str]) -> int:
             guest.mark()
             guest.send(
                 "echo STATE'='$(systemctl is-system-running --wait)'|'; "
-                f"sleep {idle}; echo > /dev/udp/{CONTROL_ADDRESS}/{CONTROL_PORT}; "
+                f"timeout 5 getent hosts {LOOKUP}; sleep {idle}; "
+                f"echo > /dev/udp/{CONTROL_ADDRESS}/{CONTROL_PORT}; "
                 "sleep 1; echo AIRGAP'-DONE'"
             )
             if not guest.wait(r"STATE=([a-z-]*)\|", guest.deadline - guest.clock()):

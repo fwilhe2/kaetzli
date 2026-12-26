@@ -70,6 +70,11 @@ systemd_opts=(
     # Access control with no userspace behind it: no polkitd, no SMACK/IMA/IPE/AppArmor.
     -Dpolkit=disabled -Dsmack=false -Dima=false -Dipe=false -Dapparmor=disabled
 
+    # No default DNS or time servers: DHCP or a site's configuration names them, and an
+    # image that asks Cloudflare, Google and Quad9 unbidden is wrong without an internet
+    # (docs/proposals/air-gapped.md, test/airgap.py).
+    -Ddns-servers= -Dntp-servers=
+
     -Dtests=false
 
     # Macros for building rpm packages against systemd; there is no rpm.
@@ -81,6 +86,15 @@ systemd_opts=(
 # padding) would win: systemd keeps the linker's default instead.
 LDFLAGS=${LDFLAGS//-Wl,-z,max-page-size=16384/}
 meson_install "${systemd_opts[@]}"
+
+# A renamed option would bring the defaults back without a word.
+for daemon in systemd-resolved systemd-timesyncd; do
+    [ -f "$ROOTFS/usr/lib/systemd/$daemon" ] || { echo "error: no $daemon to check" >&2; exit 1; }
+    if grep -aqE 'one\.one\.one\.one|dns\.google|time1\.google\.com' "$ROOTFS/usr/lib/systemd/$daemon"; then
+        echo "error: $daemon has default servers compiled in (-Ddns-servers, -Dntp-servers)" >&2
+        exit 1
+    fi
+done
 
 # bootctl: it manages an EFI system partition and the boot loader's variables, and a VM
 # here has neither. And what -Dbootloader brings besides the stub (above): systemd-boot

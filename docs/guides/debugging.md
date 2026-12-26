@@ -91,6 +91,22 @@ the VMM passes to each boot, not from the image:
   `127.0.0.1:2222` (the first free port) on the host, so nothing outside the host reaches
   it.
 
+## DNS and time servers
+
+The image uses the DNS and time servers DHCP announces and has no defaults of its own. Many
+networks announce no time server, QEMU's user network among them; the clock is then set at
+boot and not corrected afterwards. To name a server:
+
+```sh
+mkdir -p /etc/systemd/timesyncd.conf.d
+printf '[Time]\nNTP=pool.ntp.org\n' > /etc/systemd/timesyncd.conf.d/50-site.conf
+systemctl restart systemd-timesyncd
+```
+
+For DNS, set `DNS=` under `[Resolve]` in `/etc/systemd/resolved.conf.d/` and restart
+`systemd-resolved`. Changes to `/etc` last across boots when `/var` is a disk.
+`timedatectl timesync-status` and `resolvectl status` show what is in use.
+
 ## Tools in the debug extension
 
 ### strace

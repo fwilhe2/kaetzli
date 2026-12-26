@@ -1,10 +1,10 @@
 # Air-gapped instances
 
-**Status: partly implemented.** `test/airgap.py` (step 1 of *Order*) shows what the image
-sends; nothing else here is implemented. This document describes the work needed to run kaetzli without
-network access. It covers two use cases: a Podman host running a fixed set of containers,
-and a kubeadm Kubernetes cluster. It also considers how to transfer images and updates
-while preserving the verification available on connected systems.
+**Status: partly implemented.** Steps 1 and 2 of *Order* are done: the image has no default
+servers, and `test/airgap.py` holds it to sending nothing unasked. The rest is not
+implemented. This document describes the work needed to run kaetzli without network access. It
+covers two use cases: a Podman host running a fixed set of containers, and a kubeadm
+Kubernetes cluster. It also considers how to transfer images and updates while preserving the verification available on connected systems.
 
 ## What reaches the internet today
 
@@ -13,8 +13,6 @@ and journal upload is off (`-Dremote=disabled`). What does go out:
 
 | What | When | Air-gapped effect |
 | --- | --- | --- |
-| resolved's **FallbackDNS** (systemd's compiled-in default: Cloudflare, Google, Quad9) | no DNS from DHCP or a `.network` file | queries leave for public resolvers, or time out slowly |
-| timesyncd's **FallbackNTP** (`time{1..4}.google.com`) | no NTP from DHCP | the same. The VM keeps time from the host (kvm-clock, RTC), so syncing is optional |
 | **podman** pulls | an image not in local storage; `unqualified-search-registries = ["docker.io"]` | the pull fails |
 | **containerd** pre-pulls `registry.k8s.io/pause` at start | always, on the kubernetes extension | an `err` in the journal, then no pod sandbox |
 | **kubeadm** | `kubeadm config images pull`, preflight, `stable-1` lookup without `kubernetesVersion` | init fails |
@@ -22,20 +20,22 @@ and journal upload is off (`-Dremote=disabled`). What does go out:
 | **launcher** `update`, `fetch-image.sh` | GitHub releases, plus the attestation API | no update, or with `KAETZLI_RELEASES=` set, **no attestation check** (`go/internal/snapshot`: `Attest` is nil off GitHub) |
 | user data | the OpenStack metadata service | works: it is link-local |
 
-The VM-only target helps here. Time comes from the hypervisor, and an air-gapped
-OpenStack still has its metadata service.
+The VM-only target helps here. The clock is set from the hypervisor at boot, though nothing
+corrects it after that without a time server, and an air-gapped OpenStack still has its
+metadata service.
 
 ## The pieces
 
-### 1. No default servers in the image
+### 1. No default servers in the image (done)
 
-Build systemd with `-Ddns-servers= -Dntp-servers=`. A network that has DNS and NTP
+systemd is built with `-Ddns-servers= -Dntp-servers=`, and `packages/systemd/build.sh` fails
+if the defaults are in resolved or timesyncd after all. A network that has DNS and NTP
 announces them over DHCP, and networkd passes them on (`UseDNS=`, `UseNTP=`, both on by
-default). Without that, quietly asking Google is wrong in an air gap, and arguably
-everywhere. This changes the default for every user, so it is its own commit, with an
-image-files check that the strings are gone from `libsystemd-shared`. The alternative is a
-confext drop-in that empties `FallbackDNS=`/`FallbackNTP=`, but then each site has to
-remember it.
+default). [Debugging](../guides/debugging.md#dns-and-time-servers) says how to name others.
+
+A network whose DHCP names no time server, qemu's user network among them, leaves the clock
+uncorrected after boot. Following the host's clock instead would need `PTP_1588_CLOCK_KVM`
+in the kernel and something that reads it; timesyncd does not.
 
 ### 2. A site confext
 
@@ -136,9 +136,9 @@ A transfer, then the same verification as connected:
   from power-on to a minute idle, or on a failed unit. qemu captures the packets, since a
   rule in the guest would miss early boot. The test adds the default route that
   `restrict=on` leaves out of DHCP, without which a leak never reaches the NIC, and sends
-  one packet on purpose to prove the capture sees them. Today it fails: timesyncd asks
-  every fallback DNS server for Google's time servers, about 30 packets in the first
-  minute. With timesyncd masked it passes. It joins CI's `boot` job with item 1.
+  one packet on purpose to prove the capture sees them. It also looks up a name, which must
+  go nowhere when no DNS server was announced. Before item 1 it failed: timesyncd asked every fallback DNS server for Google's time servers, about 30
+  packets in the first minute.
 - **podman**: the same boot with `SYSEXTS="podman images-test"`, where the images sysext
   holds `output/kaetzli-oci.tar`, which CI already builds, so the test needs no network.
   `podman run --pull=never` works, and so does a Quadlet unit with `Pull=never`.
@@ -152,8 +152,6 @@ A transfer, then the same verification as connected:
 
 ## Open questions
 
-- Does any shipped component retry its fallbacks loudly enough to fail `systemd.py` under
-  `restrict=on` before item 1 lands? The test will tell.
 - Is a podman storage tree in erofs a valid `additionalimagestores` (overlay metadata, the
   `l/` link directory, read-only lock files)?
 - Can import pinning in containerd survive kubelet garbage collection across all the
@@ -171,7 +169,7 @@ A transfer, then the same verification as connected:
 ## Order
 
 1. `test/airgap.py`, which shows what leaks today (done).
-2. Empty DNS/NTP fallbacks, and the test goes green and into CI.
+2. Empty DNS/NTP fallbacks, and the test in CI (done).
 3. Offline attestation for `file://` mirrors, and `kaetzli mirror`.
 4. Images sysext: the tool, the podman load unit and its test.
 5. Site confext tool: registries, containerd hosts, CA, DNS and NTP.

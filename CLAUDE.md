@@ -199,7 +199,7 @@ policy checks are done).
 ./test/systemd.py $BOOT         # no failed units/taint/journal errors; sysctls, fw_cfg; exposure vs test/unit-exposure.txt
 ./test/network.py $BOOT         # DHCP, DNS, outbound TCP
 ./test/listeners.py $BOOT       # listening sockets, base and +kubernetes
-./test/airgap.py $BOOT          # packets sent for the internet without one: none (not in CI: timesyncd's fallbacks fail it)
+./test/airgap.py $BOOT          # no internet: no packet may be sent for it
 ./test/ssh.py $BOOT             # sshd in-guest and from host (PREBUILT=dir)
 ./test/container.py $BOOT       # crun
 ./test/podman.py $BOOT          # seccomp, networking, Quadlet
@@ -480,7 +480,8 @@ match or `mark()`) — suspect the handshake before `shadow` when a login fails.
   its OSC 3008 sequences break console parsing. Unmasking is its own commit.
 - **`nsswitch.conf`** names only shipped modules. `hosts: resolve [!UNAVAIL=return] files
   myhostname dns`: resolved's NOTFOUND is final; resolved not running falls through.
-- **Networking**: networkd (`20-wired.network`, `en*`/`eth*`) + resolved. `network.py` has
+- **Networking**: networkd (`20-wired.network`, `en*`/`eth*`) + resolved. No default DNS
+  or time servers are compiled in (`-Ddns-servers=`, `-Dntp-servers=`). `network.py` has
   **two rounds, kept apart**: builtins only, then `ip`, `ping`, `curl` over TLS. `ping` targets
   `127.0.0.1` (qemu user net forwards ICMP only if the host allows); non-root ping is a sysctl
   (`50-ping-group-range.conf`), not a capability.
