@@ -216,7 +216,7 @@ policy checks are done).
 ./test/vmm.py $BOOT             # Firecracker- and Virtualization.framework-shaped boots
 ./test/launcher-rollback.py $BOOT  # an update that panics: the launcher goes back, /var too, and skips it (LAUNCHER=)
 ./test/disk.py [qcow2]          # build-disk.sh's disk under OVMF, checked against its own command line (DISK_BUS=scsi)
-./test/k8s.py $BOOT             # 3-node kubeadm via tools/k8s-demo.py (KVM; skips without); DATAPATH=calico-iptables, STORAGE=local-path, K8S_EXTENSION=
+./test/k8s.py $BOOT             # 3-node kubeadm via tools/k8s-demo.py (KVM; skips without); DATAPATH=calico-iptables, STORAGE=local-path, CONTROL_PLANES=3, K8S_EXTENSION=
 ./test/node-conformance.py $BOOT  # upstream [NodeConformance] node e2e (KVM; FOCUS=, KEEP=1)
 ./test/oci.sh output/kaetzli-oci.tar  # load and run the container image (no qemu)
 ./test/prebuilt.sh [build|oci|ssh]    # host-built C, C++, Rust, Go binaries run in the image

@@ -1044,6 +1044,15 @@ jobs:
           DATAPATH: calico-iptables
         run: ./test/k8s.py artifacts/rootfs.erofs rootfs/boot/bzImage
 
+      # Three control-plane nodes, one of which is then powered off. One worker, for the
+      # runner's memory.
+      - name: Check a Kubernetes cluster that loses a control-plane node
+        if: success() || failure()
+        env:
+          CONTROL_PLANES: 3
+          NODES: 4
+        run: ./test/k8s.py artifacts/rootfs.erofs rootfs/boot/bzImage
+
       # And each older minor's extension (packages/kubernetes-*).
       - name: Check a Kubernetes cluster on the minor before
         if: success() || failure()

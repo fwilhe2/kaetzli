@@ -129,14 +129,15 @@ Version skew is the largest of them.
    next minor, since the previous one has an extension of its own in the same snapshot
    ([Kubernetes versions](../guides/sysext.md#kubernetes-versions)). "Latest base" and
    "latest Kubernetes" are different decisions. Still missing: tooling for step 1.
-9. **No HA control plane in the tooling.** kubeadm supports several control-plane nodes,
-   and replacing them one at a time needs that. `k8s-demo.py` makes one, so replacing it
-   means a new cluster. What it would take:
+9. **Replacing control-plane nodes.** kubeadm supports several control-plane nodes,
+   and replacing them one at a time needs that. `k8s-demo.py` makes one by default and
+   three with `CONTROL_PLANES=3`, and `test/k8s.py` then powers one off and requires the API
+   to go on. What it takes, of which the last item is still missing:
    - **three control-plane nodes with stacked etcd**, so quorum survives one member
      being replaced (five survive two)
    - **a stable API address**, `kubeadm init --control-plane-endpoint`, set when the
-     cluster is created, since it is hard to add later. The demo's router already
-     forwards the API port to `k8s-1` and could balance across every control-plane node.
+     cluster is created, since it is hard to add later. The demo's router balances it
+     across the control-plane nodes that are ready.
      kube-vip, a floating IP run as a static pod, is the usual alternative and needs
      nothing in the image
    - **joining** with `kubeadm init --upload-certs` and `kubeadm join --control-plane
@@ -191,6 +192,6 @@ latest" claim will be asked about first.
    snapshot before each switch (gap 3), in the launcher.
 2. `update --min-age` (gap 6) and an unattended mode of the launcher (gap 1).
 3. A user confext for persistent configuration (gap 4).
-4. An HA control plane in `k8s-demo.py` (gap 9), a kubernetes extension per supported
+4. An HA control plane in `k8s-demo.py` (gap 9, done), a kubernetes extension per supported
    minor version and the upgrade order above (gap 8), then `k8s-demo.py roll` (gap 10),
    tested in CI against a live Deployment.

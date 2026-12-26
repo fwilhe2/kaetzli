@@ -103,6 +103,10 @@ Set `STORAGE=local-path` for a default StorageClass (Rancher's local-path-provis
 volumes are directories on each node's `/var`: they survive `./tools/k8s-demo.py restart N`,
 belong to one node, and their requested size is not enforced.
 
-The demo uses KVM, about 8 GB of RAM, and container images from `registry.k8s.io` and
+Set `CONTROL_PLANES=3` for a control plane that survives the loss of a node: three
+control-plane nodes and two workers, about 14 GB of RAM. The demo's router spreads the API
+address, `10.0.0.1:6443`, over the control-plane nodes that are ready.
+
+By default the demo uses KVM, about 8 GB of RAM, and container images from `registry.k8s.io` and
 `ghcr.io` (Docker Hub too, with `STORAGE`). `test/sysext.py` verifies extension merging and dm-verity behavior; `test/k8s.py`
 runs the cluster demo in CI.

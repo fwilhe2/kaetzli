@@ -1,6 +1,6 @@
 """tools/k8s-demo.py: a multi-node Kubernetes cluster out of the kaetzli image, as a demo:
-boot NODES guests in qemu, turn them into one kubeadm control plane and NODES-1 workers,
-and run something on it that has to cross nodes to work.
+boot NODES guests in qemu, turn CONTROL_PLANES of them into a kubeadm control plane and the
+rest into workers, and run something on it that has to cross nodes to work.
 
     ./tools/k8s-demo.py up                  # boot and form the cluster, then return
     ./tools/k8s-demo.py kubectl get pods -A # kubectl from the host, against it
@@ -31,6 +31,11 @@ one NIC, on that segment, and boots the image as it is: its own DHCP asks, the r
 static lease answers with 10.0.0.1N, and kubelet picks that address because it is the
 only one there is. Nothing about the network is node configuration.
 
+The router is also where the API server is, for nodes and host alike: ROUTER_IP:6443 is the
+cluster's controlPlaneEndpoint, shared out over the control-plane nodes whose API server
+says it is ready (BALANCER). So one of three can go, and be replaced, under a cluster that
+keeps working; etcd runs on the same nodes and needs two of the three.
+
 The pod network and kube-proxy's mode are the DATAPATH, one of two:
 
   flannel-nftables  (the default) flannel, from its pinned release manifest, unmodified
@@ -50,13 +55,15 @@ each node is checked for what its datapath writes (check_datapath), so a CNI tha
 up on some fallback does not pass as the one asked for.
 
 Overrides, from the environment:
-  NODES          number of guests, the first is the control plane   (default 3)
+  CONTROL_PLANES how many control-plane nodes, the first ones; three survive the loss of
+                 one, two do not                                    (default 1)
+  NODES          number of guests, all of them                      (default CONTROL_PLANES+2)
   DATAPATH       flannel-nftables or calico-iptables (above)        (default flannel-nftables)
   K8S_EXTENSION  kubernetes, or an older minor's: kubernetes-1.37    (default kubernetes)
   STORAGE        local-path: a StorageClass of that name, the default one, whose volumes
                  are directories on the node's /var (Rancher's local-path-provisioner),
                  and a Deployment with a claim on it              (default none)
-  CP_MEM         RAM of the control plane in MB                      (default 3072)
+  CP_MEM         RAM of each control-plane node                      (default 3072)
   WORKER_MEM     RAM of each worker in MB                            (default 2048)
   CPUS           vCPUs per guest                                     (default 2)
   VAR_SIZE       sparse /var disk per guest                          (default 10G)
@@ -71,7 +78,7 @@ Overrides, from the environment:
                  default next to ROOTFS, which is where both tools/build-image.sh and
                  tools/fetch-image.sh put them
 
-kubectl runs on the control plane, over ssh, so the host needs no Kubernetes binaries.
+kubectl runs on a control-plane node, over ssh, so the host needs no Kubernetes binaries.
 For a kubectl of your own, output/k8s/kubeconfig points at the API server's forward.
 
 State lives in output/k8s/: console logs, the /var disks, the ssh key and config and the
@@ -141,6 +148,45 @@ DATAPATHS = ("flannel-nftables", "calico-iptables")
 
 CURL_DOWNLOAD = ["curl", "--location", "--fail", "--silent", "--show-error",
                  "--retry", "6", "--retry-all-errors"]  # fmt: skip
+
+
+# The router's load balancer for the API server, given the control-plane nodes' addresses:
+# nftables spreads new connections over the ones that answer /readyz, asked every second. With
+# none ready there is no rule, so a connection is refused at once instead of hanging. The
+# masquerade is for clients on the segment, which the API server would otherwise answer
+# directly, from an address they did not connect to.
+BALANCER = r"""set -u
+nft -f - <<'END'
+table ip k8s-api {
+    chain in { type nat hook prerouting priority dstnat; }
+    chain out {
+        type nat hook postrouting priority srcnat;
+        ct status dnat masquerade
+    }
+}
+END
+was=
+while :; do
+    up=$(for ip; do
+        { curl -ksf -m 2 -o /dev/null "https://$ip:6443/readyz" && echo "$ip"; } &
+    done | sort)
+    if [ "$up" != "$was" ]; then
+        i=0 map=
+        for ip in $up; do
+            map+="${map:+, }$i : $ip"
+            i=$((i + 1))
+        done
+        {
+            echo "flush chain ip k8s-api in"
+            [ -z "$map" ] || echo "add rule ip k8s-api in fib daddr type local tcp dport 6443" \
+                "dnat to numgen inc mod $i map { $map }"
+        } | nft -f -
+        echo "API servers ready: ${up:-none}"
+        was=$up
+    fi
+    sleep 1
+done
+"""
 
 
 class Failed(Exception):
@@ -215,11 +261,11 @@ def out(n: int, *args: str) -> str:
 def k(
     *args: str, input: bytes | None = None, capture: bool = False, stderr=None
 ) -> subprocess.CompletedProcess:
-    """kubectl on the control plane, with the admin kubeconfig kubeadm wrote there. Each
+    """kubectl on api_node(), with the admin kubeconfig kubeadm wrote there. Each
     argument is quoted for the remote shell; stdin goes along, for `apply -f -`."""
     quoted = "".join(f"{shlex.quote(a)} " for a in args)
     return node_ssh(
-        1, f"kubectl --kubeconfig=/etc/kubernetes/admin.conf {quoted}", input=input,
+        api_node(), f"kubectl --kubeconfig=/etc/kubernetes/admin.conf {quoted}", input=input,
         capture=capture, stderr=stderr,
     )  # fmt: skip
 
@@ -259,6 +305,7 @@ def quiet_ssh(n: int, *args: str) -> bool:
 class Cluster:
     base: Machine
     nodes: int = 3
+    control_planes: int = 1
     cp_mem: str = "3072"
     worker_mem: str = "2048"
     api_port: str = "6443"
@@ -267,6 +314,7 @@ class Cluster:
     key_credential: str = ""
     token: str = ""
     ca_hash: str = ""
+    certificate_key: str = ""
     k8s_version: str = ""
     datapath: str = "flannel-nftables"
     extension: str = "kubernetes"
@@ -276,7 +324,8 @@ class Cluster:
     def from_env(cls, base: Machine, env=os.environ) -> Cluster:
         return cls(
             base=base,
-            nodes=int(env.get("NODES") or "3"),
+            nodes=int(env.get("NODES") or control_planes(env) + 2),
+            control_planes=control_planes(env),
             cp_mem=env.get("CP_MEM") or "3072",
             worker_mem=env.get("WORKER_MEM") or "2048",
             api_port=env.get("API_PORT") or "6443",
@@ -287,6 +336,10 @@ class Cluster:
             storage=storage(env),
         )
 
+    @property
+    def workers(self) -> range:
+        return range(self.control_planes + 1, self.nodes + 1)
+
     # --- the guests ------------------------------------------------------------------
 
     def router_machine(self) -> tuple[Machine, list[str], int | None]:
@@ -294,13 +347,14 @@ class Cluster:
         directly. Its qemu holds the cluster segment (a hub with one unix stream socket
         per node, so it is the segment's switch) and its user-mode NIC is the way out,
         with the demo's only two port forwards (ssh to the router, the API server).
-        Everything it does as a router is systemd-networkd and systemd-socket-proxyd,
-        handed in as credentials:
+        Everything it does as a router is systemd-networkd and one unit, handed in as
+        credentials: by fw_cfg where the name fits its 55 characters, since the kernel's
+        command line ends at 2048 bytes on amd64.
 
           - 10.0.0.1 on the segment, a DHCP server whose static leases give node N the
             address node_ip(N) by its MAC, and a masquerade out through the user-mode NIC.
             DNS is qemu's resolver, which the nodes reach through that masquerade.
-          - The API server forward: a socket unit on 6443 relaying to node 1.
+          - The API server's address: BALANCER, over the control-plane nodes.
 
         slirp itself cannot be on the segment (a hub floods, slirp sees the SYNs between
         nodes, tries the same connections on the host's network and resets them), which
@@ -330,14 +384,20 @@ class Cluster:
         )
         for n in range(1, self.nodes + 1):
             lan += f"\n[DHCPServerStaticLease]\nMACAddress={node_mac(n)}\nAddress={node_ip(n)}\n"
-        socket_unit = "[Socket]\nListenStream=6443\n"
-        service = f"[Service]\nExecStart=/usr/lib/systemd/systemd-socket-proxyd {node_ip(1)}:6443\n"
+        api_servers = " ".join(node_ip(n) for n in range(1, self.control_planes + 1))
+        service = (
+            "[Service]\nImportCredential=k8s-api\nRestart=on-failure\n"
+            f"ExecStart=/usr/bin/bash %d/k8s-api {api_servers}\n"
+        )
+        m.fwcfg_credentials = [
+            *m.fwcfg_credentials,
+            f"network.network.10-k8s-lan={lan}",
+            f"k8s-api={BALANCER.replace(',', ',,')}",
+        ]
         m.append_extra += (
             f" systemd.hostname={ROUTER}"
-            f" systemd.set_credential_binary=network.network.10-k8s-lan:{b64(lan)}"
-            f" systemd.set_credential_binary=systemd.extra-unit.k8s-api.socket:{b64(socket_unit)}"
             f" systemd.set_credential_binary=systemd.extra-unit.k8s-api.service:{b64(service)}"
-            " systemd.wants=k8s-api.socket"
+            " systemd.wants=k8s-api.service"
         )
         segment: list[str] = []
         for n in range(1, self.nodes + 1):
@@ -392,7 +452,7 @@ class Cluster:
                 "-device", f"virtio-net-pci,netdev=net0,mac={node_mac(n)}",
             ],
             var_disk=f"{STATE}/{name}-var.img",
-            mem=self.cp_mem if n == 1 else self.worker_mem,
+            mem=self.cp_mem if n <= self.control_planes else self.worker_mem,
             sysexts=[self.extension],
         )  # fmt: skip
         return m, ["-pidfile", f"{STATE}/{name}.pid"]
@@ -407,13 +467,17 @@ class Cluster:
     def init_control_plane(self) -> None:
         hexed = os.urandom(11).hex()
         self.token = f"{hexed[:6]}.{hexed[6:22]}"
+        # For the other control-plane nodes: the cluster's CAs, encrypted with this key, are
+        # a Secret for the two hours --upload-certs gives it.
+        self.certificate_key = os.urandom(32).hex()
         kubeadm = f"""apiVersion: kubeadm.k8s.io/v1beta4
 kind: InitConfiguration
 bootstrapTokens:
-  - token: {self.token}
+  - token: "{self.token}"
 localAPIEndpoint:
   advertiseAddress: {node_ip(1)}
   bindPort: 6443
+certificateKey: "{self.certificate_key}"
 nodeRegistration:
   name: {node_name(1)}
   criSocket: unix:///run/containerd/containerd.sock
@@ -422,6 +486,7 @@ apiVersion: kubeadm.k8s.io/v1beta4
 kind: ClusterConfiguration
 kubernetesVersion: {self.k8s_version}
 clusterName: kaetzli
+controlPlaneEndpoint: {ROUTER_IP}:6443
 networking:
   podSubnet: {POD_CIDR}
   serviceSubnet: {SVC_CIDR}
@@ -433,7 +498,7 @@ kind: KubeProxyConfiguration
 mode: {"iptables" if self.datapath == "calico-iptables" else "nftables"}
 """
         must(node_ssh(1, "cat > /run/kubeadm.yaml", input=kubeadm.encode()))
-        must(node_ssh(1, "kubeadm init --config /run/kubeadm.yaml"))
+        must(node_ssh(1, "kubeadm init --upload-certs --config /run/kubeadm.yaml"))
 
         # The admin kubeconfig, pointed at the host's forward rather than the cluster
         # segment the host cannot reach.
@@ -451,17 +516,24 @@ mode: {"iptables" if self.datapath == "calico-iptables" else "nftables"}
         )
         self.ca_hash = f"sha256:{digest.split(' ')[0]}"
 
-    def join_worker(self, n: int) -> None:
+    def join(self, n: int) -> None:
         join = f"""apiVersion: kubeadm.k8s.io/v1beta4
 kind: JoinConfiguration
 discovery:
   bootstrapToken:
-    apiServerEndpoint: {node_ip(1)}:6443
-    token: {self.token}
+    apiServerEndpoint: {ROUTER_IP}:6443
+    token: "{self.token}"
     caCertHashes: [{self.ca_hash}]
 nodeRegistration:
   name: {node_name(n)}
   criSocket: unix:///run/containerd/containerd.sock
+"""
+        if n <= self.control_planes:
+            join += f"""controlPlane:
+  certificateKey: "{self.certificate_key}"
+  localAPIEndpoint:
+    advertiseAddress: {node_ip(n)}
+    bindPort: 6443
 """
         prefix = f"[{node_name(n)}] "
         must(node_ssh(n, "cat > /run/kubeadm.yaml", input=join.encode(), prefix=prefix))
@@ -469,9 +541,8 @@ nodeRegistration:
 
     def on_workers(self, fn) -> None:
         """fn(n) for every worker, in parallel; fails if any of them did."""
-        workers = range(2, self.nodes + 1)
-        with ThreadPoolExecutor(max_workers=max(len(workers), 1)) as pool:
-            futures = [pool.submit(fn, n) for n in workers]
+        with ThreadPoolExecutor(max_workers=max(len(self.workers), 1)) as pool:
+            futures = [pool.submit(fn, n) for n in self.workers]
         failed = [f for f in futures if f.exception() is not None]
         if failed:
             raise Failed(1)
@@ -549,7 +620,7 @@ nodeRegistration:
         # Service reached across the cluster network. With pods on two workers, all 32
         # requests landing on one node's pods by chance is (3/4)^32 at worst, 1 in 10^4.
         nodes = len({where[name] for name in answers if name in where})
-        want = min(self.nodes - 1, 2)
+        want = min(len(self.workers), 2)
         if nodes < want:
             print(
                 f"error: the Service answered from {nodes} node(s), expected {want}",
@@ -596,8 +667,13 @@ nodeRegistration:
         say(f"kubeadm init on {node_name(1)}")
         self.init_control_plane()
 
+        # One after the other: etcd takes one new member at a time.
+        for n in range(2, self.control_planes + 1):
+            say(f"kubeadm join on {node_name(n)}, as another control-plane node")
+            self.join(n)
+
         say("kubeadm join on the workers")
-        self.on_workers(self.join_worker)
+        self.on_workers(self.join)
 
         if self.datapath == "calico-iptables":
             say(
@@ -736,17 +812,59 @@ def spawn(argv: list[str], console: Path, mode: str) -> None:
 def restart(n: int) -> None:
     """Power node n off, if it runs, and start the same qemu again: its /var, and so its
     identity in the cluster, stay. (A reboot in the guest ends its qemu: -no-reboot.)"""
-    name = node_name(n)
-    console = STATE / f"{name}.console.log"
+    power_off(n)
+    power_on(n)
+
+
+def node_console(n: int) -> Path:
+    console = STATE / f"{node_name(n)}.console.log"
     if not argv_file(console).is_file():
-        raise Refused(f"no node {name} ({ME} up)")
+        raise Refused(f"no node {node_name(n)} ({ME} up)")
+    return console
+
+
+def power_off(n: int) -> None:
+    node_console(n)
+    name = node_name(n)
     pid = dict(pids()).get(name)
     if pid is not None and alive(pid):
         quiet_ssh(n, "systemctl", "poweroff")  # the connection may go before it answers
         retry(120, f"{name} to power off", lambda: not alive(pid))
+
+
+def power_on(n: int) -> None:
+    console = node_console(n)
     spawn(json.loads(argv_file(console).read_text()), console, "ab")
     timeout = float(os.environ.get("TIMEOUT") or "300")
     retry(timeout, f"node_ssh {n} true", lambda: quiet_ssh(n, "true"))
+
+
+def control_plane_survives() -> None:
+    """The cluster without its first control-plane node, which is also the one that made it:
+    the API answers at the same address, and takes a write, so etcd has a leader."""
+    first = node_name(1)
+    say(f"Powering off {first}, one of the control-plane nodes")
+    power_off(1)
+
+    def ok(*args: str) -> bool:
+        return k("--request-timeout=5s", *args, capture=True,
+                 stderr=subprocess.DEVNULL).returncode == 0  # fmt: skip
+
+    # Several reads, since one could have found a live API server by its turn alone.
+    def works() -> bool:
+        return all(ok("get", "--raw=/readyz") for _ in range(6)) and ok(
+            "annotate", "namespace", "default", f"kaetzli/without={first}", "--overwrite"
+        )
+
+    retry(180, f"the API to work without {first}", works)
+    print(f"   {node_name(api_node())}: the API answers and takes a write", flush=True)
+
+    say(f"Starting {first} again")
+    power_on(1)
+    # Its own API server, which is ready once its etcd member is back.
+    ready = f"curl -ksf -m 5 -o /dev/null https://{node_ip(1)}:6443/readyz"
+    retry(300, f"{first}'s API server", lambda: quiet_ssh(1, ready))
+    print(f"   {first} is back in the control plane", flush=True)
 
 
 def storage_survives() -> None:
@@ -925,6 +1043,10 @@ def storage(env=os.environ) -> str:
     return value
 
 
+def control_planes(env=os.environ) -> int:
+    return int(env.get("CONTROL_PLANES") or "1")
+
+
 def extension(env=os.environ) -> str:
     return env.get("K8S_EXTENSION") or "kubernetes"
 
@@ -937,6 +1059,15 @@ def pids() -> list[tuple[str, int]]:
         except (OSError, ValueError):
             continue
     return found
+
+
+def api_node() -> int:
+    """The node kubectl runs on: the first that runs, which is a control-plane node for as
+    long as one does."""
+    nodes = [
+        int(name.removeprefix("k8s-")) for name, pid in pids() if name != ROUTER and alive(pid)
+    ]
+    return min(nodes, default=1)
 
 
 def alive(pid: int) -> bool:
@@ -1076,6 +1207,11 @@ def up() -> None:
     cluster = Cluster.from_env(base_machine())
     if cluster.nodes < 2:
         raise Refused(f"NODES={cluster.nodes} — a multi-node cluster needs at least 2")
+    if not 1 <= cluster.control_planes < cluster.nodes:
+        raise Refused(
+            f"CONTROL_PLANES={cluster.control_planes}, NODES={cluster.nodes} — it takes a "
+            "control-plane node and a worker, and NODES counts both"
+        )
     if not kvm_usable():
         print(f"warning: no KVM — {cluster.nodes} emulated guests will take a long time to do this")
     try:

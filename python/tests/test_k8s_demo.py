@@ -3,8 +3,9 @@ qemu command lines, the ssh_config the nodes are reached through and what bootin
 prints, for two nodes. fixtures/k8s-demo/ is what tools/k8s-demo.sh's boot_router and
 boot_node produced (up's first steps, but for `down`), through
 fixtures/qemu/record_qemu.py, with the temporary directory, the ssh key and each disk's
-random machine ID as placeholders. The cluster itself (kubeadm, flannel, the demo) needs
-KVM and the network, and is test/k8s.py's, on CI's image."""
+random machine ID as placeholders, the router's edited for its load balancer since. The
+cluster itself (kubeadm, flannel, the demo) needs KVM and the network, and is
+test/k8s.py's, on CI's image."""
 
 from __future__ import annotations
 
@@ -218,3 +219,76 @@ def test_restart_runs_the_same_command_line_again(tmp_path, monkeypatch):
     while "booted" not in console.read_text() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert console.read_text() == "first boot\nbooted\n"
+
+
+def test_control_planes_come_first_and_leave_two_workers():
+    def cluster(**env):
+        return k8s_demo.Cluster.from_env(None, env)
+
+    assert (cluster().nodes, list(cluster().workers)) == (3, [2, 3])
+    three = cluster(CONTROL_PLANES="3")
+    assert (three.nodes, list(three.workers)) == (5, [4, 5])
+    assert list(cluster(CONTROL_PLANES="3", NODES="4").workers) == [4]
+
+
+@pytest.mark.parametrize("control_planes, nodes", [("3", "3"), ("0", "3")])
+def test_a_cluster_without_a_worker_or_a_control_plane_is_refused(
+    setup, monkeypatch, control_planes, nodes
+):
+    monkeypatch.setattr(k8s_demo, "STATE", setup[0])
+    monkeypatch.setenv("CONTROL_PLANES", control_planes)
+    monkeypatch.setenv("NODES", nodes)
+    with pytest.raises(k8s_demo.Refused, match="CONTROL_PLANES="):
+        k8s_demo.up()
+
+
+def test_the_router_balances_over_every_control_plane_and_fits_the_command_line(setup, monkeypatch):
+    monkeypatch.setattr(k8s_demo, "STATE", setup[0])
+    monkeypatch.setenv("CONTROL_PLANES", "3")
+    monkeypatch.setenv("NODES", "9")
+    m, _, _ = k8s_demo.Cluster.from_env(k8s_demo.base_machine()).router_machine()
+    unit = k8s_demo.b64(
+        "[Service]\nImportCredential=k8s-api\nRestart=on-failure\n"
+        "ExecStart=/usr/bin/bash %d/k8s-api 10.0.0.11 10.0.0.12 10.0.0.13\n"
+    )
+    argv = m.argv()
+    append = argv[argv.index("-append") + 1]
+    assert unit in append
+    # The real root's table is longer than the fixture's, by less than this.
+    assert len(append) + 400 < 2048
+    names = [a.split(",")[0].removeprefix("name=") for a in argv if a.startswith("name=opt/")]
+    assert len(names) == 2 and all(len(n) <= 55 for n in names)
+
+
+def test_the_balancer_is_bash():
+    assert subprocess.run(["bash", "-n"], input=k8s_demo.BALANCER, text=True).returncode == 0
+
+
+def joined(monkeypatch, n: int) -> str:
+    sent = []
+
+    def ssh(node, *args, input=None, **kwargs):
+        sent.append((input or b"").decode())
+        return subprocess.CompletedProcess([], 0)
+
+    monkeypatch.setattr(k8s_demo, "node_ssh", ssh)
+    k8s_demo.Cluster(None, nodes=5, control_planes=3, certificate_key="c0de").join(n)
+    return sent[0]
+
+
+def test_a_control_plane_node_joins_as_one_and_a_worker_does_not(monkeypatch):
+    third, fourth = joined(monkeypatch, 3), joined(monkeypatch, 4)
+    assert 'controlPlane:\n  certificateKey: "c0de"\n' in third
+    assert "advertiseAddress: 10.0.0.13\n" in third
+    assert "controlPlane:" not in fourth
+    for config in (third, fourth):
+        assert "apiServerEndpoint: 10.0.0.1:6443\n" in config
+
+
+def test_kubectl_runs_on_the_first_node_that_does(tmp_path, monkeypatch):
+    monkeypatch.setattr(k8s_demo, "STATE", tmp_path)
+    assert k8s_demo.api_node() == 1
+    for name, pid in (("k8s-router", 10), ("k8s-1", 11), ("k8s-2", 12), ("k8s-10", 20)):
+        (tmp_path / f"{name}.pid").write_text(f"{pid}\n")
+    monkeypatch.setattr(k8s_demo, "alive", lambda pid: pid != 11)
+    assert k8s_demo.api_node() == 2

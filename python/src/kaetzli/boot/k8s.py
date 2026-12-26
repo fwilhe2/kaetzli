@@ -10,6 +10,9 @@ console is kept as output/k8s-test-<guest>.log, since `down` deletes output/k8s,
 k8s-test-<datapath>-<guest>.log for a DATAPATH other than the default (CI runs both), and
 k8s-test-<extension>-<guest>.log for another K8S_EXTENSION.
 
+With CONTROL_PLANES=3, the first of them is powered off and the API has to go on working; its
+consoles are k8s-test-ha-<guest>.log.
+
 With STORAGE=local-path, the node that has the demo's volume is restarted, and the volume
 has to come back with its data.
 """
@@ -29,6 +32,8 @@ def keep_logs() -> None:
     prefix = "k8s-test-" if which == k8s_demo.DATAPATHS[0] else f"k8s-test-{which}-"
     if k8s_demo.extension() != "kubernetes":
         prefix += f"{k8s_demo.extension()}-"
+    if k8s_demo.control_planes() > 1:
+        prefix += "ha-"
     for log in sorted(k8s_demo.STATE.glob("*.console.log")):
         shutil.copyfile(log, f"output/{prefix}{log.name.removesuffix('.console.log')}.log")
     k8s_demo.down()
@@ -47,6 +52,8 @@ def main(argv: list[str]) -> int:
             rc = k8s_demo.main([command])
             if rc:
                 return rc
+        if k8s_demo.control_planes() > 2:
+            k8s_demo.control_plane_survives()
         if k8s_demo.storage() != "none":
             k8s_demo.storage_survives()
         print(f">> k8s OK ({k8s_demo.extension()}, {k8s_demo.datapath()})")
