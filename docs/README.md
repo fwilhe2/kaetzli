@@ -14,6 +14,7 @@ fully complete.
 - [Linking](guides/linking.md): runtime library compatibility and ELF checks.
 - [System extensions](guides/sysext.md): build and attach extensions.
 - [Bootable disk](guides/disk.md): the image as one UEFI-bootable disk, for VMMs and clouds.
+- [Secure Boot](guides/secure-boot.md): booting the signed or enrolled image under UEFI.
 - [User data](guides/user-data.md): running a cloud instance's user data at boot.
 - [Debugging](guides/debugging.md): tools in the base and debug extension, expected boot
   messages, and how login and SSH access work.
@@ -27,6 +28,10 @@ fully complete.
 - [Image variants](proposals/image-variants.md): select package sets at assembly time.
 - [Cloud VPS](proposals/cloud-vps.md): using kaetzli as the operating system booted by a
   VPS provider, including provider requirements and remaining integration work.
+- [Air-gapped instances](proposals/air-gapped.md): running without internet access; the image
+  itself is done, moving updates and container images across is not.
+- [GitHub Actions runner](proposals/github-runner.md): each job in a VM of its own.
+- [Kiosk](proposals/kiosk.md): an extension that boots into a locked-down browser.
 - [macOS container host](proposals/container-host.md): use the image as a Podman VM.
 - [Releases](proposals/release.md): the implemented rolling-release model, snapshot
   retention, and lack of long-term supported versions.
@@ -44,7 +49,7 @@ fully complete.
 - [Host-side scripts](proposals/host-scripting.md): which tests and tools move from bash
   to Python, and in what order.
 - [Persistent volumes](proposals/persistent-volumes.md): storage for PersistentVolumeClaims
-  on Kubernetes nodes, which a cluster has none of today.
+  on Kubernetes nodes; the demo has a StorageClass, a data disk is still open.
 - [Auditability](proposals/compliance.md): what a corporate audit would find, and what
   would make one easier (change control, evidence, security policy).
 

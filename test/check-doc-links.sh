@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Every relative link in the documentation names a file or directory that exists:
+# Every relative link in the documentation names a file or directory that exists, and
+# docs/README.md, the index, links every guide and proposal:
 #
 #     ./test/check-doc-links.sh          # the markdown git tracks
 #     ./test/check-doc-links.sh <dir>    # every *.md under a directory (test/selftest.sh)
@@ -48,8 +49,24 @@ while IFS= read -r f; do
     done
 done <<< "$files"
 
+# The index's links as they are written there: relative to docs/.
+unlisted=0
+if [ -f "$root/docs/README.md" ]; then
+    while IFS= read -r f; do
+        case $f in docs/guides/*.md | docs/proposals/*.md) ;; *) continue ;; esac
+        if ! grep -qF "](${f#docs/})" "$root/docs/README.md"; then
+            echo "UNLISTED  $f: not in docs/README.md"
+            unlisted=$((unlisted + 1))
+        fi
+    done <<< "$files"
+fi
+
 if [ "$broken" -gt 0 ]; then
     echo "$broken broken link(s) in $(wc -l <<< "$files" | tr -d ' ') markdown file(s)" >&2
+    exit 1
+fi
+if [ "$unlisted" -gt 0 ]; then
+    echo "$unlisted document(s) the index does not list" >&2
     exit 1
 fi
 echo "All $checked relative links in $(wc -l <<< "$files" | tr -d ' ') markdown file(s) resolve."

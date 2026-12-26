@@ -401,6 +401,10 @@ cp -a "$docs" "$work/docs-broken"
 echo 'Moved: [old guide](old-guide.md).' >> "$work/docs-broken/docs/guides/b.md"
 expect fail "doc-links: a link to a missing file is reported" old-guide.md \
     ./test/check-doc-links.sh "$work/docs-broken"
+cp -a "$docs" "$work/docs-unlisted"
+echo '- [A](guides/a.md)' > "$work/docs-unlisted/docs/README.md"
+expect fail "doc-links: a guide the index does not list is reported" \
+    "UNLISTED  docs/guides/b.md" ./test/check-doc-links.sh "$work/docs-unlisted"
 
 echo
 if [ "$failures" -gt 0 ]; then
