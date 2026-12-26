@@ -800,17 +800,17 @@ jobs:
           ./tools/build-disk.sh --image artifacts --name disk-openstack --cloud openstack --no-raw
           ./test/disk.py output/disk-openstack.qcow2
 
+      # For the launcher, which the next step and the rollback check build.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.mod
+
       # The same from the launcher, as a user runs it: its own key made, the UKI signed and
       # the variable store written in Go (go/internal/authenticode, efivars), the host's
       # OVMF found through qemu's firmware descriptors, /var on its disk, its name the
       # guest's hostname, and the podman extension's table sealed into the UKI's command
       # line, so it merges.
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: matrix.arch == 'amd64'
-        with:
-          go-version-file: go/go.mod
-          cache-dependency-path: go/go.mod
-
       - name: Check the launcher boots with Secure Boot
         if: matrix.arch == 'amd64'
         run: |
@@ -890,6 +890,11 @@ jobs:
 
       - name: Check Firecracker- and Virtualization.framework-shaped boots
         run: ./test/vmm.py artifacts/rootfs.erofs rootfs/boot/bzImage
+
+      # The launcher's updates roll back (go/internal/rollout): a snapshot cache made of
+      # this image and a copy with a wrong root hash, no network.
+      - name: Check the launcher reverts a snapshot that does not come up
+        run: ./test/launcher-rollback.py artifacts/rootfs.erofs rootfs/boot/bzImage
 
       - name: Upload console log
         if: always()
