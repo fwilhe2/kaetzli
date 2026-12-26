@@ -199,6 +199,7 @@ policy checks are done).
 ./test/systemd.py $BOOT         # no failed units/taint/journal errors; sysctls, fw_cfg; exposure vs test/unit-exposure.txt
 ./test/network.py $BOOT         # DHCP, DNS, outbound TCP
 ./test/listeners.py $BOOT       # listening sockets, base and +kubernetes
+./test/airgap.py $BOOT          # packets sent for the internet without one: none (not in CI: timesyncd's fallbacks fail it)
 ./test/ssh.py $BOOT             # sshd in-guest and from host (PREBUILT=dir)
 ./test/container.py $BOOT       # crun
 ./test/podman.py $BOOT          # seccomp, networking, Quadlet

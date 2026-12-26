@@ -1,6 +1,7 @@
 # Air-gapped instances
 
-**Status: proposal.** This document describes the work needed to run kaetzli without
+**Status: partly implemented.** `test/airgap.py` (step 1 of *Order*) shows what the image
+sends; nothing else here is implemented. This document describes the work needed to run kaetzli without
 network access. It covers two use cases: a Podman host running a fixed set of containers,
 and a kubeadm Kubernetes cluster. It also considers how to transfer images and updates
 while preserving the verification available on connected systems.
@@ -130,11 +131,14 @@ A transfer, then the same verification as connected:
 
 ## Tests
 
-- **`test/airgap.py $BOOT`**: boot with qemu user networking `restrict=on` (via the
-  existing NIC options in `kaetzli.qemu`), so the guest has DHCP and the
-  host but no internet. An nft rule in the guest's output chain counts packets to anything
-  but the qemu network, and the count must be 0 after boot and after a minute idle. Also:
-  no failed units, nothing ≥ `err`. That catches item 1 and anything new that phones home.
+- **`test/airgap.py $BOOT`** (done): boots with qemu user networking `restrict=on`, so the
+  guest has DHCP and the host but no internet, and fails on any packet for another network
+  from power-on to a minute idle, or on a failed unit. qemu captures the packets, since a
+  rule in the guest would miss early boot. The test adds the default route that
+  `restrict=on` leaves out of DHCP, without which a leak never reaches the NIC, and sends
+  one packet on purpose to prove the capture sees them. Today it fails: timesyncd asks
+  every fallback DNS server for Google's time servers, about 30 packets in the first
+  minute. With timesyncd masked it passes. It joins CI's `boot` job with item 1.
 - **podman**: the same boot with `SYSEXTS="podman images-test"`, where the images sysext
   holds `output/kaetzli-oci.tar`, which CI already builds, so the test needs no network.
   `podman run --pull=never` works, and so does a Quadlet unit with `Pull=never`.
@@ -166,8 +170,8 @@ A transfer, then the same verification as connected:
 
 ## Order
 
-1. `test/airgap.py` with the outbound counter. It shows what leaks today.
-2. Empty DNS/NTP fallbacks, and the test goes green.
+1. `test/airgap.py`, which shows what leaks today (done).
+2. Empty DNS/NTP fallbacks, and the test goes green and into CI.
 3. Offline attestation for `file://` mirrors, and `kaetzli mirror`.
 4. Images sysext: the tool, the podman load unit and its test.
 5. Site confext tool: registries, containerd hosts, CA, DNS and NTP.
