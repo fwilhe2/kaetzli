@@ -1,0 +1,25 @@
+From e5ba0c5160c7c6a8e6a827bf65add4fd2f97d94a Mon Sep 17 00:00:00 2001
+From: Sebastian Pipping <sebastian@pipping.org>
+Date: Mon, 30 Nov 2026 18:36:12 +0100
+Subject: [PATCH] lib: Drop a needless `else` from `doContent`
+
+Upstream's commit from PR #1545 (the first of three; the third is the fix and applies on top), made with
+`git format-patch --relative=expat`; drop with the release that contains it.
+
+---
+ lib/xmlparse.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/lib/xmlparse.c b/lib/xmlparse.c
+index 18cc81ea..8b8cb5c5 100644
+--- a/lib/xmlparse.c
++++ b/lib/xmlparse.c
+@@ -4208,7 +4208,7 @@ doContent(XML_Parser parser, int startTagLevel, const ENCODING *enc,
+           = doCdataSection(parser, enc, &next, end, nextPtr, haveMore, account);
+       if (result != XML_ERROR_NONE)
+         return result;
+-      else if (! next) {
++      if (! next) {
+         parser->m_processor = cdataSectionProcessor;
+         return result;
+       }
