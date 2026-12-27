@@ -1,0 +1,731 @@
+# ncurses 6.6 - patch 20261226 - Thomas E. Dickey
+#
+# ------------------------------------------------------------------------------
+#
+# Ncurses 6.6 is at
+#   https://invisible-island.net/archives/ncurses/
+#   https://invisible-mirror.net/archives/ncurses/
+#   https://ftp.gnu.org/gnu/ncurses/
+#
+# Patches for ncurses 6.6 can be found at
+#   https://invisible-island.net/archives/ncurses/6.6
+#   https://invisible-mirror.net/archives/ncurses/6.6
+#
+# ------------------------------------------------------------------------------
+# https://invisible-island.net/archives/ncurses/6.6/ncurses-6.6-20261226.patch.gz
+# patch by Thomas E. Dickey <dickey@invisible-island.net>
+# created  Sun Dec 27 01:52:02 UTC 2026
+# ------------------------------------------------------------------------------
+# NEWS                             |    8 +
+# VERSION                          |    2 
+# dist.mk                          |    4 
+# ncurses/base/lib_addch.c         |    8 +
+# ncurses/base/lib_box.c           |   54 +++++-----
+# ncurses/base/lib_hline.c         |    8 -
+# ncurses/widechar/lib_box_set.c   |   13 ++
+# package/debian-mingw/changelog   |    4 
+# package/debian-mingw64/changelog |    4 
+# package/debian/changelog         |    4 
+# package/mingw-ncurses.nsi        |    4 
+# package/mingw-ncurses.spec       |    6 -
+# package/ncurses.spec             |    6 -
+# package/ncursest.spec            |    6 -
+# test/overwide.c                  |  198 ++++++++++++++++++++++++++++++-------
+# 15 files changed, 241 insertions(+), 88 deletions(-)
+# ------------------------------------------------------------------------------
+Index: NEWS
+Prereq:  1.4597 
+--- ncurses-6.6-20261219+/NEWS	2026-12-20 00:29:02.000000000 +0000
++++ ncurses-6.6-20261226/NEWS	2026-12-27 00:56:22.000000000 +0000
+@@ -26,7 +26,7 @@
+ -- sale, use or other dealings in this Software without prior written        --
+ -- authorization.                                                            --
+ -------------------------------------------------------------------------------
+--- $Id: NEWS,v 1.4597 2026/12/20 00:29:02 tom Exp $
++-- $Id: NEWS,v 1.4600 2026/12/27 00:56:22 tom Exp $
+ -------------------------------------------------------------------------------
+ 
+ This is a log of changes that ncurses has gone through since Zeyd started
+@@ -46,6 +46,12 @@
+ Changes through 1.9.9e did not credit all contributions;
+ it is not possible to add this information.
+ 
++20261226
++	+ in-progress: disable the recent change for filling multibyte cells
++	  (report by Benno Schulenberg)
++	+ add a box/border option to test/overwide.c, using that to improve
++	  rendering in wborder() and wborder_set().
++
+ 20261219
+ 	+ reuse fix for filling multibyte cells in lib_add_wch.c from 20261107
+ 	  changes (report by Benno Schulenberg)
+Index: VERSION
+--- ncurses-6.6-20261219+/VERSION	2026-12-19 10:37:14.000000000 +0000
++++ ncurses-6.6-20261226/VERSION	2026-12-26 10:21:26.000000000 +0000
+@@ -1 +1 @@
+-5:0:10	6.6	20261219
++5:0:10	6.6	20261226
+Index: dist.mk
+Prereq:  1.1765 
+--- ncurses-6.6-20261219+/dist.mk	2026-12-19 10:37:14.000000000 +0000
++++ ncurses-6.6-20261226/dist.mk	2026-12-26 10:21:26.000000000 +0000
+@@ -26,7 +26,7 @@
+ # use or other dealings in this Software without prior written               #
+ # authorization.                                                             #
+ ##############################################################################
+-# $Id: dist.mk,v 1.1765 2026/12/19 10:37:14 tom Exp $
++# $Id: dist.mk,v 1.1766 2026/12/26 10:21:26 tom Exp $
+ # Makefile for creating ncurses distributions.
+ #
+ # This only needs to be used directly as a makefile by developers, but
+@@ -38,7 +38,7 @@
+ # These define the major/minor/patch versions of ncurses.
+ NCURSES_MAJOR = 6
+ NCURSES_MINOR = 6
+-NCURSES_PATCH = 20261219
++NCURSES_PATCH = 20261226
+ 
+ # We don't append the patch to the version, since this only applies to releases
+ VERSION = $(NCURSES_MAJOR).$(NCURSES_MINOR)
+Index: ncurses/base/lib_addch.c
+Prereq:  1.150 
+--- ncurses-6.6-20261219+/ncurses/base/lib_addch.c	2026-12-20 00:53:52.000000000 +0000
++++ ncurses-6.6-20261226/ncurses/base/lib_addch.c	2026-12-27 00:53:29.000000000 +0000
+@@ -37,7 +37,7 @@
+ #include <curses.priv.h>
+ #include <ctype.h>
+ 
+-MODULE_ID("$Id: lib_addch.c,v 1.150 2026/12/20 00:53:52 tom Exp $")
++MODULE_ID("$Id: lib_addch.c,v 1.151 2026/12/27 00:53:29 tom Exp $")
+ 
+ static const NCURSES_CH_T blankchar = NewChar(BLANK_TEXT);
+ 
+@@ -269,6 +269,7 @@
+ NCURSES_EXPORT(void)
+ _nc_fill_halves(WINDOW *win, int y, int x)
+ {
++#if 0
+     NCURSES_CH_T blank = _nc_render_blank(win);
+     NCURSES_CH_T *text = win->_line[y].text;
+     if (isWidecBase(text[x])) {
+@@ -286,6 +287,11 @@
+ 	    text[z] = blank;
+ 	}
+     }
++#else
++    (void) win;
++    (void) y;
++    (void) x;
++#endif
+ }
+ #endif /* USE_WIDEC_SUPPORT */
+ 
+Index: ncurses/base/lib_box.c
+Prereq:  1.28 
+--- ncurses-6.6-20261219+/ncurses/base/lib_box.c	2026-08-22 19:46:08.000000000 +0000
++++ ncurses-6.6-20261226/ncurses/base/lib_box.c	2026-12-26 19:36:55.000000000 +0000
+@@ -43,16 +43,15 @@
+ 
+ #include <curses.priv.h>
+ 
+-MODULE_ID("$Id: lib_box.c,v 1.28 2026/08/22 19:46:08 tom Exp $")
++MODULE_ID("$Id: lib_box.c,v 1.30 2026/12/26 19:36:55 tom Exp $")
+ 
+ #if USE_WIDEC_SUPPORT
+-static NCURSES_INLINE chtype
++static NCURSES_INLINE NCURSES_CH_T
+ _my_render(WINDOW *win, chtype ch)
+ {
+     NCURSES_CH_T wch;
+     SetChar2(wch, ch);
+-    wch = _nc_render(win, wch);
+-    return ((attr_t) CharOf(wch)) | AttrOf(wch);
++    return _nc_render(win, wch);
+ }
+ 
+ #define RENDER_WITH_DEFAULT(ch,def) w ## ch = _my_render(win, (ch == 0) ? def : ch)
+@@ -69,7 +68,7 @@
+ {
+     NCURSES_SIZE_T i;
+     NCURSES_SIZE_T endx, endy;
+-    chtype wls, wrs, wts, wbs, wtl, wtr, wbl, wbr;
++    NCURSES_CH_T wls, wrs, wts, wbs, wtl, wtr, wbl, wbr;
+ 
+     T((T_CALLED("wborder(%p,%s,%s,%s,%s,%s,%s,%s,%s)"),
+        (void *) win,
+@@ -94,46 +93,55 @@
+     RENDER_WITH_DEFAULT(bl, ACS_LLCORNER);
+     RENDER_WITH_DEFAULT(br, ACS_LRCORNER);
+ 
++#if USE_WIDEC_SUPPORT
++#define TraceChar(n,c) _tracecchar_t2(n, &c)
++#else
++#define TraceChar(n,c) _tracechtype2(n, c)
++#endif
++
+     T(("using %s, %s, %s, %s, %s, %s, %s, %s",
+-       _tracechtype2(1, wls),
+-       _tracechtype2(2, wrs),
+-       _tracechtype2(3, wts),
+-       _tracechtype2(4, wbs),
+-       _tracechtype2(5, wtl),
+-       _tracechtype2(6, wtr),
+-       _tracechtype2(7, wbl),
+-       _tracechtype2(8, wbr)));
++       TraceChar(1, wls),
++       TraceChar(2, wrs),
++       TraceChar(3, wts),
++       TraceChar(4, wbs),
++       TraceChar(5, wtl),
++       TraceChar(6, wtr),
++       TraceChar(7, wbl),
++       TraceChar(8, wbr)));
+ 
+     endx = win->_maxx;
+     endy = win->_maxy;
+ 
++    /* draw the top/bottom horizontal lines */
+     for (i = 0; i <= endx; i++) {
+-	SetChar2(win->_line[0].text[i], wts);
+-	SetChar2(win->_line[endy].text[i], wbs);
++	win->_line[0].text[i] = wts;
++	win->_line[endy].text[i] = wbs;
+     }
+     win->_line[endy].firstchar = win->_line[0].firstchar = 0;
+     win->_line[endy].lastchar = win->_line[0].lastchar = endx;
+ 
++    /* draw the left/right vertical lines */
+     for (i = 0; i <= endy; i++) {
+ #if USE_WIDEC_SUPPORT
+ 	if (endx > 0 && isWidecExt(win->_line[i].text[endx])) {
+-	    SetChar2(win->_line[i].text[endx - 1], ' ');
++	    win->_line[i].text[endx - 1] = _nc_render_blank(win);
+ 	}
+ #endif
+-	SetChar2(win->_line[i].text[0], wls);
+-	SetChar2(win->_line[i].text[endx], wrs);
++	win->_line[i].text[0] = wls;
++	win->_line[i].text[endx] = wrs;
+ 	win->_line[i].firstchar = 0;
+ 	win->_line[i].lastchar = endx;
+ #if USE_WIDEC_SUPPORT
+ 	if (endx > 0 && isWidecExt(win->_line[i].text[1])) {
+-	    SetChar2(win->_line[i].text[1], ' ');
++	    win->_line[i].text[1] = _nc_render_blank(win);
+ 	}
+ #endif
+     }
+-    SetChar2(win->_line[0].text[0], wtl);
+-    SetChar2(win->_line[0].text[endx], wtr);
+-    SetChar2(win->_line[endy].text[0], wbl);
+-    SetChar2(win->_line[endy].text[endx], wbr);
++    /* draw the corners */
++    win->_line[0].text[0] = wtl;
++    win->_line[0].text[endx] = wtr;
++    win->_line[endy].text[0] = wbl;
++    win->_line[endy].text[endx] = wbr;
+ 
+     _nc_synchook(win);
+     returnCode(OK);
+Index: ncurses/base/lib_hline.c
+Prereq:  1.16 
+--- ncurses-6.6-20261219+/ncurses/base/lib_hline.c	2020-02-02 23:34:34.000000000 +0000
++++ ncurses-6.6-20261226/ncurses/base/lib_hline.c	2026-12-26 19:45:21.000000000 +0000
+@@ -1,5 +1,5 @@
+ /****************************************************************************
+- * Copyright 2020 Thomas E. Dickey                                          *
++ * Copyright 2020,2026 Thomas E. Dickey                                     *
+  * Copyright 1998-2016,2017 Free Software Foundation, Inc.                  *
+  *                                                                          *
+  * Permission is hereby granted, free of charge, to any person obtaining a  *
+@@ -43,7 +43,7 @@
+ 
+ #include <curses.priv.h>
+ 
+-MODULE_ID("$Id: lib_hline.c,v 1.16 2020/02/02 23:34:34 tom Exp $")
++MODULE_ID("$Id: lib_hline.c,v 1.17 2026/12/26 19:45:21 tom Exp $")
+ 
+ NCURSES_EXPORT(int)
+ whline(WINDOW *win, chtype ch, int n)
+@@ -71,10 +71,10 @@
+ 
+ #if USE_WIDEC_SUPPORT
+ 	if (start > 0 && isWidecExt(line->text[start])) {
+-	    SetChar2(line->text[start - 1], ' ');
++	    line->text[start - 1] = _nc_render_blank(win);
+ 	}
+ 	if (end < win->_maxx && isWidecExt(line->text[end + 1])) {
+-	    SetChar2(line->text[end + 1], ' ');
++	    line->text[end + 1] = _nc_render_blank(win);
+ 	}
+ #endif
+ 	while (end >= start) {
+Index: ncurses/widechar/lib_box_set.c
+Prereq:  1.8 
+--- ncurses-6.6-20261219+/ncurses/widechar/lib_box_set.c	2024-12-07 20:08:15.000000000 +0000
++++ ncurses-6.6-20261226/ncurses/widechar/lib_box_set.c	2026-12-26 19:54:03.000000000 +0000
+@@ -1,5 +1,5 @@
+ /****************************************************************************
+- * Copyright 2020,2024 Thomas E. Dickey                                     *
++ * Copyright 2020-2024,2026 Thomas E. Dickey                                *
+  * Copyright 2002-2009,2011 Free Software Foundation, Inc.                  *
+  *                                                                          *
+  * Permission is hereby granted, free of charge, to any person obtaining a  *
+@@ -40,7 +40,7 @@
+ 
+ #include <curses.priv.h>
+ 
+-MODULE_ID("$Id: lib_box_set.c,v 1.8 2024/12/07 20:08:15 tom Exp $")
++MODULE_ID("$Id: lib_box_set.c,v 1.9 2026/12/26 19:54:03 tom Exp $")
+ 
+ NCURSES_EXPORT(int)
+ wborder_set(WINDOW *win,
+@@ -91,6 +91,7 @@
+     endx = win->_maxx;
+     endy = win->_maxy;
+ 
++    /* draw the top/bottom horizontal lines */
+     for (i = 0; i <= endx; i++) {
+ 	win->_line[0].text[i] = wts;
+ 	win->_line[endy].text[i] = wbs;
+@@ -98,12 +99,20 @@
+     win->_line[endy].firstchar = win->_line[0].firstchar = 0;
+     win->_line[endy].lastchar = win->_line[0].lastchar = endx;
+ 
++    /* draw the left/right vertical lines */
+     for (i = 0; i <= endy; i++) {
++	if (endx > 0 && isWidecExt(win->_line[i].text[endx])) {
++	    win->_line[i].text[endx - 1] = _nc_render_blank(win);
++	}
++	if (endx > 0 && isWidecExt(win->_line[i].text[1])) {
++	    win->_line[i].text[1] = _nc_render_blank(win);
++	}
+ 	win->_line[i].text[0] = wls;
+ 	win->_line[i].text[endx] = wrs;
+ 	win->_line[i].firstchar = 0;
+ 	win->_line[i].lastchar = endx;
+     }
++    /* draw the corners */
+     win->_line[0].text[0] = wtl;
+     win->_line[0].text[endx] = wtr;
+     win->_line[endy].text[0] = wbl;
+Index: package/debian-mingw/changelog
+--- ncurses-6.6-20261219+/package/debian-mingw/changelog	2026-12-19 10:37:14.000000000 +0000
++++ ncurses-6.6-20261226/package/debian-mingw/changelog	2026-12-26 10:21:26.000000000 +0000
+@@ -1,8 +1,8 @@
+-ncurses6td (6.6+20261219) unstable; urgency=low
++ncurses6td (6.6+20261226) unstable; urgency=low
+ 
+   * latest weekly patch
+ 
+- -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 19 Dec 2026 05:37:14 -0500
++ -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 26 Dec 2026 05:21:26 -0500
+ 
+ ncurses6 (5.9+20131005) unstable; urgency=low
+ 
+Index: package/debian-mingw64/changelog
+--- ncurses-6.6-20261219+/package/debian-mingw64/changelog	2026-12-19 10:37:14.000000000 +0000
++++ ncurses-6.6-20261226/package/debian-mingw64/changelog	2026-12-26 10:21:26.000000000 +0000
+@@ -1,8 +1,8 @@
+-ncurses6td (6.6+20261219) unstable; urgency=low
++ncurses6td (6.6+20261226) unstable; urgency=low
+ 
+   * latest weekly patch
+ 
+- -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 19 Dec 2026 05:37:14 -0500
++ -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 26 Dec 2026 05:21:26 -0500
+ 
+ ncurses6 (5.9+20131005) unstable; urgency=low
+ 
+Index: package/debian/changelog
+--- ncurses-6.6-20261219+/package/debian/changelog	2026-12-19 10:37:14.000000000 +0000
++++ ncurses-6.6-20261226/package/debian/changelog	2026-12-26 10:21:26.000000000 +0000
+@@ -1,8 +1,8 @@
+-ncurses6td (6.6+20261219) unstable; urgency=low
++ncurses6td (6.6+20261226) unstable; urgency=low
+ 
+   * latest weekly patch
+ 
+- -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 19 Dec 2026 05:37:14 -0500
++ -- Thomas E. Dickey <dickey@invisible-island.net>  Sat, 26 Dec 2026 05:21:26 -0500
+ 
+ ncurses6 (5.9+20120608) unstable; urgency=low
+ 
+Index: package/mingw-ncurses.nsi
+Prereq:  1.795 
+--- ncurses-6.6-20261219+/package/mingw-ncurses.nsi	2026-12-19 10:37:14.000000000 +0000
++++ ncurses-6.6-20261226/package/mingw-ncurses.nsi	2026-12-26 10:21:26.000000000 +0000
+@@ -1,4 +1,4 @@
+-; $Id: mingw-ncurses.nsi,v 1.795 2026/12/19 10:37:14 tom Exp $
++; $Id: mingw-ncurses.nsi,v 1.796 2026/12/26 10:21:26 tom Exp $
+ 
+ ; TODO add examples
+ ; TODO bump ABI to 6
+@@ -10,7 +10,7 @@
+ !define VERSION_MAJOR "6"
+ !define VERSION_MINOR "6"
+ !define VERSION_YYYY  "2026"
+-!define VERSION_MMDD  "1219"
++!define VERSION_MMDD  "1226"
+ !define VERSION_PATCH ${VERSION_YYYY}${VERSION_MMDD}
+ 
+ !define MY_ABI   "5"
+Index: package/mingw-ncurses.spec
+--- ncurses-6.6-20261219+/package/mingw-ncurses.spec	2026-12-19 10:37:14.000000000 +0000
++++ ncurses-6.6-20261226/package/mingw-ncurses.spec	2026-12-26 10:21:26.000000000 +0000
+@@ -3,7 +3,7 @@
+ Summary: shared libraries for terminal handling
+ Name: mingw32-ncurses6
+ Version: 6.6
+-Release: 20261219
++Release: 20261226
+ License: X11 License Distribution Modification Variant
+ Group: Development/Libraries
+ URL: https://invisible-island.net/ncurses/
+@@ -144,8 +144,8 @@
+ 
+ %changelog
+ 
+-* Sat Dec 19 2026 Thomas E. Dickey
+-- testing ncurses 6.6-20261219
++* Sat Dec 26 2026 Thomas E. Dickey
++- testing ncurses 6.6-20261226
+ 
+ * Sat Feb 25 2023 Thomas Dickey
+ - amend URLs per rpmlint
+Index: package/ncurses.spec
+--- ncurses-6.6-20261219+/package/ncurses.spec	2026-12-19 10:37:14.000000000 +0000
++++ ncurses-6.6-20261226/package/ncurses.spec	2026-12-26 10:21:26.000000000 +0000
+@@ -1,7 +1,7 @@
+ Summary: shared libraries for terminal handling
+ Name: ncurses6
+ Version: 6.6
+-Release: 20261219
++Release: 20261226
+ License: X11 License Distribution Modification Variant
+ Group: Development/Libraries
+ URL: https://invisible-island.net/ncurses/
+@@ -134,8 +134,8 @@
+ 
+ %changelog
+ 
+-* Sat Dec 19 2026 Thomas E. Dickey
+-- testing ncurses 6.6-20261219
++* Sat Dec 26 2026 Thomas E. Dickey
++- testing ncurses 6.6-20261226
+ 
+ * Sat Feb 25 2023 Thomas Dickey
+ - amend URLs per rpmlint
+Index: package/ncursest.spec
+--- ncurses-6.6-20261219+/package/ncursest.spec	2026-12-19 10:37:14.000000000 +0000
++++ ncurses-6.6-20261226/package/ncursest.spec	2026-12-26 10:21:26.000000000 +0000
+@@ -1,7 +1,7 @@
+ Summary: Curses library with POSIX thread support.
+ Name: ncursest6
+ Version: 6.6
+-Release: 20261219
++Release: 20261226
+ License: X11 License Distribution Modification Variant
+ Group: Development/Libraries
+ Source: ncurses-%{version}-%{release}.tgz
+@@ -142,8 +142,8 @@
+ 
+ %changelog
+ 
+-* Sat Dec 19 2026 Thomas E. Dickey
+-- testing ncurses 6.6-20261219
++* Sat Dec 26 2026 Thomas E. Dickey
++- testing ncurses 6.6-20261226
+ 
+ * Tue Dec 24 2019 Thomas Dickey
+ - drop custom CC_NORMAL warning flags because setting CFLAGS interferes with
+Index: test/overwide.c
+Prereq:  1.3 
+--- ncurses-6.6-20261219+/test/overwide.c	2026-12-20 00:16:26.000000000 +0000
++++ ncurses-6.6-20261226/test/overwide.c	2026-12-26 19:48:47.000000000 +0000
+@@ -26,16 +26,28 @@
+  * authorization.                                                           *
+  ****************************************************************************/
+ /*
+- * $Id: overwide.c,v 1.3 2026/12/20 00:16:26 tom Exp $
++ * $Id: overwide.c,v 1.4 2026/12/26 19:48:47 tom Exp $
+  */
+ 
+ #include <test.priv.h>
+ 
+ #if USE_WIDEC_SUPPORT
+ 
++static bool use_box = FALSE;
+ static bool use_color = FALSE;
+ static bool use_wider = FALSE;
+ 
++static WINDOW *boxwin = NULL;
++static int row_limit = -1;
++static int col_limit = -1;
++
++static void
++set_pair(WINDOW *win, int pair)
++{
++    if (use_color)
++	wattrset(win, COLOR_PAIR(pair));
++}
++
+ static void
+ make_fullwidth_digit(cchar_t *target, int digit)
+ {
+@@ -47,7 +59,17 @@
+ }
+ 
+ static void
+-paint_widechars(void)
++make_fullwidth_letter(cchar_t *target, int letter)
++{
++    wchar_t source[2];
++
++    source[0] = (wchar_t) (letter + 0xff20);
++    source[1] = 0;
++    setcchar(target, source, A_NORMAL, 0, NULL);
++}
++
++static void
++paint_wide_nums(void)
+ {
+     int digit;
+     cchar_t temp[10];
+@@ -65,59 +87,147 @@
+ }
+ 
+ static void
+-paint_column(int col)
++paint_wide_text(WINDOW *win)
+ {
+-    int row;
++    int letter;
++    cchar_t temp[10];
++
++    move(0, 0);
++    for (letter = 0; letter < 10; ++letter)
++	make_fullwidth_letter(&temp[letter], letter);
++
++    do {
++	int y, x;
++	getyx(win, y, x);
++	letter = (y + x / 2) % 10;
++	addch('.');
++    } while (wadd_wch(win, &temp[letter]) != ERR);
++}
++
++/* create a box with upper-left corner at row,col */
++static void
++create_boxwin(int row, int col)
++{
++    int high = LINES / 2;
++    int wide = COLS / 2;
++    attr_t attrs = A_REVERSE;
++
++    boxwin = newwin(high, wide, row, col);
++    keypad(boxwin, TRUE);
++    scrollok(boxwin, FALSE);
++
++    set_pair(boxwin, 3);
++    paint_wide_text(boxwin);
++
++    if (use_color)
++	attrs |= COLOR_PAIR(2);
++
+     if (use_wider) {
+-	cchar_t wch;
+-	wchar_t wc = '|';
+-	setcchar(&wch, &wc, A_REVERSE, 2, NULL);
+-	move(0, col);
+-	vline_set(&wch, LINES / 2);
+-	for (row = LINES / 2; row < LINES; ++row) {
+-	    mvadd_wch(row, col, &wch);
+-	}
++	wchar_t wch[2] =
++	{'X', 0};
++	cchar_t dft;
++	setcchar(&dft, wch, attrs, 0, NULL);
++	wborder_set(boxwin, &dft, &dft, &dft, &dft, &dft, &dft, &dft, &dft);
++    } else {
++	chtype dft = 'X' | attrs;
++	wborder(boxwin, dft, dft, dft, dft, dft, dft, dft, dft);
++    }
++}
++
++static void
++paint_marker(int row, int col)
++{
++    int y;
++
++    if (use_box) {
++	mvwin(boxwin, row, col);
++	touchwin(stdscr);
++	touchwin(boxwin);
++	move(row, col);
+     } else {
+-	chtype ch = '|' + A_REVERSE;
+-	if (use_color)
+-	    ch |= COLOR_PAIR(2);
+-	move(0, col);
+-	vline(ch, LINES / 2);
+-	for (row = LINES / 2; row < LINES; ++row) {
+-	    mvaddch(row, col, ch);
++	if (use_wider) {
++	    cchar_t wch;
++	    wchar_t wc = '|';
++	    setcchar(&wch, &wc, A_REVERSE, 2, NULL);
++	    move(0, col);
++	    vline_set(&wch, LINES / 2);
++	    for (y = LINES / 2; y < LINES; ++y) {
++		mvadd_wch(y, col, &wch);
++	    }
++	} else {
++	    chtype ch = '|' + A_REVERSE;
++	    if (use_color)
++		ch |= COLOR_PAIR(2);
++	    move(0, col);
++	    vline(ch, LINES / 2);
++	    for (y = LINES / 2; y < LINES; ++y) {
++		mvaddch(y, col, ch);
++	    }
+ 	}
++	move(row, col);
+     }
+-    move(0, col);
++}
++
++static int
++get_command(void)
++{
++    int ch;
++    if (use_box) {
++	touchwin(stdscr);
++	wnoutrefresh(stdscr);
++	ch = wgetch(boxwin);
++    } else {
++	ch = getch();
++    }
++    return ch;
+ }
+ 
+ static void
+-test_overwide(int col)
++test_overwide(int row, int col)
+ {
+     int ch;
+ 
+-    while ((ch = getch()) != ERR && !isQUIT(ch)) {
++    while ((ch = get_command()) != ERR && !isQUIT(ch)) {
+ 	switch (ch) {
++	case KEY_UP:
++	    if (row > 0) {
++		paint_wide_nums();
++		paint_marker(--row, col);
++	    } else {
++		beep();
++	    }
++	    break;
++	case KEY_DOWN:
++	    if (row < row_limit) {
++		paint_wide_nums();
++		paint_marker(++row, col);
++	    } else {
++		beep();
++	    }
++	    break;
+ 	case KEY_LEFT:
+ 	    if (col > 0) {
+-		paint_widechars();
+-		paint_column(--col);
++		paint_wide_nums();
++		paint_marker(row, --col);
+ 	    } else {
+ 		beep();
+ 	    }
+ 	    break;
+ 	case KEY_RIGHT:
+-	    if (col < COLS - 1) {
+-		paint_widechars();
+-		paint_column(++col);
++	    if (col < col_limit) {
++		paint_wide_nums();
++		paint_marker(row, ++col);
+ 	    } else {
+ 		beep();
+ 	    }
+ 	    break;
+ 	case CTRL('L'):
+ 	    clear();
++	    if (use_box)
++		touchwin(boxwin);
+ 	    touchwin(stdscr);
+-	    paint_widechars();
+-	    paint_column(col);
++	    paint_wide_nums();
++	    paint_marker(row, col);
+ 	    break;
+ 	}
+     }
+@@ -131,9 +241,10 @@
+ 	"Usage: overwide [options]"
+ 	,""
+ 	,USAGE_COMMON
+-	," -C      use colors"
+-	," -k COL  set initial marker on column COL"
+-	," -w      use wide-character curses api for drawing marker"
++	," -b       draw a box instead of vertical marker"
++	," -C       use colors"
++	," -k COL   set initial marker on column COL"
++	," -w       use wide-character curses api for drawing marker/box"
+     };
+     size_t n;
+     for (n = 0; n < SIZEOF(tbl); n++)
+@@ -148,12 +259,16 @@
+ main(int argc, char *argv[])
+ {
+     int ch;
++    int row = 0;
+     int col = 0;
+ 
+     setlocale(LC_ALL, "");
+ 
+-    while ((ch = getopt(argc, argv, OPTS_COMMON "Ck:w")) != -1) {
++    while ((ch = getopt(argc, argv, OPTS_COMMON "bCk:w")) != -1) {
+ 	switch (ch) {
++	case 'b':
++	    use_box = TRUE;
++	    break;
+ 	case 'C':
+ 	    use_color = TRUE;
+ 	    break;
+@@ -180,16 +295,25 @@
+ 	start_color();
+ 	init_pair(1, COLOR_WHITE, COLOR_BLUE);
+ 	init_pair(2, COLOR_CYAN, COLOR_BLUE);
+-	attrset(COLOR_PAIR(1));
++	init_pair(3, COLOR_RED, COLOR_WHITE);
++	set_pair(stdscr, 1);
+     } else {
+ 	use_color = FALSE;
+ 	use_wider = FALSE;
+     }
+ 
+-    paint_widechars();
+-    paint_column(col);
++    paint_wide_nums();
++    if (use_box) {
++	create_boxwin(row, col);
++	row_limit = LINES / 2;
++	col_limit = COLS / 2;
++    } else {
++	row_limit = LINES - 1;
++	col_limit = COLS - 1;
++    }
++    paint_marker(row, col);
+ 
+-    test_overwide(col);
++    test_overwide(row, col);
+     endwin();
+ 
+     ExitProgram(EXIT_SUCCESS);
