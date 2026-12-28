@@ -140,7 +140,7 @@ LOCAL_PATH_VERSION = "v0.0.39"
 LOCAL_PATH_SHA256 = "6e588dc255fea9799e13e5d34336fbd84fe1d9a9700acf61c6dd6138cc754103"
 LOCAL_PATH_DIR = "/var/lib/local-path-provisioner"
 
-AGNHOST = "registry.k8s.io/e2e-test-images/agnhost:2.53"
+AGNHOST = "registry.k8s.io/e2e-test-images/agnhost:2.68.0"
 
 STORAGES = ("none", "local-path")
 
@@ -765,7 +765,7 @@ spec:
             matchLabels: {app: hello}
       containers:
         - name: agnhost
-          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          image: registry.k8s.io/e2e-test-images/agnhost:2.68.0
           args: [netexec, --http-port=8080]
           ports: [{containerPort: 8080}]
           readinessProbe:
