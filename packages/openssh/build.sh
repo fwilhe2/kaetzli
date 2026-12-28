@@ -10,8 +10,6 @@
 # --without/--disable: libraries and providers the image never has, named so a line added
 #   to builder/deps.txt for another package cannot pull them into sshd. No utmp, wtmp or
 #   lastlog: nothing here creates or reads them.
-# --without-openssl-header-check: the check runs a test program on the builder's
-#   libcrypto, not the one the image ships. sshd checks the real pair at every start.
 # --disable-strip: the image assembly strips; the staging tree keeps symbols for debugging.
 ./configure \
     --prefix=/usr \
@@ -24,7 +22,6 @@
     --with-superuser-path=/usr/local/bin:/usr/bin \
     --with-pam \
     --with-zlib \
-    --without-openssl-header-check \
     --with-sandbox=seccomp_filter \
     --without-selinux \
     --without-audit \

@@ -159,7 +159,9 @@ jobs:
       contents: read
       packages: write
     outputs:
-      packages: ${{ steps.packages.outputs.json }}
+      packages: ${{ steps.packages.outputs.packages }}
+      dependencies: ${{ steps.packages.outputs.dependencies }}
+      dependents: ${{ steps.packages.outputs.dependents }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -190,14 +192,21 @@ jobs:
       - name: Check upstream signatures
         run: ./tools/verify-signature.sh
 
-      # The build matrix, as JSON.
-      - name: List the packages the build matrix compiles
+      # The build matrices, as JSON.
+      - name: List the packages the build matrices compile
         id: packages
         run: |
           source tools/lib.sh
+          dependencies=$(depended_packages)
           for pkg in $(all_packages); do
-              if [ -z "$(env_get "$pkg" NO_SYSROOT)" ]; then echo "$pkg"; fi
-          done | jq -Rnc '[inputs]' | sed 's/^/json=/' >> "$GITHUB_OUTPUT"
+              if [ -n "$(env_get "$pkg" NO_SYSROOT)" ]; then continue
+              elif [ -n "$(env_get "$pkg" DEPENDS)" ]; then echo "dependents $pkg"
+              elif grep -qxF "$pkg" <<< "$dependencies"; then echo "dependencies $pkg"
+              else echo "packages $pkg"; fi
+          done > matrices
+          for m in dependencies packages dependents; do
+              sed -n "s/^$m //p" matrices | jq -Rnc '[inputs]' | sed "s/^/$m=/"
+          done | tee -a "$GITHUB_OUTPUT"
 
   # Everything else compiles against this glibc. The kernel links no libc, so it runs
   # alongside.
@@ -330,7 +339,9 @@ jobs:
           for a in amd64 arm64; do tar xf artifacts/$a/kernel.tar -C artifacts/$a; done
           ./test/kernel-parity.py artifacts/amd64/rootfs artifacts/arm64/rootfs
 
-  build:
+  # What another package's DEPENDS= names goes first, and those that name one last; every
+  # other package waits for neither.
+  dependencies:
     runs-on: *runner
     timeout-minutes: 90
     permissions:
@@ -344,10 +355,9 @@ jobs:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
-        # Every package except glibc and the kernel, listed by the sources job.
-        package: ${{ fromJSON(needs.sources.outputs.packages) }}
+        package: ${{ fromJSON(needs.sources.outputs.dependencies) }}
 
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Collect Workflow Telemetry
@@ -370,6 +380,44 @@ jobs:
           arch: ${{ matrix.arch }}
           fresh: *fresh
 
+  build:
+    runs-on: *runner
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    needs:
+      - glibc
+      - sources
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        # Every other package except glibc and the kernel, listed by the sources job.
+        package: ${{ fromJSON(needs.sources.outputs.packages) }}
+
+    steps: *build-steps
+
+  dependents:
+    runs-on: *runner
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    needs:
+      - glibc
+      - sources
+      - dependencies
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        package: ${{ fromJSON(needs.sources.outputs.dependents) }}
+
+    steps: *build-steps
+
   rootfs:
     runs-on: *runner
     timeout-minutes: 45
@@ -382,7 +430,9 @@ jobs:
       packages: read
       pull-requests: write
     needs:
+      - dependencies
       - build
+      - dependents
       - kernel
     strategy: *per-arch
     steps:
@@ -1167,7 +1217,9 @@ jobs:
       - glibc
       - kernel
       - kernel-parity
+      - dependencies
       - build
+      - dependents
       - rootfs
       - reproducible
       - boot

@@ -1,12 +1,12 @@
 # Build dependencies between packages
 
-**Status: proposal.** Package builds do not consume the outputs of other packages, except
-for glibc. This proposal describes how to add explicit build-time dependencies if an
-extension needs a library built in this repository.
+**Status: partly implemented.** `DEPENDS=` in `env.sh` puts another base package's headers and
+libraries in the sysroot; curl and openssh use it for OpenSSL. It is one level deep. Open: libraries
+inside an extension, and dependencies of dependencies.
 
 ## Current model
 
-Each package builds independently against the glibc sysroot and development libraries in
+Each package without `DEPENDS=` builds independently against the glibc sysroot and development libraries in
 the pinned builder image. At runtime, packages use libraries from the base image or their
 own extension. They cannot rely on another extension because users may attach extensions
 independently.
@@ -17,7 +17,7 @@ this repository.
 
 ## Proposed model
 
-Add a `DEPENDS=` field to `packages/<name>/env.sh`. Dependencies must be packages in the
+Extend `DEPENDS=`. Dependencies must be packages in the
 base or in the same extension. Reject cycles and references to other extensions.
 
 For each package build, assemble a read-only dependency sysroot from the declared packages'
@@ -39,7 +39,7 @@ their inputs in cache keys. Two approaches are possible:
 - Build each extension's packages in order in one job. This is simpler, but a change to one
   package rebuilds the extension's full package set.
 
-Start with one job per extension. Add level-based jobs only if build time justifies them.
+The base has the first, with two levels. For an extension, start with one job.
 
 ## When to implement
 

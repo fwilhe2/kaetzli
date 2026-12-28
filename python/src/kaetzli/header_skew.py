@@ -3,8 +3,9 @@
     ./tools/header-skew.py
 
 Every library in packages/ is compiled against twice over, in a sense: packages that link
-it compile against *Debian's* header for it (the -dev section of builder/deps.txt, since
-the CI sysroot is glibc alone), and run against *ours*, found by SONAME. That works while
+it compile against *Debian's* header for it (the -dev section of builder/deps.txt, since the
+CI sysroot is glibc and what DEPENDS= names, which is why OpenSSL is not here), and run
+against *ours*, found by SONAME. That works while
 the two stay close, and docs/guides/linking.md is the long version of why.
 
 This is the report that says how close. For each -dev package in that section: sid's
@@ -51,7 +52,6 @@ OURS = {
     "libpam0g-dev": "pam",
     "libpcre2-dev": "pcre2",
     "libseccomp-dev": "libseccomp",
-    "libssl-dev": "openssl",
     "libsystemd-dev": "systemd",
     "libzstd-dev": "zstd",
     "uuid-dev": "util-linux",

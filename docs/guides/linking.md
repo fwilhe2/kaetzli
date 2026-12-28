@@ -2,7 +2,8 @@
 
 Packages compile in the Debian builder and run against the libraries shipped in the image.
 They use the staged glibc sysroot; headers and other libraries usually come from the
-builder's development packages. This keeps package builds independent, but means the build
+builder's development packages. A package with `DEPENDS=<pkg>` in its `env.sh` has our build of that
+one in its sysroot instead: curl and openssh use our OpenSSL, since Debian's is a newer major. This keeps package builds independent, but means the build
 must check that the runtime libraries provide the ABI each package uses.
 
 ## What the binary records
@@ -64,6 +65,5 @@ Run the static checks against the merged tree:
 ./test/check-symbol-resolution.py rootfs
 ```
 
-For package sysroot and build details, see [How the build works](how-it-works.md). Declared
-package-to-package build dependencies remain a
-[proposal](../proposals/extension-dependencies.md).
+For package sysroot and build details, see [How the build works](how-it-works.md). `DEPENDS=`
+for extensions remains a [proposal](../proposals/extension-dependencies.md).

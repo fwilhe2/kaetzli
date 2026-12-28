@@ -18,10 +18,6 @@
 #
 # It ships no interpreted helper either (constraint 5): the one shell script in the
 # tarball is contrib/ssh-copy-id, which `make install` does not install.
-#
-# The OpenSSL coupling curl's env.sh describes applies here too and for the same reason —
-# this compiles against sid's libssl-dev headers and asks libcrypto.so.3 for its symbols
-# at runtime, which packages/openssl answers only while it stays on a 3.x release.
 VERSION="10.6p2"
 PACKAGE="openssh-${VERSION}"
 TARBALL="$PACKAGE.tar.gz"
@@ -34,6 +30,8 @@ SHA256="9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b"
 # code (5), 2-clause BSD for everything else (6), and 3-clause BSD, ISC and X11 across
 # openbsd-compat (8). All of it is BSD-ish or freer — the file's own opening summary — and
 # openssh has been in Debian main since there was a Debian main.
+# Compiled against our OpenSSL: Debian's is another major.
+DEPENDS="openssl"
 LICENSE="SSH-OpenSSH AND ssh-keyscan AND BSD-2-Clause AND BSD-3-Clause AND ISC AND X11 AND LicenseRef-PublicDomain"
 CPE="cpe:2.3:a:openbsd:openssh:${VERSION}:*:*:*:*:*:*:*"
 # Portable OpenSSH numbers itself <upstream>p<portable>, so the version is 10.5p1 and not

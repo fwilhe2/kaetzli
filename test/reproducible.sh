@@ -26,7 +26,8 @@
 # Packages compile against SYSROOT_DIR (default staging/glibc/rootfs, the glibc-only tree
 # ./build.sh glibc stages), read-only, exactly as CI's build matrix does against its own.
 # Both builds see the same one, so it cannot be the difference — and it has to be
-# glibc-only for AGAINST_RUN to mean anything, since CI's has nothing else in it.
+# glibc-only for AGAINST_RUN to mean anything, since CI's has nothing else in it. The
+# packages DEPENDS= names come from staging/, or from the run.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -106,6 +107,14 @@ for pkg in "$@"; do
         # two builds can share this checkout's rather than each unpacking every source.
         mkdir -p downloads
         ln -s "$PWD/downloads" "$wt/downloads"
+        for dep in $(env_get "$pkg" DEPENDS); do
+            mkdir -p "$wt/staging"
+            if [ -n "${AGAINST_RUN:-}" ]; then
+                ci_tree "$dep" "$wt/staging/$dep"
+            else
+                in_ns cp -a --reflink=auto "staging/$dep" "$wt/staging/$dep"
+            fi
+        done
         echo ">> $pkg: build $run of $(echo $runs | wc -w)"
         if ! (cd "$wt" && SYSROOT_DIR="$sysroot" ./build.sh "$pkg") \
                 > "$work/$pkg-$run.log" 2>&1; then

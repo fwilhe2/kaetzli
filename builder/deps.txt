@@ -82,16 +82,17 @@ linux-bpf-dev
 # DHCP proxy speaks gRPC, and the bindings are generated at build time.
 protobuf-compiler
 
-# The kernel package: BTF needs pahole out of dwarves. libssl-dev used to be here too,
-# for the signing tooling kbuild builds whether or not anything is signed; it has moved
-# down to the section below, now that openssl is a package we ship.
+# The kernel package: BTF needs pahole out of dwarves, and kbuild builds its signing tools
+# with OpenSSL whether or not anything is signed. Those run here and are not shipped, so
+# Debian's version does. What we ship compiles against our own (DEPENDS=, ../build.sh).
 bc
 dwarves
 kmod
+libssl-dev
 
 # ---------------------------------------------------------------------------------
 # Development headers, only for libraries this repository also builds and ships. The
-# sysroot is glibc-only in CI, so everything else is compiled against Debian's headers
+# sysroot is glibc and what DEPENDS= names, so everything else is compiled against Debian's headers
 # and resolved at runtime against ours by SONAME — which works exactly as long as we
 # ship the library. Every line here names a package under packages/.
 libacl1-dev
@@ -115,12 +116,6 @@ libnftnl-dev
 libpam0g-dev
 libpcre2-dev
 libseccomp-dev
-# ...and the sharpest case of that SONAME argument: curl compiles against sid's OpenSSL
-# headers and links -lssl -lcrypto, so what it asks for at runtime is libssl.so.3 and
-# libcrypto.so.3 — which our packages/openssl answers, as long as it stays on a 3.x
-# release. See the note in packages/openssl/env.sh. Also still what kbuild's signing
-# tooling wants.
-libssl-dev
 libsystemd-dev
 libzstd-dev
 uuid-dev

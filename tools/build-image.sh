@@ -22,8 +22,9 @@
 # Packages are built one after another. Each installs into its own staging/<pkg>/, so
 # they no longer race on a shared tree, but every build ends by re-merging rootfs/ from
 # all of them (tools/merge-staging.sh), and two merges at once would. glibc goes first
-# because everything else compiles against it; the rest follow in alphabetical order,
-# which is fine since CI builds them independently against a glibc-only sysroot too.
+# because everything else compiles against it, then the packages another one's DEPENDS=
+# names; the rest follow in alphabetical order, which is fine since CI builds them
+# independently too.
 #
 # ADDITIONAL FILES, opt-in per build: --extra DIR copies DIR over both assembled images,
 # laid out like the target filesystem. extra/ is gitignored for the purpose, but nothing
@@ -95,8 +96,9 @@ if [ "$image_only" = 0 ]; then
     if [ -n "$only" ]; then
         order=$(echo "$only" | tr ',' ' ')
     else
-        # glibc must be first; everything else in listing order.
-        order="glibc $(echo "$all" | grep -vx glibc | tr '\n' ' ')"
+        # glibc must be first, then what others depend on; everything else in listing order.
+        first=$(echo glibc; depended_packages)
+        order=$(echo "$first"; echo "$all" | grep -vxF "$first")
     fi
     skip_list=",$skip,"
     total=$(echo $order | wc -w) n=0

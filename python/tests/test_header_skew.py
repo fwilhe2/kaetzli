@@ -60,7 +60,7 @@ def test_upstream(full, upstream):
 class TestDevSection:
     def test_the_real_deps_txt(self):
         devs = header_skew.dev_section((repo.ROOT / "builder" / "deps.txt").read_text())
-        assert "libssl-dev" in devs and "libffi-dev" in devs
+        assert "zlib1g-dev" in devs and "libffi-dev" in devs
         assert all(d.endswith("-dev") for d in devs)
 
     def test_between_the_markers_and_first_word_only(self):
@@ -84,8 +84,8 @@ class TestDevSection:
 
 class TestEntries:
     def test_ours_and_build_only(self):
-        e = header_skew.entries(["libssl-dev", "libffi-dev"], {"openssl": "3.5.9"})
-        assert e == [("libssl-dev", "openssl", "3.5.9"), ("libffi-dev", "-", "-")]
+        e = header_skew.entries(["zlib1g-dev", "libffi-dev"], {"zlib": "3.5.9"})
+        assert e == [("zlib1g-dev", "zlib", "3.5.9"), ("libffi-dev", "-", "-")]
 
     def test_a_dev_not_in_the_table_is_an_error(self):
         with pytest.raises(header_skew.Unknown, match="libnew-dev"):

@@ -7,7 +7,7 @@
 #
 #   packages/<pkg>/env.sh     VERSION, TARBALL, URL, SHA256, LICENSE, and optionally
 #                             NO_SYSROOT, LOCAL_SOURCE, EXTENSION, VENDOR_*, GO_MODULES,
-#                             FOLLOWS.
+#                             FOLLOWS, DEPENDS.
 #   packages/<pkg>/patches/   optional, applied to the source at extraction
 #                             (docs/guides/patches.md).
 #   packages/<pkg>/build.sh   configure/compile/install, sourced by
@@ -18,6 +18,8 @@
 # the previous build only once it succeeded, and rootfs/ is then re-merged from every
 # package's tree. With EXTENSION=<name> the files go to a system extension instead; several
 # names, separated by spaces, get the same files each (containerd, in every kubernetes*).
+# With DEPENDS=<pkg>, or several, the sysroot has those packages too, from staging/<pkg>/, so
+# this one compiles against our headers and library rather than Debian's; they are built first.
 set -euo pipefail
 
 source tools/lib.sh
@@ -56,6 +58,21 @@ if [ -z "$NO_SYSROOT" ]; then
         echo "       needs this once; or set NO_SYSROOT=1 to compile against the builder" >&2
         echo "       image's glibc)" >&2
         exit 1
+    fi
+    # glibc's tree, or a copy of it with the headers and libraries of DEPENDS= on top.
+    if [ -n "${DEPENDS:-}" ]; then
+        joined="staging/.sysroot-$PKG"
+        as_owner rm -rf "$joined"
+        trap 'as_owner rm -rf "$joined"' EXIT
+        as_owner cp -a --reflink=auto "$SYSROOT_DIR" "$joined"
+        for dep in $DEPENDS; do
+            if [ ! -d "staging/$dep/rootfs/usr/include" ]; then
+                echo "error: $PKG is compiled against our $dep, so build it first: ./build.sh $dep" >&2
+                exit 1
+            fi
+            as_owner cp -a --reflink=auto "staging/$dep/rootfs/usr/include" "staging/$dep/rootfs/usr/lib" "$joined/usr/"
+        done
+        SYSROOT_DIR="$joined"
     fi
     sysroot_abs=$(realpath "$SYSROOT_DIR")
     sysroot_mount=(--volume "$sysroot_abs":/usr/local/sysroot:ro
@@ -162,6 +179,7 @@ component_env=(
     --env "KAETZLI_LICENSE=${LICENSE:-NOASSERTION}"
     --env "KAETZLI_CPE=${CPE:-}"
     --env "KAETZLI_BUILDER=$BUILDER"
+    --env "KAETZLI_DEPENDS=${DEPENDS:-}"
     --env "SOURCE_DATE_EPOCH=$KAETZLI_SOURCE_DATE_EPOCH"
 )
 if [ -n "${LOCAL_SOURCE:-}" ]; then

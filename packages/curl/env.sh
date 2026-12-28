@@ -13,5 +13,7 @@ SHA256="fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174"
 # curl's own license: MIT with the "not to be used in advertising" clause, i.e. the same
 # shape as X11. SPDX gives it an identifier of its own because the text is not quite
 # either of them.
+# Compiled against our OpenSSL: Debian's is another major.
+DEPENDS="openssl"
 LICENSE="curl"
 CPE="cpe:2.3:a:haxx:curl:${VERSION}:*:*:*:*:*:*:*"

@@ -44,6 +44,13 @@ if [ -n "${SYSROOT:-}" ]; then
     # libaudit) are otherwise looked up in the sysrooted defaults.
     sysroot_ldflags+=" -Wl,-rpath-link,/usr/lib/$multiarch -Wl,-rpath-link,/usr/lib"
 
+    # DEPENDS= (../build.sh): their libraries are in the sysroot, which the link finds. What
+    # a configure script runs needs them too, and Debian may have another SONAME, or none.
+    if [ -n "${KAETZLI_DEPENDS:-}" ]; then
+        echo "$SYSROOT/usr/lib" > /etc/ld.so.conf.d/000-sysroot.conf
+        ldconfig
+    fi
+
     # Hardening, the set Fedora builds every package with. Debian's gcc defaults to PIE
     # and nothing else — the rest comes from dpkg-buildflags, which is not here — so
     # without these lines a package had no stack protector and a writable GOT.

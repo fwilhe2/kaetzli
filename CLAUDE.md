@@ -336,6 +336,9 @@ compile, install); CI's `build` matrix is generated from `packages/`. Shared mac
   key hashes `src/`. fetch-sources, prep, image-tags and check-updates skip it.
 - **`FOLLOWS=<pkg>`**: build from another package's tarball (`linux-tools` from the kernel).
   `check-updates.py` skips it; `bump-version.sh` refuses it.
+- **`DEPENDS=<pkg>`**: compiled against our build of that package (headers and libraries, put in
+  the sysroot beside glibc) instead of Debian's. For a library whose SONAME sid has left. One level,
+  base packages only (`test_depends.py`); CI builds it first (`dependencies`, `build`, `dependents`).
 - **`packages/gcc`** ships only `libgcc_s.so.1` (glibc dlopens it; no `NEEDED` names it, so the
   deps check cannot see it missing) and `libstdc++.so.6`. Coupled to the builder's gcc: its
   `build.sh` fails when the builder's compiler is another major, or ours lacks a
@@ -360,8 +363,8 @@ Debian's `libc6` owns).
 reports, `known-missing-libs.txt` allowlists **per library, not per consumer**, so a new
 consumer of an allowlisted library passes — iproute2 hides libselinux from `$PKG_CONFIG` and
 `assert_not_linked`s `ip`. Check the binary, not the check. Every package compiles against
-sid's `-dev` and runs on our library (CI sysroot is glibc alone; curl uses sid's `libssl-dev`,
-our `libssl.so.3`), which holds while ours ≥ sid's: `check-symbol-versions.py` (versioned) and
+sid's `-dev` and runs on our library (CI's sysroot is glibc, plus what `DEPENDS=` names),
+which holds while ours ≥ sid's: `check-symbol-versions.py` (versioned) and
 `check-symbol-resolution.py` (unversioned: glib, json-c, pcre2) hold it, `header-skew.py`
 shows it, `docs/guides/linking.md` explains it.
 
@@ -488,12 +491,12 @@ match or `mark()`) — suspect the handshake before `shadow` when a login fails.
   `127.0.0.1` (qemu user net forwards ICMP only if the host allows); non-root ping is a sysctl
   (`50-ping-group-range.conf`), not a capability.
 - **TLS**: OpenSSL 3.5 LTS, curl `--with-openssl`, Debian's `ca-certificates` as one bundle at
-  `/etc/ssl/certs/ca-certificates.crt` (no hashed `CApath`; `c_rehash` is perl). **OpenSSL is
-  coupled to sid's** (curl, openssh compile against sid's `libssl-dev`): stay on 3.x;
-  `check-updates.py` holds it to 3.5.
+  `/etc/ssl/certs/ca-certificates.crt` (no hashed `CApath`; `c_rehash` is perl). **OpenSSL
+  stays on the 3.5 LTS** while sid is on 4.x: curl and openssh have `DEPENDS="openssl"`, and a new
+  package linking it needs that too, or it asks for `libcrypto.so.4`.
 - **sshd** ships units, account, PAM file and config from its own `build.sh` — packages install
-  their scaffolding into `DESTDIR`, never `image/files`. `make install-nokeys`, never `install`;
-  `--without-openssl-header-check`. **The login key is a per-boot credential**
+  their scaffolding into `DESTDIR`, never `image/files`. `make install-nokeys`, never `install`.
+  **The login key is a per-boot credential**
   (`Machine.ssh_setup`), never read from a home: root's `Match` reads `/run/credentials`, others
   `/run/ssh-authorized-keys/%u`, a copy readable by that user (tmpfiles' copy in a home would
   stay the first boot's forever on a `/var` disk).
@@ -598,16 +601,16 @@ and on arm64 an explicit `=m` becomes `y` — hence `vm.config`'s arm64 board li
 ## CI
 
 `.github/workflows/ci.yml`: `changes` → `builder`/`sources` → `glibc` (and `kernel`) → `build`
-matrix → `rootfs` → `boot`, `reproducible` → `publish-oci`, `release`; `k8s` and
+matrix (`DEPENDS=` in two more) → `rootfs` → `boot`, `reproducible` → `publish-oci`, `release`; `k8s` and
 `node-conformance` gate nothing. Every push runs it; `changes` skips the build only when
 all changed files are `docs/**` or root `*.md`; `docs` always runs. **`result` is the one required
 check** (fails on any failed/cancelled job or a wanted build that did not boot); a new gating
 job goes in its `needs:`. `.github/rulesets/main.json` is the `main` ruleset that requires it
 (applied by hand, `gh api`): a commit reaches `main` once `result` passed on it, on a branch.
 
-- **Package jobs** (`.github/actions/build-package`) use a glibc-only sysroot, so each artifact
+- **Package jobs** (`.github/actions/build-package`) use a sysroot of glibc and `DEPENDS=`, so each artifact
   holds only its files. Cache key: the build scripts, glibc's `env.sh` and `build.sh`, the
-  package's `env.sh`, `build.sh`, `src/` (and its `FOLLOWS` `env.sh`), the builder tag, and the
+  package's `env.sh`, `build.sh`, `src/` (and its `FOLLOWS` `env.sh`, its `DEPENDS` scripts and patches), the builder tag, and the
   half-month — **nothing is cached longer than ~two weeks**. `build.sh`, `tools/lib.sh` and
   `builder/build-package.sh` are in every key: even a comment rebuilds everything. On the 1st and
   15th at 16:00 UTC (or `gh workflow run ci.yml -f fresh=true`) main rebuilds from scratch:

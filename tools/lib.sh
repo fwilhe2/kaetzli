@@ -66,6 +66,15 @@ env_get() (
     for var; do printf '%s\n' "${!var:-}"; done
 )
 
+# depended_packages — the packages some other one's DEPENDS= names (build.sh), which are built
+# before the rest, one per line.
+depended_packages() {
+    local pkg
+    for pkg in $(all_packages); do
+        env_get "$pkg" DEPENDS | tr ' ' '\n'
+    done | sed '/^$/d' | sort -u
+}
+
 # all_toolchains — the builder's upstream toolchains (builder/toolchains/<name>.sh), one
 # name per line.
 all_toolchains() {

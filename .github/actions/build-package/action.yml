@@ -66,7 +66,15 @@ runs:
         # sourced: $PACKAGE in the key catches a version bump, that file the rest.
         follows=
         [ -z "${FOLLOWS:-}" ] || follows="packages/$FOLLOWS/env.sh"
-        sum=$(cat build.sh tools/lib.sh builder/build-package.sh packages/glibc/env.sh packages/glibc/build.sh $PKG/build.sh $PKG/env.sh $follows <(./tools/image-tags.sh builder) <(./tools/patch-cves.sh "$INPUT_PACKAGE") <(find packages/glibc/patches $PKG/src $PKG/licenses $PKG/patches -type f -print0 2>/dev/null | sort -z | xargs -0r cat) | md5sum | cut -d ' ' -f 1)
+        # What a DEPENDS package is compiled against, as glibc's are for every package.
+        depends=() dependency_patches=()
+        for dep in ${DEPENDS:-}; do
+            depends+=("packages/$dep/env.sh" "packages/$dep/build.sh")
+            dependency_patches+=("packages/$dep/patches")
+        done
+        # An extended glob for download-artifact, empty without any.
+        [ -z "${DEPENDS:-}" ] || echo "depends=package-@($(tr ' ' '|' <<< "$DEPENDS"))-$INPUT_ARCH" >> $GITHUB_OUTPUT
+        sum=$(cat build.sh tools/lib.sh builder/build-package.sh packages/glibc/env.sh packages/glibc/build.sh $PKG/build.sh $PKG/env.sh $follows "${depends[@]}" <(./tools/image-tags.sh builder) <(./tools/patch-cves.sh "$INPUT_PACKAGE") <(find packages/glibc/patches $PKG/src $PKG/licenses $PKG/patches "${dependency_patches[@]}" -type f -print0 2>/dev/null | sort -z | xargs -0r cat) | md5sum | cut -d ' ' -f 1)
         # And the half-month, so nothing is served from the cache for longer than about
         # two weeks. Every input above is pinned, but the claim that a pinned input still
         # builds is only tested by building it — a binary cached for a year says nothing
@@ -95,6 +103,23 @@ runs:
       run: |
         mkdir -p sysroot
         tar xf glibc-package/glibc.tar -C sysroot --strip-components=1
+
+    - name: Download the packages this one is compiled against
+      if: steps.get_key.outputs.depends != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: ${{ steps.get_key.outputs.depends }}
+        path: dependencies
+        merge-multiple: true
+
+    - name: Stage them
+      if: steps.get_key.outputs.depends != ''
+      shell: bash
+      run: |
+        for t in dependencies/*.tar; do
+          mkdir -p "staging/$(basename "$t" .tar)"
+          tar xpf "$t" -C "staging/$(basename "$t" .tar)"
+        done
 
     # Restore and save as two steps rather than one actions/cache, so that a fresh build
     # can skip the first and still do the second. No restore-keys: a near-miss is a binary
