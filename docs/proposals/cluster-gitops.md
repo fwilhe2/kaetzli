@@ -29,4 +29,4 @@ default controllers ask for 64 MB each. Argo CD's strength is its web interface,
 ## Tests
 
 Followed once from start to end on a real cluster, with the date and Flux version in the guide. The example's
-manifests are checked by `kubectl apply --dry-run=server` in the cluster's CI job, once there is one.
+manifests are checked by `kubectl apply --dry-run=server` in the `cluster` CI job (`test/cluster.py`).

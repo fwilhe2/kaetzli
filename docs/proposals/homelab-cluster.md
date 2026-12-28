@@ -2,7 +2,7 @@
 
 **Status: partly implemented.** `kaetzli cluster` makes, updates, backs up and restores a
 Kubernetes cluster on one host ([guide](../guides/cluster.md)). Open: optional
-add-ons, workers on other hosts, the Bookinfo demo, a CI job, and the smaller items below.
+add-ons, workers on other hosts, the Bookinfo demo, and the smaller items below.
 
 ## Optional add-ons
 
@@ -77,8 +77,6 @@ the CKS and CKNE curricula. To decide and to check first:
 
 ## Smaller items
 
-- **A CI job** that runs `cluster up`, `backup`, `rm`, `restore` and `update`. `test/k8s.py` covers the
-  same manifests and extensions, but not these commands.
 - **A data disk** apart from `/var`, so that a full volume cannot take its node down.
 - **`LoadBalancer` Services**, published on the host as k3s's ServiceLB does.
 - **Client addresses.** qemu's user-mode network hides them; `passt` as the router's backend would
