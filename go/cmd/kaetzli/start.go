@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/fwilhe2/kaetzli/go/internal/cluster"
 	"github.com/fwilhe2/kaetzli/go/internal/qemu"
 	"github.com/fwilhe2/kaetzli/go/internal/rollout"
 	"github.com/fwilhe2/kaetzli/go/internal/snapshot"
@@ -249,7 +250,7 @@ func (b *boot) socket(name string) string {
 func (b *boot) command(p ports, display []string) (string, []string) {
 	c := &b.c
 	m := machine(b.name, *c, b.img, p)
-	m.Display, m.Init, m.Credentials = display, b.o.init, withNTP(c.NTP, b.o.credentials)
+	m.Display, m.Init, m.Credentials = display, b.o.init, append(m.Credentials, withNTP(c.NTP, b.o.credentials)...)
 	if c.SecureBoot {
 		sb, err := prepareSecureBoot(b.dir, b.img, m, c.Image == "")
 		if err != nil {
@@ -272,7 +273,7 @@ func (b *boot) command(p ports, display []string) (string, []string) {
 	c.Var = c.Var.Starting(b.id)
 	// Remembered once they are known to make a command line: a typo must not stick.
 	b.save()
-	if err := sshConfig(b.dir, p.SSH); err != nil {
+	if err := sshConfigFor(b.dir, *c, p.SSH); err != nil {
 		die("%v", err)
 	}
 	if isFile(b.log()) {
@@ -351,7 +352,11 @@ func cmdStart(args []string) {
 	dir, log := b.dir, b.log()
 	for {
 		p := ports{SSH: freePort(), Console: b.socket("console"), QMP: b.socket("qmp"), Image: b.img}
+		if b.c.Cluster != nil && b.c.Cluster.Role != cluster.Router {
+			p.SSH = 0 // through the router
+		}
 		binary, argv := b.command(p, display(p.Console, log))
+		binary, argv = scoped(b.c, binary, argv)
 		pid, err := detach(binary, argv, filepath.Join(dir, "qemu.log"))
 		if err != nil {
 			die("could not start %s: %v", binary, err)
@@ -433,6 +438,10 @@ func cmdRun(args []string) {
 	dir := machineDir(name)
 	if pid, ok := running(dir); ok {
 		die("'%s' is running already (pid %d)", name, pid)
+	}
+	var member config
+	if readJSON(filepath.Join(dir, "config.json"), &member) == nil && member.Cluster != nil {
+		die("'%s' is a machine of cluster '%s': kaetzli cluster up %s", name, member.Cluster.Cluster, member.Cluster.Cluster)
 	}
 	if o.rm && exists(name) {
 		var c config
@@ -543,7 +552,11 @@ func startTimeout() time.Duration {
 func waitUp(dir string, port int, log string) error {
 	timeout := startTimeout()
 	until := time.Now().Add(timeout)
-	fmt.Printf(">> waiting for ssh on 127.0.0.1:%d ", port)
+	where := fmt.Sprintf("on 127.0.0.1:%d", port)
+	if port == 0 {
+		where = "through the cluster's router"
+	}
+	fmt.Printf(">> waiting for ssh %s ", where)
 	for {
 		if probe(context.Background(), dir) {
 			fmt.Println(" up")

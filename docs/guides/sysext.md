@@ -75,7 +75,7 @@ minor attaches that one's extension, which gets its patch releases:
 kaetzli start node --ext kubernetes-1.37
 ```
 
-To move a cluster up, run the newer `kubeadm upgrade apply` first, then replace the nodes
+[`kaetzli cluster update`](cluster.md) does this for a cluster it made. To move another cluster up, run the newer `kubeadm upgrade apply` first, then replace the nodes
 with ones that attach `kubernetes`.
 
 When Kubernetes releases a minor version, the update's pull request fails
@@ -91,7 +91,8 @@ expects to write under `/etc` are links into `/var` or `/run`, so they work unde
 Boot too, where `/etc` has no writable overlay; the root remains read-only.
 A node needs a persistent `/var` disk for its identity and state.
 
-Start the included three-node demo with:
+For a cluster to keep, see [Kubernetes cluster at home](cluster.md). Start the three-node demo,
+which is made anew each time, with:
 
 ```sh
 ./tools/k8s-demo.py up

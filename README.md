@@ -206,6 +206,44 @@ go run ./go/cmd/kaetzli run --rm --image output   # console here, nothing kept
 `go install ./go/cmd/kaetzli` installs it as `kaetzli`. Either way it uses the same
 machines.
 
+## Kubernetes cluster
+
+`kaetzli cluster` runs a Kubernetes cluster to keep, for hosting apps at home or for training:
+a control plane and workers as virtual machines, with storage, ingress and metrics. It needs
+Linux with KVM, QEMU 8 or newer, about 8 GB of free RAM for the sizes below, and no root.
+
+To try it, install the launcher from a checkout (or as in [Quick start](#quick-start), from the
+first release that has the `cluster` command), and make a cluster named `lab`:
+
+```sh
+go install ./go/cmd/kaetzli             # into ~/go/bin; have it on PATH
+kaetzli cluster up lab --workers 2 --worker-mem 2048 --no-autostart
+kaetzli cluster status lab              # its machines, and the ports of the ingress
+```
+
+The first start downloads the images and takes several minutes. If it fails, run the same `up` again.
+Then host something on it:
+
+```sh
+kaetzli cluster kubectl lab create deployment hello --image=docker.io/library/nginx:alpine
+kaetzli cluster kubectl lab expose deployment hello --port=80
+kaetzli cluster kubectl lab create ingress hello --rule='hello.home.arpa/*=hello:80'
+curl -H 'Host: hello.home.arpa' http://localhost:8080   # port 80 if `status` says so
+```
+
+Look after it, and delete it when done:
+
+```sh
+kaetzli cluster up lab --workers 3      # `up` also changes a cluster: workers, ports, memory
+kaetzli cluster backup lab              # etcd, keys and volumes; `cluster restore FILE`
+kaetzli cluster update lab              # the newest image and Kubernetes, node by node
+kaetzli cluster rm lab
+```
+
+Without a name, the commands use a cluster called `home`, and without `--no-autostart` it starts
+with the host. See [Kubernetes cluster at home](docs/guides/cluster.md) for ports 80 and 443,
+storage, backups and exam practice.
+
 ## System extensions
 
 Extensions add software without requiring a new base image. The repository provides
@@ -214,7 +252,8 @@ example with `--ext podman,debug`.
 
 The Podman extension includes Quadlet and rootless container support. The Kubernetes
 extension includes kubelet, kubeadm, kubectl, containerd, crictl, and CNI plugins. Each
-Kubernetes node needs persistent storage for `/var`. Start the included three-node demo with:
+Kubernetes node needs persistent storage for `/var`. To test the image itself in a checkout, start the
+three-node demo:
 
 ```sh
 ./tools/k8s-demo.py up

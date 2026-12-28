@@ -38,6 +38,12 @@ type Machine struct {
 	// Replace -nographic: the launcher's console is a socket, not its terminal.
 	Display []string
 	Reboot  bool // a guest's reboot restarts qemu in place rather than ending it
+	// A cluster's segment (go/internal/cluster): more network arguments, and whether they
+	// replace the user-mode NIC, or else more of that one's hostfwd=.
+	Net      []string
+	NoNAT    bool
+	Forwards []string
+	Append   string // more on the kernel's command line, with a leading space
 	// Boot the signed UKI under UEFI with Secure Boot instead of Kernel
 	// (docs/guides/secure-boot.md): amd64. Its command line must be SealedCmdline's.
 	SecureBoot *SecureBoot
@@ -264,6 +270,10 @@ func (m Machine) Argv() ([]string, error) {
 		nic += fmt.Sprintf(",hostfwd=tcp:127.0.0.1:%d-:22", m.SSHPort)
 	}
 
+	for _, f := range m.Forwards {
+		nic += "," + f
+	}
+
 	argv := append([]string{}, m.accel()...)
 	kernel := m.Kernel
 	if m.SecureBoot != nil {
@@ -275,7 +285,10 @@ func (m Machine) Argv() ([]string, error) {
 		"-device", "virtio-blk-pci,drive=root")
 	argv = append(argv, varDrive...)
 	argv = append(argv, extDrives...)
-	argv = append(argv, "-nic", nic)
+	if !m.NoNAT {
+		argv = append(argv, "-nic", nic)
+	}
+	argv = append(argv, m.Net...)
 	if m.SecureBoot != nil && m.Hostname != "" {
 		// systemd.hostname= is on the command line the stub ignores; the credential takes,
 		// as the image ships no /etc/hostname. After the nic, where kaetzli.qemu puts its
@@ -288,7 +301,7 @@ func (m Machine) Argv() ([]string, error) {
 	}
 	argv = append(argv,
 		"-append", root+" console="+m.console()+" init="+m.Init+
-			" systemd.set_credential=login.noauth:yes"+extra+varAppend+extAppend)
+			" systemd.set_credential=login.noauth:yes"+extra+varAppend+extAppend+m.Append)
 	if len(m.Display) > 0 {
 		argv = append(argv, m.Display...)
 	} else {

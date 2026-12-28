@@ -8,6 +8,7 @@ and QMP on Unix sockets — is given to the Machine as its display arguments and
 """
 
 import base64
+import hashlib
 import json
 import shutil
 import subprocess
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from kaetzli import repo
+from kaetzli import k8s_demo, repo
 from kaetzli.qemu import Machine
 
 needs_go = pytest.mark.skipif(not shutil.which("go"), reason="needs go")
@@ -129,3 +130,20 @@ def test_the_launchers_secure_boot_command_line_is_the_harness(launcher, image, 
     got, want = _both(launcher, image, tmp_path, arch="amd64", kvm=kvm, exts=(), secureboot=sb)
     assert got == want
     assert "q35,smm=on" in got
+
+
+def test_the_clusters_manifests_are_the_demos():
+    """`kaetzli cluster` embeds the pod networks and the storage tools/k8s-demo.py pins and CI
+    runs: a new version in one has to be in both, with the same edits."""
+    addons = repo.ROOT / "go/internal/cluster/addons"
+    source = (repo.ROOT / "go/internal/cluster/addons.go").read_text()
+    for name, version, sha in (
+        ("flannel", k8s_demo.FLANNEL_VERSION, k8s_demo.FLANNEL_SHA256),
+        ("calico", k8s_demo.CALICO_VERSION, k8s_demo.CALICO_SHA256),
+        ("local-path", k8s_demo.LOCAL_PATH_VERSION, k8s_demo.LOCAL_PATH_SHA256),
+    ):
+        assert hashlib.sha256((addons / f"{name}.yaml").read_bytes()).hexdigest() == sha, name
+        assert version in source, name
+    # Raises if an anchor of the demo's is not in what the launcher embeds.
+    k8s_demo.calico_edit((addons / "calico.yaml").read_bytes())
+    k8s_demo.local_path_edit((addons / "local-path.yaml").read_bytes())

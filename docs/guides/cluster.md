@@ -1,0 +1,159 @@
+# Kubernetes cluster at home
+
+`kaetzli cluster` runs a Kubernetes cluster to keep on one Linux host: a control plane and
+any number of workers, as virtual machines. It is plain Kubernetes, set up by kubeadm, with
+what a home server needs: a pod network, storage, an ingress controller, and metrics.
+
+It needs qemu 8 or newer, KVM and an OpenSSH client, but no root. With two workers, the machines may
+take 11.4 GB of RAM (`--workers 1 --worker-mem 2048` for a small host).
+
+```sh
+kaetzli cluster up                      # a cluster "home", with two workers
+kaetzli cluster kubectl get nodes
+kaetzli cluster status
+```
+
+`up` is also how to change it. It makes what is missing, starts what is stopped, and leaves the
+rest alone, so it can be run again after an error:
+
+```sh
+kaetzli cluster up --workers 4
+kaetzli cluster up --worker-mem 8192    # used from each machine's next start
+```
+
+All workers are on the same host. They keep apps apart and let an update restart one at a time;
+they do not help when the host fails. That is what [backups](#back-up-and-restore) are for.
+
+## Reach your apps
+
+The ingress controller (Traefik) listens on the host's ports 80 and 443, for the whole network.
+Give an app an Ingress with a host name, and point that name at the host in your router's DNS or
+in `/etc/hosts`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: notes
+spec:
+  rules:
+    - host: notes.home.arpa
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: notes, port: {number: 80}}}}
+```
+
+Linux reserves ports below 1024 for root. Until you allow them, a new cluster uses 8080 and
+8443:
+
+```sh
+echo net.ipv4.ip_unprivileged_port_start=80 | sudo tee /etc/sysctl.d/50-unprivileged-ports.conf
+sudo sysctl --system
+kaetzli cluster up --http 80 --https 443
+```
+
+A firewall on the host has to let them in as well (`sudo firewall-cmd --add-service=http
+--add-service=https --permanent && sudo firewall-cmd --reload` on Fedora).
+
+For anything that is not HTTP, make a Service of type `NodePort` and publish it:
+
+```sh
+kaetzli cluster up --publish 1883:31883 --publish 53:30053/udp
+```
+
+Apps see the router's address as the client's, not the real one. Services of type
+`LoadBalancer` get no address.
+
+The API listens on this host only. To use `kubectl` from another machine, run
+`kaetzli cluster up --api-listen 0.0.0.0`, copy the file `kaetzli cluster kubeconfig` names, and
+change the address in it to the host's.
+
+## Storage
+
+A PersistentVolumeClaim gets a directory on the disk of the worker its pod runs on
+(local-path, as in k3s). The pod is then tied to that worker, and the size asked for is not
+enforced. `up --workers` refuses to remove a worker that has volumes. Disks are 64 GB
+and sparse; for larger ones pass `--size` to the first `up`, or stop the cluster and run
+`kaetzli resize home-worker-1 200G`.
+
+## Update
+
+```sh
+kaetzli cluster update
+```
+
+This fetches the newest snapshot and upgrades Kubernetes if it has a newer version. It then moves
+one machine at a time: drain it, restart it on the new image, wait until it is healthy. Apps
+with more than one replica keep running; an app with a volume is away while its worker
+restarts. While the control plane and the router restart, the API and all published ports are away for
+a moment.
+
+A machine that does not come up goes back to the old image, with its disk as it was, and the
+update stops there. Run it again to go on. An update also renews the cluster's certificates,
+which last a year, so update at least once in that time. `kaetzli update` does not touch
+clusters.
+
+## Back up and restore
+
+```sh
+kaetzli cluster backup --to /mnt/nas/backups --keep 7
+kaetzli cluster restore /mnt/nas/backups/home-20261228-031500.zip
+```
+
+A backup is one file with etcd, the cluster's keys and all volumes. Apps keep running; those with
+volumes are paused while what changed during the copy is read, usually for less than a second.
+`emptyDir` and `hostPath` data and container images are not in it.
+
+**The file contains private keys and Secrets, unencrypted.** Keep it somewhere safe, and not only
+on this host.
+
+`restore` makes the cluster anew, on this host or another. It refuses while a cluster of that
+name exists. For a backup every night, add a line like this to `crontab -e`:
+
+```
+15 3 * * *  $HOME/.local/bin/kaetzli cluster backup --to /mnt/nas/backups --keep 7
+```
+
+## Start with the host
+
+On a host with systemd, the cluster starts at boot and is shut down with the host, by a
+systemd unit of your user (`kaetzli-cluster-home.service`). `kaetzli cluster up --no-autostart`
+turns that off.
+
+## Practise on it
+
+The nodes are ordinary kubeadm nodes with root access, so the cluster is suitable for training,
+including for the CKA, CKAD, CKS and CKNE exams. Make one beside your real one:
+
+```sh
+kaetzli cluster up lab --cni calico --ext debug --no-autostart
+kaetzli ssh --root lab-control-1        # /etc/kubernetes/manifests, etcd, crictl, journalctl
+kaetzli cluster snapshot lab clean      # then break something
+kaetzli cluster revert lab clean        # and have it back
+```
+
+| To practise | Use |
+| --- | --- |
+| NetworkPolicies | `--cni calico`. The default, flannel, accepts policies and **does not enforce them** |
+| Installing a CNI plugin (Cilium, ...) | `--cni none` |
+| `kubeadm init`, `join` and a highly available control plane | `--bare`: machines with kubelet, containerd and kubeadm, and nothing done. `10.77.0.1:6443` leads to every API server that is ready |
+| Another minor version | `--kubernetes 1.37`, if the snapshot has it. `cluster update lab --kubernetes latest` upgrades it |
+| Other ingress controllers, the Gateway API | `--disable traefik` |
+| Packet captures | `--ext debug`: tcpdump, strace, socat |
+
+What differs from the exams' machines:
+
+- There is no package manager, so a node's kubelet and kubeadm come from its image. The
+  `apt-get install kubeadm=...` steps of an upgrade cannot be practised.
+- The kernel has no AppArmor. Seccomp works.
+- gVisor and Kata Containers are not included.
+
+## How it works
+
+The machines are ordinary ones of the launcher (`kaetzli list`), so `ssh`, `console` and `info`
+work on them. The nodes are on a network of their own, `10.77.0.0/24`; a small router machine gives them
+their addresses, is their way out, and is the only one with ports on the host. It forwards
+published ports to the nodes that are healthy.
+
+The manifests the launcher installs are in `go/internal/cluster/addons/`. A newer launcher brings
+newer ones, and applies them at the next `up` or `update`.

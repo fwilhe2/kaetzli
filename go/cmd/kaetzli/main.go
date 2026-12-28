@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/fwilhe2/kaetzli/go/internal/attest"
+	"github.com/fwilhe2/kaetzli/go/internal/cluster"
 	"github.com/fwilhe2/kaetzli/go/internal/qemu"
 	"github.com/fwilhe2/kaetzli/go/internal/rollout"
 	"github.com/fwilhe2/kaetzli/go/internal/snapshot"
@@ -63,6 +64,7 @@ type config struct {
 	rollout.State               // which snapshot: pinned, last good, failed here
 	Var           vardisk.State `json:"var"`                 // which image /var is from, and whether there is a copy
 	Ephemeral     bool          `json:"ephemeral,omitempty"` // of run --rm
+	Cluster       *cluster.Node `json:"cluster,omitempty"`   // the cluster it is a machine of (cluster.go)
 }
 
 type ports struct {
@@ -200,7 +202,9 @@ func image(c config) (string, string) {
 	cached := snapshot.Cached(cacheDir(), c.Arch)
 	latest, err := releases().Latest()
 	if err == nil && latest != "" && (len(cached) == 0 || latest > cached[0]) {
-		if len(cached) > 0 {
+		if c.Cluster != nil {
+			// Its snapshot is the cluster's: kaetzli cluster update.
+		} else if len(cached) > 0 {
 			say("snapshot %s is newer than %s: `kaetzli update` fetches it", latest, cached[0])
 		} else {
 			say("fetching snapshot %s (%s)", latest, c.Arch)
@@ -234,6 +238,26 @@ func sshConfig(dir string, port int) error {
 	return os.WriteFile(filepath.Join(dir, "ssh", "config"), []byte(cfg), 0o600)
 }
 
+// sshConfigFor is a machine's ssh_config. A cluster's nodes have no port on the host: the way
+// to them is through the router, by its own ssh_config, which has this boot's port.
+func sshConfigFor(dir string, c config, port int) error {
+	if c.Cluster == nil || c.Cluster.Role == cluster.Router {
+		return sshConfig(dir, port)
+	}
+	if err := sshConfig(dir, 22); err != nil {
+		return err
+	}
+	file := filepath.Join(dir, "ssh", "config")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	router, _ := filepath.Abs(filepath.Join(machineDir(cluster.RouterNode(c.Cluster.Cluster).Name), "ssh", "config"))
+	proxy := fmt.Sprintf("    HostName %s\n    ProxyCommand ssh -F \"%s\" -W [%%h]:%%p kaetzli\n",
+		c.Cluster.Address, strings.ReplaceAll(router, "%", "%%"))
+	return os.WriteFile(file, []byte(strings.Replace(string(b), "    HostName 127.0.0.1\n", proxy, 1)), 0o600)
+}
+
 // machine is the qemu machine for a start; the ports are this boot's.
 func machine(name string, c config, img string, p ports) qemu.Machine {
 	dir, _ := filepath.Abs(machineDir(name))
@@ -246,13 +270,19 @@ func machine(name string, c config, img string, p ports) qemu.Machine {
 	if !isFile(disk) {
 		disk = "" // run --rm: /var in RAM
 	}
-	return qemu.Machine{
+	m := qemu.Machine{
 		Arch: c.Arch, Accel: accel(c.Arch), Mem: c.Mem, CPUs: c.CPUs,
 		Kernel: filepath.Join(img, "bzImage"), Rootfs: filepath.Join(img, "rootfs.erofs"),
 		Cmdline: filepath.Join(img, "rootfs.cmdline"), Init: systemd,
 		VarDisk: disk, Sysexts: c.Exts, ExtDir: img,
 		SSHPort: p.SSH, PubKey: pub, PubKeyFile: pubFile, Hostname: name, Reboot: true,
 	}
+	if c.Cluster != nil {
+		if err := attach(&m, *c.Cluster); err != nil {
+			die("%v", err)
+		}
+	}
+	return m
 }
 
 // display replaces -nographic: the console is a socket that logs everything to console.log,
@@ -270,7 +300,7 @@ func qmpArgs(socket string) []string {
 }
 
 func sshTo(dir, login string, args ...string) *exec.Cmd {
-	cmd := exec.Command("ssh", append([]string{"-F", filepath.Join(dir, "ssh", "config"), "-o", "ConnectTimeout=5",
+	cmd := exec.Command("ssh", append([]string{"-F", filepath.Join(dir, "ssh", "config"), "-o", "ConnectTimeout=20",
 		"-l", login, "kaetzli"}, args...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd
@@ -622,7 +652,10 @@ func cmdList() {
 		state, port, img := "stopped", "-", describe(c.Image)
 		if _, ok := running(dir); ok {
 			_ = readJSON(filepath.Join(dir, "ports.json"), &p)
-			state, port = "running", strconv.Itoa(p.SSH)
+			state = "running"
+			if p.SSH != 0 {
+				port = strconv.Itoa(p.SSH)
+			}
 			if c.Image == "" {
 				img = describe(p.Image)
 			}
@@ -778,6 +811,11 @@ func cmdUpdate(args []string) {
 		say("verified and cached; a machine boots it at its next start (kaetzli restart),")
 		say("and goes back to the snapshot it last came up on if this one does not come up")
 	}
+	pruneSnapshots(a)
+}
+
+// pruneSnapshots removes from the cache what no machine needs.
+func pruneSnapshots(a string) {
 	// Older snapshots go, but for the one before the newest (a way back), and any a machine
 	// is pinned to, last came up on, has a copy of /var from, or is running now (rollout.Keep).
 	var states []rollout.State
@@ -797,7 +835,14 @@ func cmdUpdate(args []string) {
 			inUse = append(inUse, i.Image) // what rollback --var goes back to
 		}
 	}
-	cached = snapshot.Cached(cacheDir(), a)
+	saved, _ := filepath.Glob(filepath.Join(dataDir(), "clusters", "*", "snapshot-*.json"))
+	for _, f := range saved {
+		var s spec
+		if readJSON(f, &s) == nil && s.Snapshot != "" {
+			inUse = append(inUse, s.Snapshot) // what cluster revert goes back to
+		}
+	}
+	cached := snapshot.Cached(cacheDir(), a)
 	keep := rollout.Keep(cached, states, inUse)
 	for _, old := range cached {
 		if !contains(keep, old) {
@@ -904,6 +949,12 @@ func cmdRm(args []string) {
 		}
 		say("deleted snapshot '%s' of '%s'", rest[0], name)
 		return
+	}
+	mustExist(name)
+	var c config
+	if readJSON(filepath.Join(machineDir(name), "config.json"), &c) == nil && c.Cluster != nil {
+		die("'%s' is a machine of cluster '%s': kaetzli cluster up %s --workers N removes workers, kaetzli cluster rm all of it",
+			name, c.Cluster.Cluster, c.Cluster.Cluster)
 	}
 	dir, _ := stopped(name)
 	if !yes {
@@ -1079,6 +1130,9 @@ const usage = `kaetzli: kaetzli virtual machines, from the latest snapshot relea
                                    last update of a machine that boots --image DIR
   kaetzli resize NAME SIZE         grow its /var disk
   kaetzli rm [NAME [SNAPSHOT]] [--yes]
+  kaetzli cluster up|status|update|backup|...
+                                   a Kubernetes cluster to keep, of several machines
+                                   (kaetzli cluster help)
   kaetzli version
 
 NAME defaults to kaetzli, and is the guest's hostname. Options, remembered:
@@ -1143,6 +1197,8 @@ func main() {
 		cmdRollback(args)
 	case "rm":
 		cmdRm(args)
+	case "cluster":
+		cmdCluster(args)
 	case "print-argv":
 		cmdPrintArgv(args)
 	case "secureboot-files":

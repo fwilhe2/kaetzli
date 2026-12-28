@@ -13,6 +13,8 @@ fully complete.
 - [Patches](guides/patches.md): package patches, upstream patch series, and CVE fixes.
 - [Linking](guides/linking.md): runtime library compatibility and ELF checks.
 - [System extensions](guides/sysext.md): build and attach extensions.
+- [Kubernetes cluster at home](guides/cluster.md): run, update, back up and practise on a
+  cluster of virtual machines.
 - [Bootable disk](guides/disk.md): the image as one UEFI-bootable disk, for VMMs and clouds.
 - [Secure Boot](guides/secure-boot.md): booting the signed or enrolled image under UEFI.
 - [User data](guides/user-data.md): running a cloud instance's user data at boot.
@@ -48,6 +50,8 @@ fully complete.
   what is still open.
 - [Host-side scripts](proposals/host-scripting.md): which tests and tools move from bash
   to Python, and in what order.
+- [Homelab cluster](proposals/homelab-cluster.md): what `kaetzli cluster` does not do yet:
+  workers on other hosts, an Istio demo, a CI job.
 - [Persistent volumes](proposals/persistent-volumes.md): storage for PersistentVolumeClaims
   on Kubernetes nodes; the demo has a StorageClass, a data disk is still open.
 - [Auditability](proposals/compliance.md): what a corporate audit would find, and what
