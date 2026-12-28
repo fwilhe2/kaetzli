@@ -16,7 +16,7 @@ const clusterQEMU = `#!/bin/sh
 m=$(printf '%s\n' "$@" | sed -n 's|.*logfile=.*/machines/\([^/]*\)/console.log|\1|p')
 printf '%s\n' "$@" > "$STUB/argv.$m"
 rm -f "$STUB/off.$m"; touch "$STUB/up.$m"
-while [ ! -e "$STUB/off.$m" ]; do sleep 0.05; done
+while [ -d "$STUB" ] && [ ! -e "$STUB/off.$m" ]; do sleep 0.05; done
 rm -f "$STUB/up.$m"
 `
 

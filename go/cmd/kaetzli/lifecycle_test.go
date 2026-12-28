@@ -34,7 +34,7 @@ const stubQEMU = `#!/bin/sh
 printf '%s\n' "$@" > "$STUB/argv"
 [ ! -e "$STUB/broken" ] || exit 1
 rm -f "$STUB/off"; touch "$STUB/up"
-while [ ! -e "$STUB/off" ]; do sleep 0.05; done
+while [ -d "$STUB" ] && [ ! -e "$STUB/off" ]; do sleep 0.05; done
 rm -f "$STUB/up"
 `
 

@@ -81,6 +81,8 @@ func setAutostart(name string, on bool) {
 			_ = systemctl("disable", unit(name))
 			_ = os.Remove(file)
 			_ = systemctl("daemon-reload")
+			// Without its file it has no ExecStop=: this only forgets that it was active.
+			_ = systemctl("stop", unit(name))
 		}
 		return
 	}
