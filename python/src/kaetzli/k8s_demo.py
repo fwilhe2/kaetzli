@@ -129,8 +129,8 @@ FLANNEL_SHA256 = "7d26cd507c544cadf9efc2f13f48e9820bc2e593cdd0ea3149f3649c50799b
 # likewise. Two edits, each checked: the default pool is POD_CIDR (the manifest leaves it
 # commented out), and Felix is told its dataplane rather than left to detect one, the
 # iptables dataplane through iptables-nft.
-CALICO_VERSION = "v3.32.4"
-CALICO_SHA256 = "9c85665dd77049c4dcb43f02a71d3b96e6fbf4b2e1a24fe7d9ff81ac491b076b"
+CALICO_VERSION = "v3.33.1"
+CALICO_SHA256 = "3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495"
 
 # Rancher's local-path-provisioner (deploy/local-path-storage.yaml at the release's tag),
 # kept in downloads/k8s/ likewise. Three edits, each checked: volumes go under /var (/opt is

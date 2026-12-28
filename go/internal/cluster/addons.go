@@ -15,7 +15,7 @@ var (
 	//go:embed addons/flannel.yaml
 	flannel []byte // flannel-io/flannel v0.29.0, kube-flannel.yml
 	//go:embed addons/calico.yaml
-	calico []byte // projectcalico/calico v3.32.4, manifests/calico.yaml
+	calico []byte // projectcalico/calico v3.33.1, manifests/calico.yaml
 	//go:embed addons/local-path.yaml
 	localPath []byte // rancher/local-path-provisioner v0.0.39, deploy/local-path-storage.yaml
 	//go:embed addons/metrics-server.yaml
