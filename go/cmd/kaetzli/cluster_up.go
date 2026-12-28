@@ -224,9 +224,9 @@ func bindable(proto, address string, port int) error {
 const lowPorts = "this user may not listen on ports below 1024. To allow it, once and for good:\n" +
 	"   echo net.ipv4.ip_unprivileged_port_start=80 | sudo tee /etc/sysctl.d/50-unprivileged-ports.conf && sudo sysctl --system"
 
-// webPorts are where a new cluster's ingress is: the ports given, or the usual ones, or others
-// if those cannot be had.
-func webPorts(address string, http, https int) (int, int) {
+// webPorts are where a new cluster's ingress is: the ports given, or the usual ones (80 and 443,
+// or a backup's), or others if those cannot be had.
+func webPorts(address string, http, https, usualHTTP, usualHTTPS int) (int, int) {
 	var why []string
 	low := false
 	pick := func(given, usual, fallback int) int {
@@ -247,12 +247,12 @@ func webPorts(address string, http, https int) (int, int) {
 		}
 		return fallback
 	}
-	h, t := pick(http, 80, 8080), pick(https, 443, 8443)
+	h, t := pick(http, usualHTTP, 8080), pick(https, usualHTTPS, 8443)
 	if low {
 		why = append(why, lowPorts)
 	}
 	if len(why) > 0 {
-		say("the ingress is on ports %d and %d: %s\n   and then: kaetzli cluster up --http 80 --https 443", h, t, strings.Join(why, "; "))
+		say("the ingress is on ports %d and %d: %s\n   and then: kaetzli cluster up --http %d --https %d", h, t, strings.Join(why, "; "), usualHTTP, usualHTTPS)
 	}
 	return h, t
 }
@@ -441,7 +441,7 @@ func newSpec(name string, o clusterOptions, from *archive) spec {
 			die("there is a machine '%s' already; another name for the cluster, please", n.Name)
 		}
 	}
-	s := spec{Workers: 2, ControlMem: "3072", WorkerMem: "4096", CPUs: "2", Size: "64G",
+	s := spec{Workers: 2, ControlMem: "3072", WorkerMem: "4096", CPUs: "2", Size: "64G", HTTP: 80, HTTPS: 443,
 		CNI: "flannel", Kubernetes: "kubernetes", Listen: "0.0.0.0", APIListen: "127.0.0.1", Autostart: true}
 	if from != nil {
 		s = from.info.Spec
@@ -477,7 +477,7 @@ func newSpec(name string, o clusterOptions, from *archive) spec {
 		s.Snapshot = newestSnapshot()
 	}
 	s.haveExtensions()
-	s.HTTP, s.HTTPS = webPorts(s.Listen, o.http, o.https)
+	s.HTTP, s.HTTPS = webPorts(s.Listen, o.http, o.https, s.HTTP, s.HTTPS)
 	for s.API = cluster.APIPort; bindable("tcp", s.APIListen, s.API) != nil; {
 		s.API++
 	}

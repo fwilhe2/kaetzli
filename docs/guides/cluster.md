@@ -119,7 +119,7 @@ volumes are paused while what changed during the copy is read, usually for less 
 **The file contains private keys and Secrets, unencrypted.** Keep it somewhere safe, and not only
 on this host.
 
-`restore` makes the cluster anew, on this host or another. It refuses while a cluster of that
+`restore` makes the cluster anew, on this host or another, on the same ports if they are free. It refuses while a cluster of that
 name exists. For a backup every night, add a line like this to `crontab -e`:
 
 ```

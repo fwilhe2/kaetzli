@@ -242,7 +242,8 @@ func TestAClusterGoesBackToASnapshot(t *testing.T) {
 func TestABackupHasEveryNodeAndIsTheUsersAlone(t *testing.T) {
 	t.Parallel()
 	h := newClusterHost(t)
-	h.newCluster("--workers", "1")
+	http, https := strconv.Itoa(freePort()), strconv.Itoa(freePort())
+	h.newCluster("--workers", "1", "--http", http, "--https", https)
 	h.dashboard(func(string) {})
 	dir := filepath.Join(t.TempDir(), "backups")
 	h.write(filepath.Join(dir, "lab-other-20260101-000000.zip"), "another cluster's", 0o600)
@@ -277,6 +278,12 @@ func TestABackupHasEveryNodeAndIsTheUsersAlone(t *testing.T) {
 	h.refused("has volumes of 1 workers", "cluster", "restore", file, "--image", h.img, "--workers", "0")
 	if out := h.ok("cluster", "restore", file, "--image", h.img, "--no-autostart"); !strings.Contains(out, "kaetzli cluster dashboard lab") {
 		t.Errorf("restored without its dashboard:\n%s", out)
+	}
+	router := h.read(h.stub("argv.lab-router"))
+	for _, port := range []string{http, https} {
+		if !strings.Contains(router, "hostfwd=tcp:127.0.0.1:"+port+"-") {
+			t.Errorf("the apps are not on port %s, where they were:\n%s", port, router)
+		}
 	}
 	asked := h.read(h.stub("asked.lab-control-1"))
 	restored, ignored := strings.Index(asked, "etcdutl snapshot restore"), strings.LastIndex(asked, "--ignore-preflight-errors=DirAvailable--var-lib-etcd")
