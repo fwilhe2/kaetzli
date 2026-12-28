@@ -50,8 +50,6 @@ fully complete.
   what is still open.
 - [Host-side scripts](proposals/host-scripting.md): which tests and tools move from bash
   to Python, and in what order.
-- [Review and bump the pins](proposals/pin-review.md): the versions no updater moves, OpenSSL
-  first.
 - [Homelab cluster](proposals/homelab-cluster.md): what `kaetzli cluster` does not do yet:
   optional add-ons, workers on other hosts, an Istio demo, a CI job.
 - Add-ons for that cluster: [certificates](proposals/cluster-certificates.md) (cert-manager),

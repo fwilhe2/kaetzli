@@ -48,7 +48,9 @@ cat .github/dependabot.yml python/requirements.in
 Many `UPSTREAM_*` lines only describe how upstream names releases (dbus's odd minors, tzdata's
 letters) and are not holds. Those that are, today:
 
-- **openssl on 3.5** and **glib on even minors**, both coupled to sid's headers;
+- **openssl on 3.5**, the LTS until 2030-04-08, by decision: curl and openssh compile against ours
+  (`DEPENDS=`), whatever sid has;
+- **glib on even minors**, its stable series, coupled to sid's headers;
 - **gcc on the builder's major**, which moves with the Debian snapshot;
 - **`packages/kubernetes-<minor>`**, on patch releases of the previous minor by design.
 
