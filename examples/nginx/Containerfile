@@ -6,9 +6,9 @@
 # least as new as the one it was compiled against, and trixie is frozen at 2.41 for its
 # whole life while kaetzli only moves forward (2.44 today) — so the builder can never
 # overtake the runtime. The same holds for openssl and zlib, which kaetzli ships: trixie's
-# 3.5 / 1.3.1 against kaetzli's 3.5.9 / 1.3.2. Compile against the older headers, run
-# against the newer library by SONAME — the arrangement the repo itself uses for curl
-# and libssl.
+# 3.5 / 1.3.1 against kaetzli's 3.5 / 1.3.2. Compile against the older headers, run
+# against the newer library by SONAME — the arrangement the repo itself uses for most
+# libraries.
 #
 # pcre2 is the other case. The disk image has it, but the container image subtracts it
 # along with podman and glib, so Debian's libpcre2-8.so.0 is bundled — it was compiled
@@ -23,8 +23,8 @@ FROM ${KAETZLI} AS runtime
 # ---------------------------------------------------------------------------------------
 FROM ${DEBIAN} AS build
 
-ARG NGINX_VERSION=1.30.6
-ARG NGINX_SHA256=3cf46f5ed7504d460125866b7bea99fb357f31d887e2e63b35503310e9b8b6c8
+ARG NGINX_VERSION=1.30.9
+ARG NGINX_SHA256=ac9d2bdee6da1f98e12eedf25775048dab2ca2253a4979f54f0402eaaf414039
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
