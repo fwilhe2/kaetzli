@@ -206,7 +206,7 @@ policy checks are done).
 ./test/rootless.py $BOOT        # podman as `user`: ID maps, pasta
 ./test/persistent-var.py $BOOT  # /var disk survives two boots
 ./test/sysext.py $BOOT          # /var extensions merge; wrong level refused
-./test/etc-upgrade.py $BOOT     # /var disk, newer extensions: unwritten /etc follows, written shadows, upper layer clean
+./test/etc-upgrade.py $BOOT     # /var disk, newer extensions: unwritten /etc follows, written shadows, upper layer clean; settings kept in /etc are in effect
 ./test/user-data.py $BOOT       # OpenStack metadata service: user data runs once, as root
 ./test/containerd.py $BOOT      # kubernetes extension: containerd upheld before user data, CRI loaded, a container on crun
 ./test/kernel-probes.py $BOOT   # each datapath symbol used: iptables-nft, nft, ip, tc (test/kernel-probes.txt)
@@ -438,11 +438,14 @@ building before and after with the same `KAETZLI_BUILD=` and comparing `sha256su
 - **`/etc` is writable after `systemd-confext`** (`sysinit.target`): its mutable mode
   (`image/files/etc/systemd/confext.conf`, a drop-in that runs it with no confext) puts
   writes in `/var/lib/extensions.mutable/etc`; under Secure Boot that is a read-only tmpfs.
-  Anything earlier still sees the read-only image `/etc`. `ldconfig.service` and
+  Anything earlier still sees the read-only image `/etc`: sysctl, networkd, resolved and
+  timesyncd are ordered after the merge (`50-after-etc.conf`, written by `build-rootfs.sh`; a
+  new early service that reads `/etc` needs it too). `ldconfig.service` and
   `systemd-sysusers.service` are masked: a merged sysext makes their `ConditionNeedsUpdate=`
-  true, and their output would shadow later images' from the upper layer. The boot's
-  transaction predates the merge, so the drop-in starts the queued targets again: without it a
-  unit enabled into the upper layer never starts on the next boot (`test_confext_dropin.py`).
+  true, and their output would shadow later images' from the upper layer. PID 1
+  and journald cannot wait, so `kaetzli-etc.service` reloads both and starts the queued targets
+  again, only when `/etc` keeps units or journal settings: without it a unit enabled into the
+  upper layer never starts on the next boot (`test_etc_service.py`, `test/etc-upgrade.py`).
 - **Everything writable is RAM** (`/var` via `var.mount`, `/tmp`); mount points ship empty, so
   anything there is made at boot (tmpfiles, `StateDirectory=`). sshd: privsep
   `/usr/share/empty.sshd`, host keys `/var/lib/sshd` each boot. **`/var` can be a disk**: a

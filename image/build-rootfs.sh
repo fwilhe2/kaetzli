@@ -678,6 +678,21 @@ UNIT
             "usr/lib/systemd/system/systemd-$tool.service.wants/var-lib-extensions.mutable.mount"
     done
 
+    # What is configured in /etc waits for the kept one (confext.conf): upstream starts these
+    # before systemd-confext, so a sysctl.d or networkd drop-in written on one boot was
+    # ignored on the next. PID 1 and journald cannot wait: kaetzli-etc.service.
+    for unit in systemd-sysctl systemd-networkd systemd-resolved systemd-timesyncd; do
+        [ -f "usr/lib/systemd/system/$unit.service" ] || { echo "error: no $unit.service to order" >&2; exit 1; }
+        mkdir -p "usr/lib/systemd/system/$unit.service.d"
+        printf '[Unit]\nAfter=systemd-confext.service\n' > "usr/lib/systemd/system/$unit.service.d/50-after-etc.conf"
+    done
+    # journald opens the journal in /var at the flush, with the limits it knows by then.
+    mkdir -p usr/lib/systemd/system/systemd-journal-flush.service.d
+    printf '[Unit]\nAfter=kaetzli-etc.service\n' > usr/lib/systemd/system/systemd-journal-flush.service.d/50-after-etc.conf
+    mkdir -p usr/lib/systemd/system/sysinit.target.wants
+    ln -sfn ../../../../../etc/systemd/system/kaetzli-etc.service \
+        usr/lib/systemd/system/sysinit.target.wants/kaetzli-etc.service
+
     # Anything under the mount point would be invisible; tmpfiles makes what is needed.
     find var -mindepth 1 -delete
 
@@ -722,6 +737,7 @@ if [ "$flavour" = erofs ]; then
               etc/systemd/resolved.conf.d etc/systemd/system-preset
     chmod 644 etc/fstab etc/subuid etc/subgid etc/pam.d/* etc/tmpfiles.d/{kaetzli-home,kaetzli-opt,home,provision}.conf \
               etc/systemd/network/*.network \
+              etc/systemd/system/kaetzli-etc.service \
               etc/systemd/system/dbus.service.d/*.conf etc/systemd/journald.conf.d/*.conf \
               etc/systemd/system/systemd-confext.service.d/*.conf etc/systemd/confext.conf \
               etc/systemd/resolved.conf.d/*.conf etc/systemd/system-preset/*.preset

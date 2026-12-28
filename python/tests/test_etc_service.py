@@ -1,7 +1,7 @@
-"""image/files/etc/systemd/system/systemd-confext.service.d/50-mutable-etc.conf: after the
-merge it starts again the targets the boot still has a start job for, so a unit enabled
-into /etc's upper layer starts on the next boot. Run here as systemd would
-run it, against a fake systemctl."""
+"""image/files/etc/systemd/system/kaetzli-etc.service: after the merge of the kept /etc it
+starts again the targets the boot still has a start job for, so a unit enabled into /etc's
+upper layer starts on the next boot. Run here as systemd would run it, against a fake
+systemctl."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import subprocess
 
 from kaetzli import repo
 
-DROPIN = repo.ROOT / "image/files/etc/systemd/system/systemd-confext.service.d/50-mutable-etc.conf"
+UNIT = repo.ROOT / "image/files/etc/systemd/system/kaetzli-etc.service"
 
 # The boot's jobs at the merge on a slow (emulated) arm64 boot: network.target still
 # queued, and it refuses a manual start (RefuseManualStart=yes).
@@ -24,9 +24,9 @@ JOBS = """\
 
 
 def command() -> str:
-    """ExecStartPost='s bash -c script, unquoted as systemd unquotes it: \\" is ", $$ is $."""
-    (line,) = [x for x in DROPIN.read_text().splitlines() if x.startswith("ExecStartPost=")]
-    script = re.fullmatch(r'ExecStartPost=-/usr/bin/bash -c "(.*)"', line).group(1)
+    """The bash -c ExecStart=, unquoted as systemd unquotes it: \\" is ", $$ is $."""
+    (line,) = [x for x in UNIT.read_text().splitlines() if "bash -c" in x]
+    script = re.fullmatch(r'ExecStart=-/usr/bin/bash -c "(.*)"', line).group(1)
     return script.replace('\\"', '"').replace("$$", "$")
 
 

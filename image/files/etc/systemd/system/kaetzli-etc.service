@@ -1,0 +1,30 @@
+# What PID 1 and journald read before systemd-confext put the kept /etc over the image's
+# (/var/lib/extensions.mutable/etc, confext.conf), read again. What can wait for the merge
+# does instead: 50-after-etc.conf, image/build-rootfs.sh.
+#
+# Units: the boot's transaction was made from the image's /etc, so a unit enabled on an
+# earlier boot is not in it. PID 1 has to load the units again, which a merge makes it do only
+# for an extension that asks, and then each target the boot still has a start job for is
+# started again: that adds what the .wants name now, and nothing else. One at a time, and only
+# those that take a manual start: network.target and its like refuse one, and say so at err,
+# which fails test/systemd.py. After systemd-sysext, whose /usr has Quadlet's generator.
+#
+# Only when there is something to read: a reload takes a quarter of a second. Under Secure
+# Boot there never is, since nothing from /var is merged.
+[Unit]
+Description=Apply units and journal settings kept in /etc
+DefaultDependencies=no
+After=systemd-confext.service systemd-sysext.service systemd-journald.service
+Before=sysinit.target systemd-journal-flush.service shutdown.target
+Conflicts=shutdown.target
+ConditionDirectoryNotEmpty=|/var/lib/extensions.mutable/etc/systemd/system
+ConditionDirectoryNotEmpty=|/var/lib/extensions.mutable/etc/containers/systemd
+ConditionDirectoryNotEmpty=|/var/lib/extensions.mutable/etc/systemd/journald.conf.d
+ConditionPathExists=|/var/lib/extensions.mutable/etc/systemd/journald.conf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/bin/systemctl reload systemd-journald.service
+ExecStart=/usr/bin/systemctl daemon-reload
+ExecStart=-/usr/bin/bash -c "for t in $$(systemctl list-jobs --no-legend --plain | awk '$$3 == \"start\" && $$2 ~ /[.]target$$/ {print $$2}'); do [[ $$(systemctl show -P RefuseManualStart $$t) == no ]] && systemctl --no-block start $$t; done; true"
