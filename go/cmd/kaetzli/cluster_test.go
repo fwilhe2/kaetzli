@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -298,9 +299,14 @@ func serveTunnel(forward string) {
 	os.Exit(255)
 }
 
+// oneDashboard: tests run beside each other, and two looking for a free port at once find the same.
+var oneDashboard sync.Mutex
+
 // dashboard runs `cluster dashboard` until it says how to end it, looks, and presses Ctrl-C.
 func (h *host) dashboard(look func(out string)) {
 	h.t.Helper()
+	oneDashboard.Lock()
+	defer oneDashboard.Unlock()
 	cmd := exec.Command(os.Args[0], "cluster", "dashboard", "lab")
 	cmd.Env = h.env
 	r, w, err := os.Pipe()
@@ -347,11 +353,12 @@ func TestTheDashboardIsInstalledOpenedAndKept(t *testing.T) {
 		} else {
 			r.Body.Close()
 		}
-		until := time.Now().Add(5 * time.Second)
-		for !isFile(h.stub("opened")) && time.Now().Before(until) {
-			time.Sleep(20 * time.Millisecond)
+		var got string
+		for until := time.Now().Add(5 * time.Second); got == "" && time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+			b, _ := os.ReadFile(h.stub("opened")) // there, and empty, before it is written
+			got = string(b)
 		}
-		if got := h.read(h.stub("opened")); got != url+"\n" {
+		if got != url+"\n" {
 			t.Errorf("opened %q, not %s", got, url)
 		}
 		h.up() // not held up by an open tunnel
