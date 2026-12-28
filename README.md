@@ -193,6 +193,8 @@ kaetzli list
 `ssh` connects as the unprivileged `user`; pass `--root` for administrative access. Options
 to `start` are remembered. `kaetzli help` lists every command.
 
+Changes to `/etc` are kept too: [Your own settings](docs/guides/settings.md).
+
 In a checkout with Go installed, run the launcher from source. `--image output` boots your
 own build, or what `./tools/fetch-image.sh` downloaded if there is none; leave it out to boot
 the latest release:

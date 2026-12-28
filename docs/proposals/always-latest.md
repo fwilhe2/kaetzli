@@ -43,9 +43,8 @@ file under `~/.config/containers/systemd/`, which lives on `/var` (`/home` →
 workload uses can follow the same model through `podman auto-update` (`AutoUpdate=registry`
 in the Quadlet file).
 
-The remaining work is listed under *Gaps*: updates still require a command, rollback does
-not monitor application health, and rootful Quadlet configuration has no documented
-persistent location.
+The remaining work is listed under *Gaps*: updates still require a command, and a workload
+that breaks after the start is not noticed.
 
 ## A Kubernetes cluster
 
@@ -86,16 +85,13 @@ Version skew is the largest of them.
    image may not read it afterwards. A rollback is only safe with a snapshot of `/var`
    taken before the update. The launcher takes one before the first start on another
    image, puts it back when that image does not come up, and on `rollback --var`.
-4. **No place for persistent system configuration.** `/etc` is the image's, and a
-   confext is the intended route ([sysext.md](../guides/sysext.md)), but there is no
-   documented workflow for a user's own: a rootful Quadlet file, a network override, a
-   registry mirror. The tests use `/run`, which does not survive a reboot. Credentials
-   (`systemd.extra-unit.*`, as `k8s-demo.py`'s router uses them) are one way. Needed: a
-   documented user confext in `/var/lib/confexts`, rebuilt independently of the image.
+4. **Persistent system configuration** (done). What is written to `/etc` is kept on the `/var`
+   disk and applied at boot, rootful Quadlet files, network and registry settings included
+   ([Your own settings](../guides/settings.md)). It needs no confext of the user's own.
 5. **Snapshots expire after 37 days.** That is enough for rollback and bisecting, but it
    also rules out staying behind. That is deliberate (*The model is rolling* in
    [release.md](release.md)), and users should be told.
-6. **No delayed channel.** Every machine that updates takes the newest snapshot. See
+6. **A lag for those who want one** (done). By default an update takes the newest snapshot. See
    *Risk* for why some users want a lag. `update --min-age 3d` (the launcher,
    `fetch-image.sh`) takes the newest snapshot that is at least three days old: a flag,
    not a channel.
@@ -189,8 +185,8 @@ systems give their users and what an "always latest" claim will be asked about f
 
 1. Keep the previous image and fall back to it automatically (gap 2), with a `/var`
    snapshot before each switch (gap 3), in the launcher (done).
-2. `update --min-age` (gap 6) and an unattended mode of the launcher (gap 1).
-3. A user confext for persistent configuration (gap 4).
+2. `update --min-age` (gap 6, done) and an unattended mode of the launcher (gap 1).
+3. Persistent configuration in `/etc` (gap 4, done).
 4. An HA control plane in `k8s-demo.py` (gap 9, done), a kubernetes extension per supported
    minor version and the upgrade order above (gap 8), then `k8s-demo.py roll` (gap 10),
    tested in CI against a live Deployment.

@@ -13,6 +13,8 @@ fully complete.
 - [Patches](guides/patches.md): package patches, upstream patch series, and CVE fixes.
 - [Linking](guides/linking.md): runtime library compatibility and ELF checks.
 - [System extensions](guides/sysext.md): build and attach extensions.
+- [Your own settings](guides/settings.md): network, registry mirrors, services and containers
+  that stay across restarts and updates.
 - [Kubernetes cluster at home](guides/cluster.md): run, update, back up and practise on a
   cluster of virtual machines.
 - [Bootable disk](guides/disk.md): the image as one UEFI-bootable disk, for VMMs and clouds.
