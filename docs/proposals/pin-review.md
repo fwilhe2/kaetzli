@@ -58,15 +58,37 @@ and `test/cve-not-affected.txt`.
 
 ## Open questions
 
-- **OpenSSL 4.0, or 3.5 with our own headers?** 4.0 follows sid, as the hold's comment planned, but gives up the
-  LTS branch, supported to 2030, for one with about a year. The other way is to compile curl and openssh
-  against our own 3.5 headers instead of sid's, which package jobs do not do today: their sysroot is
-  glibc alone. Recommended: find out what the second costs before choosing. Do not hold the snapshot for long.
+- **OpenSSL 4.0, or 3.5 with our own headers?** Recommended: stay on 3.5, supported
+  [until 2030-04-08](https://openssl-library.org/policies/releasestrat/), and compile curl and openssh against it. 4.0 is
+  supported until 2027-05-14 only, 4.1 until 2027-11-23. See [below](#openssl-35-against-its-own-headers).
 - **Calico on 1.38**: if 3.33 has trouble there, stay on 3.32 and write down why.
+
+## OpenSSL 3.5 against its own headers
+
+Only curl and openssh link it. `build-package.sh` already puts the sysroot before Debian's paths, so it is enough that
+their sysroot has our `openssl` beside glibc; no `build.sh` of a package changes. Tried on 2026-12-28, amd64, with
+the pinned builder and with the same one on Debian's OpenSSL 4.0.4 alone:
+
+| Sysroot | Builder's OpenSSL | curl and openssh need |
+| --- | --- | --- |
+| glibc | 4.0.4 | `libcrypto.so.4`, which the image does not have |
+| glibc and ours | 3.6.5 | `libcrypto.so.3` |
+| glibc and ours | 4.0.4 | `libcrypto.so.3`, with the same undefined symbols as CI's build |
+
+What it takes:
+
+- **`env.sh`**: a line in curl and openssh naming the packages their sysroot has besides glibc.
+- **`build.sh`**: put them together, and mount their libraries over the builder's `/usr/lib64`, where our loader looks.
+  openssh's configure runs a program linked with OpenSSL, and fails without that.
+- **CI**: `openssl` is built before these two rather than beside them, and its scripts and patches are in their cache
+  key. `test/reproducible.sh` and `kaetzli.rebuild` need the same sysroot.
+- **`header_skew.py`, `deps.txt`, `openssl/env.sh`, `linking.md`, `CLAUDE.md`**: say that OpenSSL no longer follows sid.
+
+Not tried: arm64, a boot, and the kernel's build tools, which use the builder's `libssl-dev` and would meet 4.0.
 
 ## Order
 
-1. OpenSSL: decide, then change it together with the snapshot.
+1. OpenSSL: the sysroot change, before the snapshot that has 4.0.
 2. flannel, then Calico, one commit each.
 3. agnhost, nginx and grind.
 4. The rest of the audit, and the notices.
