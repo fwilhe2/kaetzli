@@ -165,7 +165,7 @@ policy checks are done).
 ./tools/bump-version.sh <pkg> <ver> [--vendor]  # VERSION + SHA256, tarball verified (and signed, with SIG_URL)
 ./tools/verify-signature.sh [pkg...]     # pinned tarballs vs upstream's signature and upstream-key.asc
 ./tools/pin-upstream-key.sh <pkg> [url]  # add the key that signed the pinned release (a reviewed commit)
-./tools/check-updates.py [pkg...]   # upstream releases since the pinned VERSION/VENDOR_VERSION/patch series; cluster/<add-on> too
+./tools/check-updates.py [pkg...]   # upstream releases since the pinned VERSION/VENDOR_VERSION/patch series; cluster/<add-on>, examples/nginx, … too
 ./tools/check-snapshot.py           # is the pinned Debian snapshot still current?
 ./tools/check-toolchains.py [go|rust|launcher-go]  # Go and Rust pins, and go/go.mod's, vs upstream
 ./tools/bump-toolchain.sh <go|rust> <ver>  # VERSION + every SHA256, each tarball signature-checked

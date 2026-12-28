@@ -19,7 +19,7 @@ Each has a proposal of its own, in the order they are worth doing:
 
 Before the first of them, **one switch**: `--enable a,b`, remembered as `--disable` is, for
 what is off by default. Turning one off deletes it, but refuses while something uses it: deleting cert-manager's CRDs deletes every certificate.
-`tools/check-updates.py` reports new versions once an add-on is in `kaetzli.updates.addons`.
+`tools/check-updates.py` reports new versions once an add-on is in `kaetzli.updates.pins`.
 
 Looked at on 2026-12-28 and not proposed:
 

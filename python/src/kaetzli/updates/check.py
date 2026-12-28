@@ -20,8 +20,9 @@ and as its own JSON entry, told apart by "kind":
             or a release branch, UPSTREAM_PATCH_GIT),
             shown as <VERSION>-p<n>, n patches
 
-The add-ons of `kaetzli cluster` (addons.py) are asked too. A person bumps those, so --json
-has them as warnings on stderr, never as entries the workflow would try to bump.
+What is pinned outside packages/ (pins.py: cluster/<add-on>, demo/agnhost, examples/nginx,
+ci/grind) is asked too. A person bumps those, so --json has them as warnings on
+stderr, never as entries the workflow would try to bump.
 
 Packages are asked in parallel; the report is in package order either way.
 """
@@ -37,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from kaetzli import repo
-from kaetzli.updates import addons, release_notes, upstream, versort
+from kaetzli.updates import pins, release_notes, upstream, versort
 from kaetzli.updates.http import Http
 
 WORKERS = 8
@@ -148,33 +149,32 @@ def check_patches(pkg: str, version: str, r: Result) -> None:
     r.report(pkg, "patches", pkg, f"{version}-p{ours}", f"{version}-p{theirs}", index)
 
 
-def check_addon(label: str, http: Http) -> Result:
+def check_pin(name: str, http: Http) -> Result:
     r = Result()
-    name = label.removeprefix(addons.PREFIX)
-    if name not in addons.ADDONS:
-        r.errors.append(f"error: unknown add-on '{name}' (one of {', '.join(addons.ADDONS)})")
+    if name not in pins.PINS:
+        r.errors.append(f"error: unknown pin '{name}' (one of {', '.join(pins.PINS)})")
         r.failed = True
         return r
     current = "?"
     try:
-        current = addons.pinned(name)
-        latest = addons.latest(name, current, http)
+        current = pins.pinned(name)
+        latest = pins.latest(name, current, http)
     except upstream.UpstreamError as e:
-        r.fail(label, current, "upstream lookup failed", str(e))
+        r.fail(name, current, "upstream lookup failed", str(e))
         return r
     if not versort.newer(current, latest):
-        r.line(label, current, "up to date")
+        r.line(name, current, "up to date")
         return r
-    url = addons.url(name, latest)
-    r.line(label, current, f"-> {latest:<10} {url}")
-    r.warnings.append(f"warning: kaetzli cluster's {name} ({addons.DIR}/{name}.yaml) is {current}, "
+    url = pins.url(name, latest)
+    r.line(name, current, f"-> {latest:<10} {url}")
+    r.warnings.append(f"warning: {name} ({pins.PINS[name].file}) is {current}, "
                       f"upstream has {latest}: {url}")  # fmt: skip
     return r
 
 
 def check(arg: str, http: Http) -> Result:
-    if arg.startswith(addons.PREFIX):
-        return check_addon(arg, http)
+    if arg.startswith(pins.PREFIXES):
+        return check_pin(arg, http)
     r = Result()
     try:
         pkg = upstream.package_name(arg)
@@ -233,7 +233,7 @@ def main(argv: list[str], http: Http | None = None) -> int:
         else:
             packages.append(arg)
     repo.enter_root()
-    packages = packages or [*repo.all_packages(), *addons.names()]
+    packages = packages or [*repo.all_packages(), *pins.PINS]
     http = http or Http()
 
     failed = False

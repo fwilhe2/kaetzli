@@ -14,7 +14,7 @@ import re
 import pytest
 
 from kaetzli import repo
-from kaetzli.updates import addons, check, release_notes, upstream
+from kaetzli.updates import check, pins, release_notes, upstream
 from kaetzli.updates.http import FetchError
 
 
@@ -326,55 +326,76 @@ class TestCheck:
         assert "unknown option: --nope" in capsys.readouterr().err
 
 
-class TestClusterAddons:
-    """`kaetzli cluster`'s add-ons (go/internal/cluster/addons), which a person bumps."""
+class TestPins:
+    """What is pinned outside packages/, which a person bumps."""
 
     @staticmethod
     def released(name, *tags):
-        api = f"https://api.github.com/repos/{addons.ADDONS[name][1]}"
+        api = f"https://api.github.com/repos/{pins.PINS[name].github}"
         return FakeHttp({
             re.escape(f"{api}/tags?per_page=100"): [{"name": t} for t in tags],
             re.escape(f"{api}/releases?per_page=100"): [],
         })  # fmt: skip
 
-    def test_every_manifest_has_one_version(self):
-        manifests = {p.stem for p in (repo.ROOT / addons.DIR).glob("*.yaml")}
-        assert manifests == set(addons.ADDONS)
-        for name in addons.ADDONS:
-            assert re.fullmatch(upstream.NUM, addons.pinned(name)), name
+    def test_every_manifest_is_asked_about(self):
+        manifests = {f"cluster/{p.stem}" for p in (repo.ROOT / pins.ADDONS).glob("*.yaml")}
+        assert manifests == {n for n in pins.PINS if n.startswith("cluster/")}
+
+    def test_every_pin_has_one_version(self):
+        for name in pins.PINS:
+            assert re.fullmatch(upstream.NUM, pins.pinned(name)), name
+
+    def test_agnhost_is_the_one_our_kubernetes_tests_with(self):
+        kubernetes = repo.env_get("kubernetes", "VERSION")[0]
+        manifest = """
+            configs[AgnhostPrev] = Config{list.PromoterE2eRegistry, "agnhost", "98.0"}
+            configs[Agnhost] = Config{list.PromoterE2eRegistry, "agnhost", "97.0"}
+        """
+        http = FakeHttp({rf".*/kubernetes/v{re.escape(kubernetes)}/test/.*": manifest})
+        assert pins.latest("demo/agnhost", "2.0", http) == "97.0"
+
+    def test_nginx_follows_the_stable_series(self):
+        listing = "".join(f'<a href="nginx-{v}.tar.gz">' for v in ("1.98.2", "1.98.10", "1.99.1"))
+        http = FakeHttp({r"https://nginx\.org/download/": listing})
+        assert pins.latest("examples/nginx", "1.30.9", http) == "1.98.10"
 
     def test_a_manifest_without_the_image_is_an_error(self, tmp_path, monkeypatch):
-        (tmp_path / addons.DIR).mkdir(parents=True)
-        (tmp_path / addons.DIR / "headlamp.yaml").write_text("image: x.io/headlamp:latest\n")
+        (tmp_path / pins.ADDONS).mkdir(parents=True)
+        (tmp_path / pins.ADDONS / "headlamp.yaml").write_text("image: x.io/headlamp:latest\n")
         monkeypatch.setattr(repo, "ROOT", tmp_path)
         r = check.check("cluster/headlamp", FakeHttp())
         assert r.failed and "headlamp.yaml" in r.errors[0]
 
     def test_up_to_date(self):
-        current = addons.pinned("headlamp")
+        current = pins.pinned("cluster/headlamp")
         # A chart's tag and a release candidate are not releases of it.
-        http = self.released("headlamp", f"v{current}", "headlamp-helm-99.0.0", "v99.0.0-rc.1")
+        http = self.released(
+            "cluster/headlamp", f"v{current}", "headlamp-helm-99.0.0", "v99.0.0-rc.1"
+        )
         r = check.check("cluster/headlamp", http)
         assert not r.failed and r.lines == [f"cluster/headlamp {current:<10} up to date"]
 
     def test_a_release_is_a_warning_not_a_json_entry(self, capsys):
         """An entry becomes a pull request through bump-version.sh, which has no such pin."""
-        assert check.main(["--json", "cluster/headlamp"], self.released("headlamp", "v99.0.0")) == 0
+        assert (
+            check.main(["--json", "cluster/headlamp"], self.released("cluster/headlamp", "v99.0.0"))
+            == 0
+        )
         out, err = capsys.readouterr()
         assert out == "[]\n"
-        assert err.startswith("warning: kaetzli cluster's headlamp") and "99.0.0" in err
+        assert err.startswith("warning: cluster/headlamp") and "99.0.0" in err
         assert "github.com/kubernetes-sigs/headlamp/releases" in err
 
     def test_a_release_in_the_text_report(self, capsys):
-        assert check.main(["cluster/headlamp"], self.released("headlamp", "v99.0.0")) == 0
+        assert check.main(["cluster/headlamp"], self.released("cluster/headlamp", "v99.0.0")) == 0
         out, err = capsys.readouterr()
         assert "-> 99.0.0" in out and err == ""
 
     def test_an_unreachable_upstream_and_an_unknown_name(self):
         assert check.check("cluster/headlamp", FakeHttp()).failed
-        assert "unknown add-on" in check.check("cluster/nope", FakeHttp()).errors[0]
+        assert "unknown pin" in check.check("cluster/nope", FakeHttp()).errors[0]
 
     def test_they_are_asked_with_the_packages(self, monkeypatch, capsys):
         monkeypatch.setattr(repo, "all_packages", lambda: [])
         assert check.main([], FakeHttp()) == 1
-        assert capsys.readouterr().out.count("cluster/") == len(addons.ADDONS)
+        assert capsys.readouterr().out.count("upstream lookup failed") == len(pins.PINS)
