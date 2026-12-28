@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from kaetzli import rebuild
+from kaetzli import rebuild, release
 
 NAME = "20261107.094545-751"
 
@@ -107,6 +107,14 @@ def test_the_verdict_is_every_rebuilt_asset_the_same(tmp_path):
     assert rebuild.verdict(rebuild.compare(t, "amd64", ["podman"], rebuild.parse_sums(published())))
     bad = rebuild.parse_sums(published(**{"kernel-amd64": b"x"}))
     assert not rebuild.verdict(rebuild.compare(t, "amd64", ["podman"], bad))
+
+
+@pytest.mark.parametrize("arch", release.ARCHES)
+def test_no_launcher_is_judged(arch):
+    """The release job adds one for every platform; a rebuild makes none."""
+    rows = [rebuild.Row(f"rootfs-{arch}.erofs", "same")]
+    rows += [rebuild.Row(name, "not rebuilt") for name in release.LAUNCHERS]
+    assert rebuild.verdict(rows)
 
 
 def test_parse_sums_refuses_a_path(tmp_path):

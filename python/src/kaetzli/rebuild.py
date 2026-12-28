@@ -36,7 +36,9 @@ from pathlib import Path
 from kaetzli import release, repo
 
 # Release assets no build makes: a scan, and what the release job adds for both arches.
-NOT_BUILD_OUTPUT = re.compile(r"^(cve-.*\.ods|kaetzli-source\.tar|kaetzli-linux-.*)$")
+NOT_BUILD_OUTPUT = re.compile(
+    rf"cve-.*\.ods|kaetzli-source\.tar|{'|'.join(map(re.escape, release.LAUNCHERS))}"
+)
 SUMS_LINE = re.compile(r"^([0-9a-f]{64})  ([A-Za-z0-9._+-]+)$")
 
 
@@ -124,7 +126,7 @@ def compare(worktree: Path, arch: str, extensions: list[str], sums: dict[str, st
 
 def verdict(rows: list[Row]) -> bool:
     """Whether the build reproduced the release: every asset a build makes is the same."""
-    judged = [r for r in rows if not NOT_BUILD_OUTPUT.match(r.name)]
+    judged = [r for r in rows if not NOT_BUILD_OUTPUT.fullmatch(r.name)]
     return bool(judged) and all(r.status == "same" for r in judged)
 
 
