@@ -122,8 +122,8 @@ ME = "./tools/k8s-demo.py"
 # and kept in downloads/k8s/. One line differs from upstream's: the nftables backend, for
 # a kernel with no legacy iptables tables (packages/kernel/build.sh), checked, so that a
 # manifest whose default moved is an error rather than a silent no-op.
-FLANNEL_VERSION = "v0.28.10"
-FLANNEL_SHA256 = "393bdbce53eb50c8eb97dd513b218518b7d6e7985dc7b889be956e112a711084"
+FLANNEL_VERSION = "v0.29.0"
+FLANNEL_SHA256 = "7d26cd507c544cadf9efc2f13f48e9820bc2e593cdd0ea3149f3649c50799b5e"
 
 # Calico's manifest (manifests/calico.yaml at the release's tag), kept in downloads/k8s/
 # likewise. Two edits, each checked: the default pool is POD_CIDR (the manifest leaves it

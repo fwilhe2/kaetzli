@@ -13,7 +13,7 @@ import (
 // that what CI's cluster job runs is what this installs.
 var (
 	//go:embed addons/flannel.yaml
-	flannel []byte // flannel-io/flannel v0.28.10, kube-flannel.yml
+	flannel []byte // flannel-io/flannel v0.29.0, kube-flannel.yml
 	//go:embed addons/calico.yaml
 	calico []byte // projectcalico/calico v3.32.4, manifests/calico.yaml
 	//go:embed addons/local-path.yaml
