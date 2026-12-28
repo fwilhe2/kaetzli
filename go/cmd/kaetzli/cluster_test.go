@@ -205,7 +205,7 @@ func TestABareClusterIsMachinesAndNoMore(t *testing.T) {
 func TestAClusterGoesBackToASnapshot(t *testing.T) {
 	t.Parallel()
 	h := newClusterHost(t)
-	h.newCluster("--workers", "1")
+	h.newCluster("--workers", "1", "--disable", "traefik") // no ingress here would answer
 	h.ok("cluster", "snapshot", "lab", "clean")
 	h.refused("already", "cluster", "snapshot", "lab", "clean")
 	h.refused("only: clean", "cluster", "revert", "lab", "other")

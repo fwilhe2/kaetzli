@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -385,6 +386,8 @@ func clusterUp(name string, o clusterOptions, from *archive) {
 		}
 		if s.Addons != old.Addons {
 			waitAddons(name, s)
+		} else if len(down) == len(members) && s.ingress() {
+			waitIngress(s)
 		}
 	}
 
@@ -678,6 +681,33 @@ func (s *spec) applyAddons(name string, members []cluster.Node) {
 	must(guest(control, kubectlRoot+"apply -f -", bytes.NewReader(manifests), nil))
 	s.Addons = digest
 	s.save(name)
+}
+
+// waitIngress waits until the ingress answers, whatever it says. After a restart the API has
+// the pods as they were before it for a while, so asking that would find all well at once.
+func waitIngress(s spec) {
+	say("waiting for the ingress")
+	host := s.Listen
+	if host == "0.0.0.0" {
+		host = "127.0.0.1"
+	}
+	url := "http://" + net.JoinHostPort(host, strconv.Itoa(s.HTTP))
+	client := http.Client{Timeout: 3 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	until := time.Now().Add(startTimeout())
+	for {
+		r, err := client.Get(url)
+		if err == nil {
+			r.Body.Close()
+			return
+		}
+		if time.Now().After(until) {
+			// The cluster is there to be looked at.
+			say("warning: the ingress does not answer: %v", err)
+			return
+		}
+		time.Sleep(time.Second)
+	}
 }
 
 func waitAddons(name string, s spec) {

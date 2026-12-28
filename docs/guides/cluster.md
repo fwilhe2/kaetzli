@@ -118,7 +118,8 @@ name exists. For a backup every night, add a line like this to `crontab -e`:
 
 On a host with systemd, the cluster starts at boot and is shut down with the host, by a
 systemd unit of your user (`kaetzli-cluster-home.service`). `kaetzli cluster up --no-autostart`
-turns that off.
+turns that off. After a restart, apps can take a minute to answer again. `kubectl get pods` may then
+also list the pods from before it as `Completed` or `Error`; they are only a record.
 
 ## Practise on it
 
