@@ -2,7 +2,7 @@
 
 **Status: partly implemented.** `kaetzli cluster` makes, updates, backs up and restores a
 Kubernetes cluster on one host ([guide](../guides/cluster.md)). Open: a web
-dashboard, workers on other hosts, the Bookinfo demo, a CI job, and the smaller items below.
+dashboard, optional add-ons, workers on other hosts, the Bookinfo demo, a CI job, and the smaller items below.
 
 ## A web dashboard
 
@@ -59,6 +59,40 @@ To settle while building it:
 - **The memory limit**: measure the pod in use, then choose it. Upstream sets none.
 - **Updates**: nothing reports a new Headlamp release until `tools/check-updates.py` knows the add-ons
   (below). Do that first, since this one handles admin logins.
+
+## Optional add-ons
+
+Each has a proposal of its own, in the order they are worth doing:
+
+| | Proposal | Project | Why | Needs first |
+| --- | --- | --- | --- | --- |
+| 1 | [Certificates](cluster-certificates.md) | cert-manager | HTTPS without warnings | |
+| 2 | [Gateway API](cluster-gateway-api.md) | Traefik, SIG Network's CRDs | Ingress's successor, at no extra pod | server-side apply |
+| 3 | [NetworkPolicies](cluster-network-policies.md) | SIG Network's agent | today they are silently ignored | kernel: `NFT_QUEUE` |
+| 4 | [NAS volumes](cluster-nas-storage.md) | SIG Storage's NFS driver | media and shared data | kernel: `NFS_V4` |
+| 5 | [Monitoring](cluster-monitoring.md) | Prometheus, kube-state-metrics | a message before a disk is full | dashboard, for graphs |
+| 6 | [Apps from Git](cluster-gitops.md) | Flux | a record of what runs | a guide only |
+
+Before the first of them:
+
+- **One switch**: `--enable a,b`, remembered as `--disable` is, for what is off by default. Turning one off deletes it,
+  but refuses while something uses it: deleting cert-manager's CRDs deletes every certificate.
+- **Update notices**, under [smaller items](#smaller-items). Every add-on is one more version to follow.
+
+Looked at on 2026-12-28 and not proposed:
+
+- **MetalLB, kube-vip**: they announce addresses on the nodes' network, which is behind the router and which the
+  LAN cannot see.
+- **external-dns**: all apps are at one address, the host's. One wildcard record in the home router or Pi-hole
+  does the same; the guide should say so.
+- **descheduler**: it would even out the workers after an update, by evicting apps that mostly have one
+  replica, so each move is an outage.
+- **Vertical Pod Autoscaler**: three components to size a handful of apps; `kubectl top` and the monitoring do.
+- **Spegel** (images shared between nodes): saves downloads, but calls its own API evolving and support best
+  effort. Images survive our updates on `/var` already.
+- **Velero**: `cluster backup` covers it.
+- **ingress-nginx**: retired in March 2026, repository archived.
+- **CloudNativePG** and other operators: apps, for the user to install.
 
 ## Workers on other hosts
 

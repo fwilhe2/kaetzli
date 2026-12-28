@@ -51,7 +51,13 @@ fully complete.
 - [Host-side scripts](proposals/host-scripting.md): which tests and tools move from bash
   to Python, and in what order.
 - [Homelab cluster](proposals/homelab-cluster.md): what `kaetzli cluster` does not do yet:
-  a web dashboard, workers on other hosts, an Istio demo, a CI job.
+  a web dashboard, optional add-ons, workers on other hosts, an Istio demo, a CI job.
+- Add-ons for that cluster: [certificates](proposals/cluster-certificates.md) (cert-manager),
+  [Gateway API](proposals/cluster-gateway-api.md) (Traefik),
+  [NetworkPolicies](proposals/cluster-network-policies.md) on flannel,
+  [NAS volumes](proposals/cluster-nas-storage.md) (NFS),
+  [monitoring](proposals/cluster-monitoring.md) (Prometheus, alerts first) and
+  [apps from Git](proposals/cluster-gitops.md) (Flux).
 - [Persistent volumes](proposals/persistent-volumes.md): storage for PersistentVolumeClaims
   on Kubernetes nodes; the demo has a StorageClass, a data disk is still open.
 - [Auditability](proposals/compliance.md): what a corporate audit would find, and what

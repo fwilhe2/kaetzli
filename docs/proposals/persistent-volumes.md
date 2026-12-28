@@ -59,7 +59,7 @@ nothing on it provides storage either, and the usual quick fix does not work as 
   survives a node restart.
 - Option 2 as the real fix: a data disk, kept out of `/var`, used by option 1 or 3.
 - Check the kernel config for option 4 (NFS client, iSCSI), so a CSI driver can at least
-  be used; ship no host tools for it.
+  be used; ship no host tools for it. Now a proposal: [NAS volumes](cluster-nas-storage.md).
 
 ## Also found
 
