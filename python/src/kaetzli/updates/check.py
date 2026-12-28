@@ -2,6 +2,7 @@
 
     ./tools/check-updates.py              # every package
     ./tools/check-updates.py bash glibc   # only these
+    ./tools/check-updates.py cluster/traefik  # one of kaetzli cluster's add-ons
     ./tools/check-updates.py --json       # machine-readable, for the update workflow
 
 Where to look for versions is declared per package in its env.sh; see tools/upstream.py.
@@ -19,6 +20,9 @@ and as its own JSON entry, told apart by "kind":
             or a release branch, UPSTREAM_PATCH_GIT),
             shown as <VERSION>-p<n>, n patches
 
+The add-ons of `kaetzli cluster` (addons.py) are asked too. A person bumps those, so --json
+has them as warnings on stderr, never as entries the workflow would try to bump.
+
 Packages are asked in parallel; the report is in package order either way.
 """
 
@@ -33,7 +37,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from kaetzli import repo
-from kaetzli.updates import release_notes, upstream, versort
+from kaetzli.updates import addons, release_notes, upstream, versort
 from kaetzli.updates.http import Http
 
 WORKERS = 8
@@ -47,6 +51,7 @@ class Result:
     lines: list[str] = field(default_factory=list)  # the text report
     errors: list[str] = field(default_factory=list)  # stderr
     failures: list[str] = field(default_factory=list)  # the report's ERROR lines
+    warnings: list[str] = field(default_factory=list)  # what --json has no entry for
     updates: list[dict] = field(default_factory=list)
     failed: bool = False
 
@@ -143,7 +148,33 @@ def check_patches(pkg: str, version: str, r: Result) -> None:
     r.report(pkg, "patches", pkg, f"{version}-p{ours}", f"{version}-p{theirs}", index)
 
 
+def check_addon(label: str, http: Http) -> Result:
+    r = Result()
+    name = label.removeprefix(addons.PREFIX)
+    if name not in addons.ADDONS:
+        r.errors.append(f"error: unknown add-on '{name}' (one of {', '.join(addons.ADDONS)})")
+        r.failed = True
+        return r
+    current = "?"
+    try:
+        current = addons.pinned(name)
+        latest = addons.latest(name, current, http)
+    except upstream.UpstreamError as e:
+        r.fail(label, current, "upstream lookup failed", str(e))
+        return r
+    if not versort.newer(current, latest):
+        r.line(label, current, "up to date")
+        return r
+    url = addons.url(name, latest)
+    r.line(label, current, f"-> {latest:<10} {url}")
+    r.warnings.append(f"warning: kaetzli cluster's {name} ({addons.DIR}/{name}.yaml) is {current}, "
+                      f"upstream has {latest}: {url}")  # fmt: skip
+    return r
+
+
 def check(arg: str, http: Http) -> Result:
+    if arg.startswith(addons.PREFIX):
+        return check_addon(arg, http)
     r = Result()
     try:
         pkg = upstream.package_name(arg)
@@ -202,7 +233,7 @@ def main(argv: list[str], http: Http | None = None) -> int:
         else:
             packages.append(arg)
     repo.enter_root()
-    packages = packages or repo.all_packages()
+    packages = packages or [*repo.all_packages(), *addons.names()]
     http = http or Http()
 
     failed = False
@@ -214,7 +245,7 @@ def main(argv: list[str], http: Http | None = None) -> int:
             # stdout is the JSON, so the report's ERROR lines, which name the package,
             # go to stderr: a bare curl error there would not say whose upstream failed.
             if as_json:
-                for line in r.failures:
+                for line in r.failures + r.warnings:
                     print(line, file=sys.stderr, flush=True)
             if not as_json:
                 for line in r.lines:

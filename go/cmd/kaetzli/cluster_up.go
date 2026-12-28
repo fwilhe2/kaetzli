@@ -379,6 +379,7 @@ func clusterUp(name string, o clusterOptions, from *archive) {
 		form(name, s, members, from)
 		fetchKubeconfig(name, s)
 		s.applyAddons(name, members)
+		s.applyDashboard(name)
 	}
 	if !s.Bare && s.CNI != "none" { // without a pod network no node is Ready
 		for _, n := range members {

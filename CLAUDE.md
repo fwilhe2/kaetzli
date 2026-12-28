@@ -165,7 +165,7 @@ policy checks are done).
 ./tools/bump-version.sh <pkg> <ver> [--vendor]  # VERSION + SHA256, tarball verified (and signed, with SIG_URL)
 ./tools/verify-signature.sh [pkg...]     # pinned tarballs vs upstream's signature and upstream-key.asc
 ./tools/pin-upstream-key.sh <pkg> [url]  # add the key that signed the pinned release (a reviewed commit)
-./tools/check-updates.py [pkg...]   # upstream releases since the pinned VERSION/VENDOR_VERSION/patch series
+./tools/check-updates.py [pkg...]   # upstream releases since the pinned VERSION/VENDOR_VERSION/patch series; cluster/<add-on> too
 ./tools/check-snapshot.py           # is the pinned Debian snapshot still current?
 ./tools/check-toolchains.py [go|rust|launcher-go]  # Go and Rust pins, and go/go.mod's, vs upstream
 ./tools/bump-toolchain.sh <go|rust> <ver>  # VERSION + every SHA256, each tarball signature-checked
@@ -240,7 +240,7 @@ go run ./go/cmd/kaetzli start|run|ssh|console|stop|restart|list|update|mirror|sn
 go run ./go/cmd/kaetzli run --rm --image output  # once, console here (Ctrl-a x); --init /bin/bash
 ./tools/demo.sh [reset]               # fresh `kaetzli-demo` machine: verity, identity, sysext, a container
 ./tools/k8s-demo.py up|ps|kubectl|ssh|restart|down  # 3-node cluster, this checkout's build if any
-go run ./go/cmd/kaetzli cluster up|status|update|backup|restore|snapshot|revert ... [name]  # a cluster to keep, of launcher machines; --image output
+go run ./go/cmd/kaetzli cluster up|status|dashboard|update|backup|restore|snapshot|revert ... [name]  # a cluster to keep, of launcher machines; --image output
 ./tools/build-extension.sh sysext|confext <name> <dir>  # → output/extensions|confexts/<name>.raw
 ./tools/build-disk.sh [--cloud openstack] [--bus scsi] [--var-size N|0] [--ssh-key K] [--append A]  # UEFI disk: ESP+UKI, root, blank /var (raw, qcow2)
 ./tools/sign-uki.sh [--key K --cert C] [--ext a,b [--var]] [UKI]  # → output/secureboot/: signed UKI + OVMF (the launcher's Go code)

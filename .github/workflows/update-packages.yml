@@ -73,8 +73,11 @@ jobs:
           # the failures are reported at the end rather than aborting the run.
           echo '[]' > updates.json
           if [ -z "$PACKAGES" ] || [ -n "$wanted_packages" ]; then
-            ./tools/check-updates.py --json $wanted_packages > updates.json || failed=1
+            ./tools/check-updates.py --json $wanted_packages > updates.json 2> updates.err || failed=1
             [ -s updates.json ] || echo '[]' > updates.json
+            # An outdated add-on of `kaetzli cluster`: a person bumps it.
+            sed -n 's/^warning: /::warning::/p' updates.err || true
+            cat updates.err >&2 || true
           fi
 
           # Go and Rust from upstream, nightly: a bump rebuilds everything, as glibc's

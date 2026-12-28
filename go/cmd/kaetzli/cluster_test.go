@@ -2,11 +2,17 @@ package main
 
 import (
 	"archive/zip"
+	"bufio"
+	"fmt"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Stand-ins that keep machines apart, as lifecycle_test.go's do not: qemu runs until ssh is
@@ -25,6 +31,11 @@ m=$(printf '%s\n' "$2" | sed -n 's|.*/machines/\([^/]*\)/ssh/config|\1|p')
 [ -e "$STUB/up.$m" ] || exit 255
 printf '%s\n' "$*" >> "$STUB/asked.$m"
 case "$*" in
+    *" -N "*) [ ! -e "$STUB/no-tunnel" ] || { echo "no tunnel today" >&2; exit 255; }
+        echo $$ > "$STUB/tunnel"
+        KAETZLI_TEST_TUNNEL=$(printf '%s\n' "$*" | sed 's/.* -L \([^ ]*\).*/\1/') exec "$TESTBIN" ;;
+    *"get service headlamp"*) echo 10.96.1.2 ;;
+    *"create token admin"*) echo the.login.token ;;
     *poweroff*) touch "$STUB/off.$m" ;;
     *"echo yes"*) [ -e "$STUB/formed.$m" ] && echo yes || echo no ;;
     *"kubeadm init "*) [ ! -e "$STUB/broken" ] ;;
@@ -46,6 +57,10 @@ func newClusterHost(t *testing.T) *host {
 		h.write(filepath.Join(d, "bin", "qemu-system-"+a), clusterQEMU, 0o755)
 	}
 	h.write(filepath.Join(d, "bin", "ssh"), clusterSSH, 0o755)
+	for _, open := range []string{"xdg-open", "open"} { // never the browser of who runs the tests
+		h.write(filepath.Join(d, "bin", open), "#!/bin/sh\necho \"$*\" > \"$STUB/opened\"\n", 0o755)
+	}
+	h.env = append(h.env, "TESTBIN="+os.Args[0], "DISPLAY=:99")
 	for _, e := range []string{"kubernetes", "kubernetes-1.37"} {
 		h.write(filepath.Join(h.img, "extensions", e+".raw"), e, 0o644)
 		h.write(filepath.Join(h.img, "extensions", e+".dm-verity"), "0 8 verity 1 @DEV@ @DEV@\n", 0o644)
@@ -207,6 +222,7 @@ func TestAClusterGoesBackToASnapshot(t *testing.T) {
 	h := newClusterHost(t)
 	h.newCluster("--workers", "1", "--disable", "traefik") // no ingress here would answer
 	h.ok("cluster", "snapshot", "lab", "clean")
+	h.dashboard(func(string) {})
 	h.refused("already", "cluster", "snapshot", "lab", "clean")
 	h.refused("only: clean", "cluster", "revert", "lab", "other")
 	h.up("--workers", "2")
@@ -214,7 +230,9 @@ func TestAClusterGoesBackToASnapshot(t *testing.T) {
 	h.up("--workers", "1")
 	disk := filepath.Join(h.home, "machines", "lab-worker-1", "var.img")
 	before := h.read(filepath.Join(h.home, "machines", "lab-worker-1", "qemu.pid"))
-	h.ok("cluster", "revert", "lab", "clean")
+	if out := h.ok("cluster", "revert", "lab", "clean"); strings.Contains(out, "dashboard") {
+		t.Errorf("the dashboard came after the snapshot:\n%s", out)
+	}
 	if before == h.read(filepath.Join(h.home, "machines", "lab-worker-1", "qemu.pid")) || !isFile(disk) {
 		t.Error("the worker was not started again")
 	}
@@ -224,6 +242,7 @@ func TestABackupHasEveryNodeAndIsTheUsersAlone(t *testing.T) {
 	t.Parallel()
 	h := newClusterHost(t)
 	h.newCluster("--workers", "1")
+	h.dashboard(func(string) {})
 	dir := filepath.Join(t.TempDir(), "backups")
 	h.write(filepath.Join(dir, "lab-other-20260101-000000.zip"), "another cluster's", 0o600)
 	h.write(filepath.Join(dir, "lab-20260101-000000.zip"), "old", 0o600)
@@ -255,7 +274,9 @@ func TestABackupHasEveryNodeAndIsTheUsersAlone(t *testing.T) {
 		_ = os.Remove(h.stub("formed." + m))
 	}
 	h.refused("has volumes of 1 workers", "cluster", "restore", file, "--image", h.img, "--workers", "0")
-	h.ok("cluster", "restore", file, "--image", h.img, "--no-autostart")
+	if out := h.ok("cluster", "restore", file, "--image", h.img, "--no-autostart"); !strings.Contains(out, "kaetzli cluster dashboard lab") {
+		t.Errorf("restored without its dashboard:\n%s", out)
+	}
 	asked := h.read(h.stub("asked.lab-control-1"))
 	restored, ignored := strings.Index(asked, "etcdutl snapshot restore"), strings.LastIndex(asked, "--ignore-preflight-errors=DirAvailable--var-lib-etcd")
 	if restored < 0 || ignored < restored {
@@ -265,6 +286,121 @@ func TestABackupHasEveryNodeAndIsTheUsersAlone(t *testing.T) {
 	if a, b := strings.LastIndex(worker, "--listed-incremental=/dev/null"), strings.LastIndex(worker, "kubeadm join"); a < 0 || b < a {
 		t.Errorf("the volumes were not there before the node joined:\n%s", worker)
 	}
+}
+
+// serveTunnel is what the stand-in ssh is for `-L ADDRESS:PORT:...`: something that answers there.
+func serveTunnel(forward string) {
+	f := strings.Split(forward, ":")
+	err := http.ListenAndServe(f[0]+":"+f[1], http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "Headlamp")
+	}))
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(255)
+}
+
+// dashboard runs `cluster dashboard` until it says how to end it, looks, and presses Ctrl-C.
+func (h *host) dashboard(look func(out string)) {
+	h.t.Helper()
+	cmd := exec.Command(os.Args[0], "cluster", "dashboard", "lab")
+	cmd.Env = h.env
+	r, w, err := os.Pipe()
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer r.Close()
+	cmd.Stdout, cmd.Stderr = w, w
+	if err := cmd.Start(); err != nil {
+		h.t.Fatal(err)
+	}
+	w.Close()
+	var out string
+	lines := bufio.NewScanner(r)
+	for !strings.Contains(out, "Ctrl-C") && lines.Scan() {
+		out += lines.Text() + "\n"
+	}
+	if strings.Contains(out, "Ctrl-C") {
+		look(out)
+		_ = cmd.Process.Signal(os.Interrupt)
+	}
+	if err := cmd.Wait(); err != nil || !strings.Contains(out, "Ctrl-C") {
+		h.t.Fatalf("dashboard: %v\n%s", err, out)
+	}
+}
+
+func TestTheDashboardIsInstalledOpenedAndKept(t *testing.T) {
+	t.Parallel()
+	h := newClusterHost(t)
+	h.newCluster("--workers", "1")
+	asked := func() string { return h.read(h.stub("asked.lab-control-1")) }
+	applied := func() int { return strings.Count(asked(), "apply -f -") }
+	if out := h.ok("cluster", "status", "lab"); applied() != 2 || strings.Contains(out, "dashboard") {
+		t.Errorf("not asked for, and there:\n%s", out)
+	}
+
+	h.dashboard(func(out string) {
+		url := regexp.MustCompile(`http://127\.0\.0\.1:\d+`).FindString(out)
+		if url == "" || !strings.Contains(out, "the.login.token") {
+			t.Fatalf("no URL and token:\n%s", out)
+		}
+		if r, err := http.Get(url); err != nil {
+			t.Error(err)
+		} else {
+			r.Body.Close()
+		}
+		until := time.Now().Add(5 * time.Second)
+		for !isFile(h.stub("opened")) && time.Now().Before(until) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if got := h.read(h.stub("opened")); got != url+"\n" {
+			t.Errorf("opened %q, not %s", got, url)
+		}
+		h.up() // not held up by an open tunnel
+	})
+	a := asked()
+	for _, want := range []string{"-N -L 127.0.0.1:", ":10.96.1.2:80", "--duration=8h"} {
+		if !strings.Contains(strings.ReplaceAll(a, " -o ExitOnForwardFailure=yes", ""), want) {
+			t.Errorf("no %q in\n%s", want, a)
+		}
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(h.read(h.stub("tunnel"))))
+	if alive(pid) {
+		t.Error("the tunnel outlived the command")
+	}
+	n := applied()
+	h.up()
+	if applied() != n+1 {
+		t.Error("up did not apply the dashboard")
+	}
+	if out := h.ok("cluster", "status", "lab"); !strings.Contains(out, "kaetzli cluster dashboard lab") {
+		t.Errorf("status:\n%s", out)
+	}
+
+	h.write(h.stub("no-tunnel"), "", 0o644)
+	h.refused("no tunnel today", "cluster", "dashboard", "lab")
+
+	h.ok("cluster", "dashboard", "lab", "--remove")
+	if !strings.Contains(asked(), "delete --ignore-not-found namespace/kaetzli-dashboard clusterrolebinding/kaetzli-dashboard-admin") {
+		t.Errorf("not removed:\n%s", asked())
+	}
+	n = applied()
+	h.up()
+	if applied() != n {
+		t.Error("up installed it again")
+	}
+}
+
+func TestADashboardNeedsAClusterThatRuns(t *testing.T) {
+	t.Parallel()
+	h := newClusterHost(t)
+	h.refused("no cluster 'lab'", "cluster", "dashboard", "lab")
+	h.newCluster("--workers", "1", "--bare")
+	h.refused("--bare", "cluster", "dashboard", "lab")
+	h.ok("cluster", "rm", "lab", "--yes")
+	h.newCluster("--workers", "1")
+	h.refused("unknown argument", "cluster", "dashboard", "lab", "--nope")
+	h.ok("cluster", "stop", "lab")
+	h.refused("is not running", "cluster", "dashboard", "lab")
+	h.refused("is not running", "cluster", "dashboard", "lab", "--remove")
 }
 
 func TestClusterOptionsThatMakeNoSense(t *testing.T) {

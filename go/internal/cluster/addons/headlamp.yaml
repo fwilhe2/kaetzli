@@ -1,0 +1,102 @@
+# Headlamp as the cluster's dashboard, for `kaetzli cluster dashboard`. Written here, since
+# upstream's manifest follows :latest, turns tracing on and stays off the control plane.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kaetzli-dashboard
+---
+# What the pod runs as. It is bound to no role: whoever reaches the pod without a token gets
+# nothing. Headlamp reads the API server's address and CA from its mount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: headlamp
+  namespace: kaetzli-dashboard
+---
+# Whose short-lived tokens the launcher asks for, for the user to log in with.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: admin
+  namespace: kaetzli-dashboard
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kaetzli-dashboard-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: admin
+    namespace: kaetzli-dashboard
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: headlamp
+  namespace: kaetzli-dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: headlamp}
+  template:
+    metadata:
+      labels: {app: headlamp}
+    spec:
+      serviceAccountName: headlamp
+      # There while workers are drained or broken, which is when it is wanted.
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: headlamp
+          image: ghcr.io/headlamp-k8s/headlamp:v0.47.0
+          args:
+            - -in-cluster
+            - -in-cluster-context-name=kaetzli
+            - -plugins-dir=/tmp/plugins
+            - -user-plugins-dir=/tmp/user-plugins
+            - -watch-plugins-changes=false
+            - -session-ttl=28800 # the token's 8 hours
+          env:
+            # The plugins in the image.
+            - {name: HEADLAMP_STATIC_PLUGINS_DIR, value: ""}
+            - {name: XDG_CONFIG_HOME, value: /tmp/.config}
+          ports:
+            - {name: http, containerPort: 4466}
+          readinessProbe:
+            httpGet: {path: /, port: http}
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            initialDelaySeconds: 30
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi} # 61 at most with 12 clients at once
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 100
+            runAsGroup: 101
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: headlamp
+  namespace: kaetzli-dashboard
+spec:
+  selector: {app: headlamp}
+  ports:
+    - {name: http, port: 80, targetPort: http}

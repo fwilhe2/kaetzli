@@ -13,6 +13,9 @@ const (
 	installQEMU = "brew install qemu"
 )
 
+// opener is the command that opens a URL in the browser.
+func opener() string { return "open" }
+
 // accel is the hypervisor for guests of arch, "" when they have to be emulated: in a VM
 // without nested virtualisation, as GitHub's macOS runners are.
 func accel(arch string) string {

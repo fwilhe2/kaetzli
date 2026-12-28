@@ -15,6 +15,9 @@ import (
 
 // The test binary is the launcher when told to be, so these run whole commands.
 func TestMain(m *testing.M) {
+	if forward := os.Getenv("KAETZLI_TEST_TUNNEL"); forward != "" {
+		serveTunnel(forward)
+	}
 	if os.Getenv("KAETZLI_TEST_MAIN") == "1" {
 		main()
 		os.Exit(0)

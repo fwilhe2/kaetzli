@@ -68,6 +68,18 @@ The API listens on this host only. To use `kubectl` from another machine, run
 `kaetzli cluster up --api-listen 0.0.0.0`, copy the file `kaetzli cluster kubeconfig` names, and
 change the address in it to the host's.
 
+## Dashboard
+
+```sh
+kaetzli cluster dashboard               # Headlamp, in the browser
+kaetzli cluster dashboard --remove
+```
+
+The first time, this installs [Headlamp](https://headlamp.dev) on the control plane. It then opens a tunnel from
+this host and prints the address and a token to log in with. The token makes you an administrator for
+8 hours; run the command again for a new one. Ctrl-C closes the tunnel. The dashboard stays installed, and
+`up` and `update` keep it current. It is not reachable from the network.
+
 ## Storage
 
 A PersistentVolumeClaim gets a directory on the disk of the worker its pod runs on

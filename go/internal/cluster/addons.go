@@ -22,6 +22,16 @@ var (
 	metricsServer []byte // kubernetes-sigs/metrics-server v0.9.2, components.yaml
 	//go:embed addons/traefik.yaml
 	traefik []byte // ours
+
+	// Dashboard is Headlamp, for the clusters that ask for it (kaetzli cluster dashboard).
+	//go:embed addons/headlamp.yaml
+	Dashboard []byte // ours
+)
+
+// DashboardNamespace has everything of Dashboard's but DashboardBinding.
+const (
+	DashboardNamespace = "kaetzli-dashboard"
+	DashboardBinding   = "kaetzli-dashboard-admin"
 )
 
 // VolumeDir is where the volumes of the default StorageClass are, on each node.

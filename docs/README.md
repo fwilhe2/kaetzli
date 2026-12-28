@@ -51,7 +51,7 @@ fully complete.
 - [Host-side scripts](proposals/host-scripting.md): which tests and tools move from bash
   to Python, and in what order.
 - [Homelab cluster](proposals/homelab-cluster.md): what `kaetzli cluster` does not do yet:
-  a web dashboard, optional add-ons, workers on other hosts, an Istio demo, a CI job.
+  optional add-ons, workers on other hosts, an Istio demo, a CI job.
 - Add-ons for that cluster: [certificates](proposals/cluster-certificates.md) (cert-manager),
   [Gateway API](proposals/cluster-gateway-api.md) (Traefik),
   [NetworkPolicies](proposals/cluster-network-policies.md) on flannel,

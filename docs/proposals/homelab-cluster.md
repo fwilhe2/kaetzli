@@ -1,64 +1,8 @@
 # Homelab cluster: next steps
 
 **Status: partly implemented.** `kaetzli cluster` makes, updates, backs up and restores a
-Kubernetes cluster on one host ([guide](../guides/cluster.md)). Open: a web
-dashboard, optional add-ons, workers on other hosts, the Bookinfo demo, a CI job, and the smaller items below.
-
-## A web dashboard
-
-A cluster has `kubectl` and `cluster status`, and nothing to look at in a browser. The proposal is
-[Headlamp](https://github.com/kubernetes-sigs/headlamp), as a pod on the control plane, for the
-clusters that ask for it:
-
-```sh
-kaetzli cluster dashboard [name]             # install if missing, tunnel, print URL and token, open the browser
-kaetzli cluster dashboard [name] --remove
-```
-
-**Why Headlamp.** `kubernetes/dashboard` is
-[archived](https://github.com/kubernetes-retired/dashboard) and its README recommends Headlamp, a
-Kubernetes SIG UI project under Apache-2.0. On 2026-12-28 the newest release was v0.47.0, a week old. Its
-image is for amd64 and arm64, 111 MB compressed on amd64. The cluster pulls it; kaetzli's own images
-do not change.
-
-**The pod.** A manifest of ours in `go/internal/cluster/addons/`, as for Traefik:
-[upstream's](https://github.com/kubernetes-sigs/headlamp/blob/main/kubernetes-headlamp.yaml) uses
-`:latest`, turns tracing on and does not tolerate the control plane's taint. Ours pins the version, has a
-namespace of its own, a read-only root filesystem and a memory limit, and leaves tracing, Helm and
-plugins off. On the control plane it stays up while workers are drained or broken, which is when it
-is wanted. The cost is memory on a machine that has 3 GB by default.
-
-**The way in.** An SSH tunnel from `127.0.0.1` to the control plane and on to the Service, over the access the
-launcher already has. It works on a host without `kubectl`, and nothing is open to the LAN. Ctrl-C
-closes the tunnel; the pod stays.
-
-**The login.** Headlamp passes the user's token on to the API, so its own service account gets no
-rights. The launcher asks the API for a token of a second service account, bound to
-`cluster-admin`, valid for 8 hours and not kept in a Secret; the user pastes it into the login page. That is
-no more than the kubeconfig on the same host allows.
-
-**Opt-in, and kept.** The choice is saved in the cluster's `cluster.json`, so that `up` and `update` apply
-the launcher's version of the manifest, and is part of a backup. A `--bare` cluster is refused.
-
-Rejected:
-
-- `-unsafe-use-service-account-token`, which skips the login: everyone who reaches the pod, other pods
-  included, would have its rights.
-- On by default: every cluster would pay for the image and the memory.
-- An Ingress on the LAN: an admin login behind a certificate no browser trusts, as there is no
-  cert-manager. Someone who wants it can add the Ingress.
-- Single sign-on (OIDC) and a read-only login: not needed for one person's cluster.
-
-Tests: `go/cmd/kaetzli/cluster_test.go`, with the stand-in qemu and ssh, for install, `--remove`, the
-refusals, and that `up` keeps the choice; `go/internal/cluster/cluster_test.go` for the pinned image and
-that Headlamp's own service account is bound to no role. Then a real cluster: log in, drain every
-worker, and still see it.
-
-To settle while building it:
-
-- **The memory limit**: measure the pod in use, then choose it. Upstream sets none.
-- **Updates**: nothing reports a new Headlamp release until `tools/check-updates.py` knows the add-ons
-  (below). Do that first, since this one handles admin logins.
+Kubernetes cluster on one host ([guide](../guides/cluster.md)). Open: optional
+add-ons, workers on other hosts, the Bookinfo demo, a CI job, and the smaller items below.
 
 ## Optional add-ons
 
@@ -70,14 +14,12 @@ Each has a proposal of its own, in the order they are worth doing:
 | 2 | [Gateway API](cluster-gateway-api.md) | Traefik, SIG Network's CRDs | Ingress's successor, at no extra pod | server-side apply |
 | 3 | [NetworkPolicies](cluster-network-policies.md) | SIG Network's agent | today they are silently ignored | kernel: `NFT_QUEUE` |
 | 4 | [NAS volumes](cluster-nas-storage.md) | SIG Storage's NFS driver | media and shared data | kernel: `NFS_V4` |
-| 5 | [Monitoring](cluster-monitoring.md) | Prometheus, kube-state-metrics | a message before a disk is full | dashboard, for graphs |
+| 5 | [Monitoring](cluster-monitoring.md) | Prometheus, kube-state-metrics | a message before a disk is full | |
 | 6 | [Apps from Git](cluster-gitops.md) | Flux | a record of what runs | a guide only |
 
-Before the first of them:
-
-- **One switch**: `--enable a,b`, remembered as `--disable` is, for what is off by default. Turning one off deletes it,
-  but refuses while something uses it: deleting cert-manager's CRDs deletes every certificate.
-- **Update notices**, under [smaller items](#smaller-items). Every add-on is one more version to follow.
+Before the first of them, **one switch**: `--enable a,b`, remembered as `--disable` is, for
+what is off by default. Turning one off deletes it, but refuses while something uses it: deleting cert-manager's CRDs deletes every certificate.
+`tools/check-updates.py` reports new versions once an add-on is in `kaetzli.updates.addons`.
 
 Looked at on 2026-12-28 and not proposed:
 
@@ -137,8 +79,6 @@ the CKS and CKNE curricula. To decide and to check first:
 
 - **A CI job** that runs `cluster up`, `backup`, `rm`, `restore` and `update`. `test/k8s.py` covers the
   same manifests and extensions, but not these commands.
-- **Update notices for the add-ons.** `tools/check-updates.py` does not know the manifests in
-  `go/internal/cluster/addons/` or the demo's pins.
 - **A data disk** apart from `/var`, so that a full volume cannot take its node down.
 - **`LoadBalancer` Services**, published on the host as k3s's ServiceLB does.
 - **Client addresses.** qemu's user-mode network hides them; `passt` as the router's backend would

@@ -24,7 +24,8 @@ a volume with a size limit on the history, no operator and no CRDs.
   node's filesystem, since local-path volumes report no usage of their own.
 - **Where messages go** is the user's: a Secret with Alertmanager's configuration, with examples for mail and a
   webhook. Without it, `cluster status` lists firing alerts.
-- **Graphs** in the [dashboard](homelab-cluster.md#a-web-dashboard), by Headlamp's Prometheus plugin, rather than Grafana.
+- **Graphs** in the [dashboard](../guides/cluster.md#dashboard), by Headlamp's Prometheus plugin, rather than Grafana. Our
+  manifest turns the image's plugins off, so this one has to be let in.
 
 **Cost**: 186 MB of images, and memory still to be measured. It must fit a 2 GB worker beside apps, or the
 guide has to name a larger size.

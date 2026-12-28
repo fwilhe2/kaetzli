@@ -14,7 +14,7 @@ import re
 import pytest
 
 from kaetzli import repo
-from kaetzli.updates import check, release_notes, upstream
+from kaetzli.updates import addons, check, release_notes, upstream
 from kaetzli.updates.http import FetchError
 
 
@@ -324,3 +324,57 @@ class TestCheck:
     def test_an_unknown_option(self, capsys):
         assert check.main(["--nope"]) == 1
         assert "unknown option: --nope" in capsys.readouterr().err
+
+
+class TestClusterAddons:
+    """`kaetzli cluster`'s add-ons (go/internal/cluster/addons), which a person bumps."""
+
+    @staticmethod
+    def released(name, *tags):
+        api = f"https://api.github.com/repos/{addons.ADDONS[name][1]}"
+        return FakeHttp({
+            re.escape(f"{api}/tags?per_page=100"): [{"name": t} for t in tags],
+            re.escape(f"{api}/releases?per_page=100"): [],
+        })  # fmt: skip
+
+    def test_every_manifest_has_one_version(self):
+        manifests = {p.stem for p in (repo.ROOT / addons.DIR).glob("*.yaml")}
+        assert manifests == set(addons.ADDONS)
+        for name in addons.ADDONS:
+            assert re.fullmatch(upstream.NUM, addons.pinned(name)), name
+
+    def test_a_manifest_without_the_image_is_an_error(self, tmp_path, monkeypatch):
+        (tmp_path / addons.DIR).mkdir(parents=True)
+        (tmp_path / addons.DIR / "headlamp.yaml").write_text("image: x.io/headlamp:latest\n")
+        monkeypatch.setattr(repo, "ROOT", tmp_path)
+        r = check.check("cluster/headlamp", FakeHttp())
+        assert r.failed and "headlamp.yaml" in r.errors[0]
+
+    def test_up_to_date(self):
+        current = addons.pinned("headlamp")
+        # A chart's tag and a release candidate are not releases of it.
+        http = self.released("headlamp", f"v{current}", "headlamp-helm-99.0.0", "v99.0.0-rc.1")
+        r = check.check("cluster/headlamp", http)
+        assert not r.failed and r.lines == [f"cluster/headlamp {current:<10} up to date"]
+
+    def test_a_release_is_a_warning_not_a_json_entry(self, capsys):
+        """An entry becomes a pull request through bump-version.sh, which has no such pin."""
+        assert check.main(["--json", "cluster/headlamp"], self.released("headlamp", "v99.0.0")) == 0
+        out, err = capsys.readouterr()
+        assert out == "[]\n"
+        assert err.startswith("warning: kaetzli cluster's headlamp") and "99.0.0" in err
+        assert "github.com/kubernetes-sigs/headlamp/releases" in err
+
+    def test_a_release_in_the_text_report(self, capsys):
+        assert check.main(["cluster/headlamp"], self.released("headlamp", "v99.0.0")) == 0
+        out, err = capsys.readouterr()
+        assert "-> 99.0.0" in out and err == ""
+
+    def test_an_unreachable_upstream_and_an_unknown_name(self):
+        assert check.check("cluster/headlamp", FakeHttp()).failed
+        assert "unknown add-on" in check.check("cluster/nope", FakeHttp()).errors[0]
+
+    def test_they_are_asked_with_the_packages(self, monkeypatch, capsys):
+        monkeypatch.setattr(repo, "all_packages", lambda: [])
+        assert check.main([], FakeHttp()) == 1
+        assert capsys.readouterr().out.count("cluster/") == len(addons.ADDONS)

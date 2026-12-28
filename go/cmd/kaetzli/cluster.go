@@ -36,6 +36,8 @@ const clusterUsage = `kaetzli cluster: a Kubernetes cluster to keep, on this hos
   kaetzli cluster list
   kaetzli cluster kubectl [NAME] ARGS...
   kaetzli cluster kubeconfig [NAME]     the path of its admin kubeconfig
+  kaetzli cluster dashboard [NAME]      Headlamp in the browser, with a token to log in; it is
+                                        installed the first time (--remove: uninstall it)
   kaetzli cluster stop [NAME]           shut it down, workers first
   kaetzli cluster update [NAME] [--snapshot S] [--kubernetes 1.38|latest] [--no-copy]
                                         the newest snapshot and its Kubernetes, node by node
@@ -93,6 +95,7 @@ type spec struct {
 	API        int                 `json:"api"`
 	Publish    []cluster.Published `json:"publish,omitempty"`
 	Disable    []string            `json:"disable,omitempty"`
+	Dashboard  bool                `json:"dashboard,omitempty"`
 	Autostart  bool                `json:"autostart"`
 	Addons     string              `json:"addons,omitempty"` // a digest of the manifests applied
 }
@@ -173,6 +176,8 @@ func cmdCluster(args []string) {
 		noMore(rest)
 		mustCluster(name)
 		fmt.Println(kubeconfig(name))
+	case "dashboard":
+		clusterDashboard(args)
 	case "stop":
 		name, rest := clusterArg(args)
 		noMore(rest)
@@ -569,6 +574,9 @@ func (s spec) addresses(name string) {
 	fmt.Printf("kubeconfig   %s\n", kubeconfig(name))
 	if s.ingress() {
 		fmt.Printf("ingress      http %s:%d, https %s:%d\n", s.Listen, s.HTTP, s.Listen, s.HTTPS)
+	}
+	if s.Dashboard {
+		fmt.Printf("dashboard    kaetzli cluster dashboard%s\n", clusterHint(name))
 	}
 	for _, p := range s.Publish {
 		fmt.Printf("published    %s:%s\n", s.Listen, p)

@@ -83,6 +83,7 @@ func clusterUpdate(args []string) {
 	to.save(name)
 	fetchKubeconfig(name, to) // its certificate was renewed
 	to.applyAddons(name, members)
+	to.applyDashboard(name)
 	if to.CNI != "none" {
 		waitAddons(name, to)
 	}
@@ -309,6 +310,7 @@ func clusterRevert(args []string) {
 	}
 	// Ports, memory and autostart are the host's side, and stay as they are.
 	s.Snapshot, s.Kubernetes, s.Exts, s.Addons, s.Disable = was.Snapshot, was.Kubernetes, was.Exts, was.Addons, was.Disable
+	s.Dashboard = was.Dashboard
 	s.save(name)
 	say("cluster '%s' is as it was at '%s'", name, snap)
 	unlock()

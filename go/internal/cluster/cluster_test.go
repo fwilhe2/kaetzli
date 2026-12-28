@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -104,6 +105,34 @@ func TestManifests(t *testing.T) {
 		if len(all) == len(without) {
 			t.Errorf("--disable %s changes nothing", o)
 		}
+	}
+}
+
+// An admin logs in to it: the image is one version's, and only the account the launcher asks
+// for tokens of has rights.
+func TestTheDashboardsPodHasNoRights(t *testing.T) {
+	if !regexp.MustCompile(`(?m)^ +image: ghcr\.io/headlamp-k8s/headlamp:v[0-9]+\.[0-9]+\.[0-9]+$`).Match(Dashboard) {
+		t.Error("no pinned image")
+	}
+	bindings := 0
+	for _, doc := range strings.Split(string(Dashboard), "\n---\n") {
+		if !strings.Contains(doc, "Binding\n") {
+			if !strings.Contains(doc, "namespace: "+DashboardNamespace) && !strings.Contains(doc, "kind: Namespace\nmetadata:\n  name: "+DashboardNamespace) {
+				t.Errorf("--remove would leave this behind:\n%s", doc)
+			}
+			continue
+		}
+		bindings++
+		_, subjects, _ := strings.Cut(doc, "\nsubjects:\n")
+		if subjects != "  - kind: ServiceAccount\n    name: admin\n    namespace: "+DashboardNamespace || !strings.Contains(doc, "  name: "+DashboardBinding+"\n") {
+			t.Errorf("bound to more than the admin account:\n%s", doc)
+		}
+	}
+	if bindings != 1 {
+		t.Errorf("%d role bindings", bindings)
+	}
+	if bytes.Contains(Dashboard, []byte("unsafe-use-service-account-token")) || !bytes.Contains(Dashboard, []byte("\n      serviceAccountName: headlamp\n")) {
+		t.Error("the pod has another account's rights")
 	}
 }
 
