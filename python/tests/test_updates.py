@@ -339,7 +339,10 @@ class TestPins:
 
     def test_every_manifest_is_asked_about(self):
         manifests = {f"cluster/{p.stem}" for p in (repo.ROOT / pins.ADDONS).glob("*.yaml")}
-        assert manifests == {n for n in pins.PINS if n.startswith("cluster/")}
+        # The version Traefik is built with, not the newest: TestTheGatewayAPIIsTraefiks.
+        follows = {"cluster/gateway-api"}
+        assert follows < manifests
+        assert manifests - follows == {n for n in pins.PINS if n.startswith("cluster/")}
 
     def test_every_pin_has_one_version(self):
         for name in pins.PINS:
