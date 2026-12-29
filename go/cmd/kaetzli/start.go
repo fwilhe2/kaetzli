@@ -364,7 +364,7 @@ func cmdStart(args []string) {
 		b.writePid(pid)
 		say("'%s' started (pid %d, %s)", name, pid, b.describe())
 
-		werr := waitUp(dir, p.SSH, log)
+		werr := waitUp(dir, pid, p.SSH, log)
 		if werr == nil && b.c.Health != "" {
 			say("waiting for the health check: %s", b.c.Health)
 			werr = healthy(context.Background(), dir, b.c.Health, startTimeout())
@@ -549,7 +549,7 @@ func startTimeout() time.Duration {
 // waitUp waits for the guest's sshd to let root in: nil once it does, else why not. A
 // kernel panic on the console ends the wait at once: qemu outlives it and its port
 // forward still accepts, so a probe would only ever time out.
-func waitUp(dir string, port int, log string) error {
+func waitUp(dir string, pid, port int, log string) error {
 	timeout := startTimeout()
 	until := time.Now().Add(timeout)
 	where := fmt.Sprintf("on 127.0.0.1:%d", port)
@@ -562,7 +562,7 @@ func waitUp(dir string, port int, log string) error {
 			fmt.Println(" up")
 			return nil
 		}
-		if _, ok := running(dir); !ok {
+		if exited(pid) {
 			fmt.Println()
 			return errors.New("qemu exited")
 		}

@@ -90,6 +90,14 @@ func lock(dir string) bool {
 
 func unlock() { held.Close() }
 
+// exited says whether qemu, a child of this process, has ended. Its parent is told so by the
+// kernel; running only infers it from a command line, and one unreadable moment under load
+// would condemn a good snapshot.
+func exited(pid int) bool {
+	done, err := syscall.Wait4(pid, nil, syscall.WNOHANG, nil)
+	return done == pid || err != nil && !alive(pid)
+}
+
 // allocated is what a sparse file takes on the disk.
 func allocated(st os.FileInfo) int64 { return st.Sys().(*syscall.Stat_t).Blocks * 512 }
 
