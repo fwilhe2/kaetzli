@@ -54,7 +54,8 @@ systemctl start web
 ```
 
 For a rootless one, log in as `user`, put the file in `~/.config/containers/systemd/` with
-`WantedBy=default.target`, and run `loginctl enable-linger user` once as root.
+`WantedBy=default.target`, and use `systemctl --user`. Run `loginctl enable-linger user` once as
+root, so that it starts without a login.
 
 ## Services and kernel settings
 
