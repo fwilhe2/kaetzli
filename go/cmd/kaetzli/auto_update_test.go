@@ -124,6 +124,49 @@ func TestAnAutoUpdateThatGoesBackIsAFailure(t *testing.T) {
 	h.ok("stop", "dev")
 }
 
+func TestAFailedAutoUpdateIsReported(t *testing.T) {
+	t.Parallel()
+	h := newAutoHost(t)
+	h.ok("start", "dev", "--size", "1M", "--health", "is-it-well")
+	h.ok("auto-update", "on", "dev", "--on-failure", `cat > "$STUB/told"`)
+	if m, err := os.Stat(filepath.Join(h.home, "auto-update.json")); err != nil || m.Mode().Perm() != 0o600 {
+		t.Errorf("the command may hold a token, and others can read it: %v %v", m.Mode(), err)
+	}
+	h.want(h.ok("auto-update"), "on failure")
+	h.ok("auto-update", "run", "--now")
+	if _, err := os.Stat(h.stub("told")); err == nil {
+		t.Error("told of a run that went well")
+	}
+	if out := h.ok("list"); strings.Contains(out, "auto-update") {
+		t.Errorf("list warns of a run that went well:\n%s", out)
+	}
+
+	h.cached(snapB)
+	h.env = append(h.env, "KAETZLI_RELEASES=file://"+h.stub("mirror"), "TIMEOUT=2")
+	h.latest(snapB)
+	h.sick(snapB)
+	h.refused("went back to "+snapG, "auto-update", "run", "--now")
+	told := h.read(h.stub("told"))
+	h.want(told, "'dev' went back to "+snapG, "its health check")
+	if strings.Contains(told, "machines after it") {
+		t.Errorf("there is one machine:\n%s", told)
+	}
+	h.want(h.ok("list"), "warning: the last auto-update failed", "went back to "+snapG)
+
+	// Remembered, and replaced; one that fails is said so, and does not hide the report.
+	h.ok("auto-update", "on", "dev", "--window", "01:00-02:00")
+	h.want(h.ok("auto-update"), "on failure")
+	h.ok("auto-update", "on", "dev", "--on-failure", "echo no route >&2; exit 3")
+	h.latest("20260103.000000-3") // which cannot be fetched
+	h.refused("no route", "auto-update", "run", "--now")
+	h.want(h.ok("auto-update"), "could not be fetched", "--on-failure command failed: exit status 3")
+	h.ok("auto-update", "on", "dev", "--on-failure", "")
+	if out := h.ok("auto-update"); strings.Contains(out, "on failure") {
+		t.Errorf("not taken away:\n%s", out)
+	}
+	h.ok("stop", "dev")
+}
+
 // What cannot be reached tonight must not keep a machine from what was fetched before.
 func TestAnAutoUpdateWithoutReleasesUsesTheCacheAndFails(t *testing.T) {
 	t.Parallel()

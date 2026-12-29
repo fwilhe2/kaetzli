@@ -201,10 +201,13 @@ To have a machine updated without you:
 kaetzli restart dev --health 'systemctl is-active web'   # optional: what has to work afterwards
 kaetzli auto-update on dev --window 04:00-06:00          # and --min-age 3d, for a lag
 kaetzli auto-update                                      # the schedule, and how the last run went
+kaetzli auto-update on dev --on-failure 'curl -sfd @- https://ntfy.example/kaetzli'
 ```
 
 Once a day it fetches the newest release and, within the window, restarts the machine if it is on
-an older one. An update that does not come up goes back, `/var` included. Stopped and pinned
+an older one. An update that does not come up goes back, `/var` included. If a run
+fails, `--on-failure` runs a command on the host with the report on its standard input
+(`mail -s kaetzli you`, `notify-send kaetzli "$(cat)"`), and `kaetzli list` says so. Stopped and pinned
 machines are left alone; clusters have `kaetzli cluster update`. Options for one boot
 (`--credential`, `--init`, `-- ARGS`) are not repeated, and the launcher does not update itself.
 

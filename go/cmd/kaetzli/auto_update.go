@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -21,7 +23,7 @@ import (
 // check, and the way back with /var.
 
 const autoUsage = `usage: kaetzli auto-update                 what is scheduled, and how the last run went
-       kaetzli auto-update on [NAME] [--window 04:00-06:00] [--min-age 3d|0d]
+       kaetzli auto-update on [NAME] [--window 04:00-06:00] [--min-age 3d|0d] [--on-failure CMD|'']
        kaetzli auto-update off [NAME]
        kaetzli auto-update run [--now]     what the schedule runs; --now: outside the window too`
 
@@ -34,6 +36,7 @@ const agentLabel = "io.github.fwilhe2.kaetzli.auto-update"
 type schedule struct {
 	Window string   `json:"window"`
 	MinAge string   `json:"min_age,omitempty"`
+	Tell   string   `json:"on_failure,omitempty"` // a command on the host that gets a failed run's report
 	Last   *lastRun `json:"last,omitempty"`
 }
 
@@ -49,6 +52,15 @@ func readSchedule() schedule {
 	s := schedule{Window: "04:00-06:00"}
 	_ = readJSON(scheduleFile(), &s)
 	return s
+}
+
+// save writes it for the user alone: the command may have a token in it.
+func (s schedule) save() error {
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(scheduleFile(), append(b, '\n'), 0o600)
 }
 
 func cmdAutoUpdate(args []string) {
@@ -97,6 +109,8 @@ func autoOn(args []string) {
 			if s.MinAge = rest[1]; age == 0 {
 				s.MinAge = ""
 			}
+		case "--on-failure":
+			s.Tell = strings.TrimSpace(rest[1])
 		default:
 			die(autoUsage)
 		}
@@ -118,7 +132,7 @@ func autoOn(args []string) {
 	if err := canSchedule(); err != nil {
 		die("cannot schedule it: %v", err)
 	}
-	must(writeJSON(scheduleFile(), s))
+	must(s.save())
 	must(setSchedule(w))
 	setAutoUpdate(name, true)
 	say("'%s' is updated by itself: every day in %s, host time, restarted only for a new snapshot", name, s.Window)
@@ -179,6 +193,9 @@ func autoStatus() {
 		fmt.Printf("snapshots   at least %s old\n", s.MinAge)
 	}
 	fmt.Printf("machines    %s\n", strings.Join(names, " "))
+	if s.Tell != "" {
+		fmt.Printf("on failure  %s\n", s.Tell)
+	}
 	if s.Last == nil {
 		fmt.Println("last run    none yet")
 		return
@@ -224,7 +241,7 @@ func autoRun(now bool) {
 		}
 	}
 
-	for _, n := range names {
+	for i, n := range names {
 		from, to := autoStep(n)
 		if to == "" {
 			continue
@@ -239,26 +256,60 @@ func autoRun(now bool) {
 		if on, _ := booted(n); err != nil {
 			report(false, "'%s' was not updated to %s: kaetzli restart failed", n, to)
 		} else if on != to {
-			report(false, "'%s' went back to %s: %s did not come up", n, on, to)
+			why := "did not come up"
+			if configs[n].Health != "" {
+				why += ", or its health check did not pass"
+			}
+			report(false, "'%s' went back to %s: %s %s", n, on, to, why)
 		} else {
 			report(true, "'%s' went from %s to %s", n, from, to)
 			continue
 		}
 		// What failed on one machine may on the next.
-		report(false, "the machines after it were left as they are")
+		if after := names[i+1:]; len(after) > 0 {
+			report(false, "not looked at after that: %s", strings.Join(after, " "))
+		}
 		break
 	}
 	if len(last.Report) == 0 {
 		report(true, "nothing to do")
 	}
+	if !last.OK && s.Tell != "" {
+		if err := tell(s.Tell, last.Report); err != nil {
+			report(false, "the --on-failure command failed: %v", err)
+		}
+	}
 	// As it is now: on or off may have changed it meanwhile.
 	if isFile(scheduleFile()) {
 		s = readSchedule()
 		s.Last = &last
-		must(writeJSON(scheduleFile(), s))
+		must(s.save())
 	}
 	if !last.OK {
 		os.Exit(1)
+	}
+}
+
+// tell runs the user's command, on the host, with the report on its standard input.
+func tell(command string, report []string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	cmd.Stdin = strings.NewReader("kaetzli auto-update failed:\n" + strings.Join(report, "\n") + "\n")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return errors.New("not done after a minute")
+	}
+	return err
+}
+
+// warnAutoUpdate is list's word on a last run that failed.
+func warnAutoUpdate() {
+	if s := readSchedule(); s.Last != nil && !s.Last.OK {
+		fmt.Fprintf(os.Stderr, "warning: the last auto-update failed, %s: %s (kaetzli auto-update)\n",
+			s.Last.At.Local().Format("2006-01-02 15:04"), strings.Join(s.Last.Report, "; "))
 	}
 }
 

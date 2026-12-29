@@ -72,8 +72,8 @@ Version skew is the largest of them.
 
 1. **Unattended updates** (done). `kaetzli auto-update` has a timer of the user's systemd, or a
    launchd agent on macOS, fetch, verify and restart, one machine at a time and only in its
-   window. It stops at the first machine that does not come up on the new snapshot. Nobody is
-   told of a failure: `kaetzli auto-update` and the journal show it. On macOS it runs only while
+   window. It stops at the first machine that does not come up on the new snapshot, and hands a
+   failure to the user's `--on-failure` command. On macOS it runs only while
    the user is logged in.
 2. **Rollback after an application failure** (done). The launcher returns to the previous
    snapshot if the new one fails to boot, SSH does not become available before the

@@ -663,6 +663,7 @@ func cmdList() {
 		}
 		fmt.Printf("%-16s %-8s %-6s %-28s %s\n", n, state, port, img, orNone(strings.Join(c.Exts, ",")))
 	}
+	warnAutoUpdate()
 }
 
 func cmdInfo(args []string) {
@@ -1128,7 +1129,8 @@ const usage = `kaetzli: kaetzli virtual machines, from the latest snapshot relea
                                    boot it at their next start, and go back to their last good one, /var
                                    included, if it does not come up
   kaetzli auto-update [on|off [NAME]] [--window 04:00-06:00] [--min-age 3d]
-                                   do both by itself, every day, for the machines that are on
+                                   do both by itself, every day, for the machines that are on;
+                                   --on-failure CMD: gets the report if that fails
   kaetzli rollback [NAME] [--var]  pin NAME to the snapshot before the one it boots; --var: to the
                                    one before its last update, with /var as it was then
   kaetzli snapshot [NAME [SNAPSHOT]]
