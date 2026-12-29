@@ -1,0 +1,89 @@
+From 07c7e7021aeaaea651ad05401d1ce36fe98a5223 Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Tue, 29 Dec 2026 00:21:06 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog           | 30 ++++++++++++++++++++++++++++++
+ gcc/DATESTAMP           |  2 +-
+ gcc/testsuite/ChangeLog | 25 +++++++++++++++++++++++++
+ 3 files changed, 56 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index b5b0c314db8c..e4d75acd84b2 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,33 @@
++2026-12-28  Xi Ruoyao  <xry111@xry111.site>
++
++	Backported from master:
++	2026-12-28  Xi Ruoyao  <xry111@xry111.site>
++
++	* config/loongarch/sync.md (atomic_loadti_lsx): Check
++	loongarch_16b_atomic_lock_free_p.
++	(atomic_loadti): Likewise.
++
++2026-12-28  Uros Bizjak  <ubizjak@gmail.com>
++
++	Backported from master:
++	2026-12-27  Uros Bizjak  <ubizjak@gmail.com>
++
++	PR target/129974
++	* config/i386/i386.md (AND with mode mask -> zero extension
++	splitter): Do not narrow volatile memory operand.  Load it to
++	the destination register and zero extend the register instead.
++
++2026-12-28  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-28  liuhongt  <hongtao.liu@intel.com>
++
++	PR target/129918
++	* config/i386/i386.md (*dec_cmov<mode>): Mark operand 0 as
++	earlyclobber.
++	(mov/dec/cmov peephole2 #2): Check that operand 3 doesn't use
++	operand 1.
++
+ 2026-12-26  liuhongt  <hongtao.liu@intel.com>
+ 
+ 	Backported from master:
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 3c6bd5301e9b..aa6c1fed69f3 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261228
++20261229
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index d1cf1ec08159..646ec1297d70 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,28 @@
++2026-12-28  Xi Ruoyao  <xry111@xry111.site>
++
++	Backported from master:
++	2026-12-28  Xi Ruoyao  <xry111@xry111.site>
++
++	* gcc.target/loongarch/atomic-loadti-no-scq.c: New test.
++
++2026-12-28  Uros Bizjak  <ubizjak@gmail.com>
++
++	Backported from master:
++	2026-12-27  Uros Bizjak  <ubizjak@gmail.com>
++
++	PR target/129974
++	* gcc.target/i386/pr129974-1.c: New test.
++	* gcc.target/i386/pr129974-2.c: New test.
++
++2026-12-28  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-28  liuhongt  <hongtao.liu@intel.com>
++
++	PR target/129918
++	* gcc.dg/rtl/x86_64/pr129918.c: New test.
++	* gcc.dg/torture/pr129918.c: New test.
++
+ 2026-12-27  Paul Thomas  <pault@gcc.gnu.org>
+ 
+ 	Backported from master:

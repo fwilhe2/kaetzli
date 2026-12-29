@@ -1,0 +1,66 @@
+From 07578858f45e65f982c9c67c4246dda251c040e4 Mon Sep 17 00:00:00 2001
+From: Xi Ruoyao <xry111@xry111.site>
+Date: Fri, 4 Dec 2026 16:36:47 +0000
+Subject: [PATCH] LoongArch: don't use lock-free TImode atomic load if sc.q is
+ not available
+
+When sc.q is not available, we'll end up mixing lock-based TImode
+cmpxchg etc. with lock-free load, breaking the atomicity.
+
+gcc/
+
+	* config/loongarch/sync.md (atomic_loadti_lsx): Check
+	loongarch_16b_atomic_lock_free_p.
+	(atomic_loadti): Likewise.
+
+gcc/testsuite/ChangeLog:
+
+	* gcc.target/loongarch/atomic-loadti-no-scq.c: New test.
+
+(cherry picked from commit 4fc69691d70a42254f91d613e1ae7ac0d44caad2)
+---
+ gcc/config/loongarch/sync.md                         |  4 ++--
+ .../gcc.target/loongarch/atomic-loadti-no-scq.c      | 12 ++++++++++++
+ 2 files changed, 14 insertions(+), 2 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.target/loongarch/atomic-loadti-no-scq.c
+
+diff --git a/gcc/config/loongarch/sync.md b/gcc/config/loongarch/sync.md
+index de7b9eb890b3..241122fdc1e5 100644
+--- a/gcc/config/loongarch/sync.md
++++ b/gcc/config/loongarch/sync.md
+@@ -152,7 +152,7 @@
+           [(match_operand:TI 1 "memory_operand" "m")
+ 	   (match_operand:SI 2 "const_int_operand")] ;; model
+ 	  UNSPEC_ATOMIC_LOAD))]
+-  "ISA_HAS_LSX && TARGET_64BIT"
++  "loongarch_16b_atomic_lock_free_p ()"
+ {
+   enum memmodel model = memmodel_base (INTVAL (operands[2]));
+ 
+@@ -175,7 +175,7 @@
+   [(match_operand:TI 0 "register_operand" "=r")
+    (match_operand:TI 1 "memory_operand"   "m")
+    (match_operand:SI 2 "const_int_operand")]
+-  "ISA_HAS_LSX && TARGET_64BIT"
++  "loongarch_16b_atomic_lock_free_p ()"
+ {
+   rtx vr = gen_reg_rtx (V2DImode);
+ 
+diff --git a/gcc/testsuite/gcc.target/loongarch/atomic-loadti-no-scq.c b/gcc/testsuite/gcc.target/loongarch/atomic-loadti-no-scq.c
+new file mode 100644
+index 000000000000..7f544586226b
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/loongarch/atomic-loadti-no-scq.c
+@@ -0,0 +1,12 @@
++/* { dg-do compile { target { loongarch64*-*-* } } } */
++/* { dg-options "-O2 -mlsx -mno-scq" } */
++/* { dg-final { scan-assembler-not "vld" } } */
++/* { dg-final { scan-assembler "__atomic_load_16" } } */
++
++typedef unsigned __int128 u128;
++
++u128
++load_u128 (u128 *ptr)
++{
++  return __atomic_load_n (ptr, __ATOMIC_RELAXED);
++}
