@@ -254,6 +254,7 @@ Look after it, and delete it when done:
 ```sh
 kaetzli cluster up lab --workers 3      # `up` also changes a cluster: workers, ports, memory
 kaetzli cluster dashboard lab           # Headlamp in the browser
+kaetzli cluster ssh lab worker-1        # a root shell on a node
 kaetzli cluster backup lab              # etcd, keys and volumes; `cluster restore FILE`
 kaetzli cluster update lab              # the newest image and Kubernetes, node by node
 kaetzli cluster rm lab

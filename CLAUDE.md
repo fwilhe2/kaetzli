@@ -242,7 +242,7 @@ go run ./go/cmd/kaetzli auto-update [on|off|run [--now]] [name]  # machines upda
 go run ./go/cmd/kaetzli run --rm --image output  # once, console here (Ctrl-a x); --init /bin/bash
 ./tools/demo.sh [reset]               # fresh `kaetzli-demo` machine: verity, identity, sysext, a container
 ./tools/k8s-demo.py up|ps|kubectl|ssh|restart|down  # 3-node cluster, this checkout's build if any
-go run ./go/cmd/kaetzli cluster up|status|dashboard|update|backup|restore|snapshot|revert ... [name]  # a cluster to keep, of launcher machines; --image output
+go run ./go/cmd/kaetzli cluster up|status|ssh|dashboard|update|backup|restore|snapshot|revert ... [name]  # a cluster to keep, of launcher machines; --image output
 ./tools/build-extension.sh sysext|confext <name> <dir>  # → output/extensions|confexts/<name>.raw
 ./tools/build-disk.sh [--cloud openstack] [--bus scsi] [--var-size N|0] [--ssh-key K] [--append A]  # UEFI disk: ESP+UKI, root, blank /var (raw, qcow2)
 ./tools/sign-uki.sh [--key K --cert C] [--ext a,b [--var]] [UKI]  # → output/secureboot/: signed UKI + OVMF (the launcher's Go code)

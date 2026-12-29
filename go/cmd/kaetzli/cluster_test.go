@@ -439,3 +439,32 @@ func TestClusterOptionsThatMakeNoSense(t *testing.T) {
 	h.ok("rm", "lab-router", "--yes")
 	h.refused("qemu 8.0 or newer", up("--image", h.img, "--listen", "127.0.0.1")...)
 }
+
+func TestAShellOnANode(t *testing.T) {
+	t.Parallel()
+	h := newClusterHost(t)
+	h.refused("no cluster 'home'", "cluster", "ssh")
+	h.newCluster("--workers", "1")
+	last := func(machine string) string {
+		lines := strings.Split(strings.TrimSpace(h.read(h.stub("asked."+machine))), "\n")
+		return lines[len(lines)-1]
+	}
+	for _, c := range []struct{ machine, args, want string }{
+		{"lab-control-1", "", "KUBECONFIG=/etc/kubernetes/admin.conf"},
+		{"lab-control-1", "control uptime", "-l root kaetzli uptime"},
+		{"lab-worker-1", "worker-1", "-l root kaetzli"},
+		{"lab-worker-1", "lab-worker-1 crictl ps -a", "-l root kaetzli crictl ps -a"},
+		{"lab-router", "router ip route", "-l root kaetzli ip route"},
+	} {
+		h.ok(append([]string{"cluster", "ssh", "lab"}, strings.Fields(c.args)...)...)
+		if got := last(c.machine); !strings.Contains(got, c.want) {
+			t.Errorf("%q asked %s for %q, not %q", c.args, c.machine, got, c.want)
+		}
+	}
+	h.ok("cluster", "shell", "lab", "worker-1", "true")
+	h.refused("control-1, worker-1, router", "cluster", "ssh", "lab", "worker-2")
+	h.refused("control-1, worker-1, router", "cluster", "ssh", "lab", "uptime") // not run as root on a guess
+	h.refused("no cluster 'lob'", "cluster", "ssh", "lob", "worker-1")
+	h.ok("cluster", "stop", "lab")
+	h.refused("kaetzli cluster up lab", "cluster", "ssh", "lab", "worker-1")
+}

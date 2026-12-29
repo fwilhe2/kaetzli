@@ -11,6 +11,7 @@ take 11.4 GB of RAM (`--workers 1 --worker-mem 2048` for a small host).
 kaetzli cluster up                      # a cluster "home", with two workers
 kaetzli cluster kubectl get nodes
 kaetzli cluster status
+kaetzli cluster ssh worker-1            # a root shell on a node; without one, on the control plane
 ```
 
 `up` is also how to change it. It makes what is missing, starts what is stopped, and leaves the
@@ -159,7 +160,8 @@ including for the CKA, CKAD, CKS and CKNE exams. Make one beside your real one:
 
 ```sh
 kaetzli cluster up lab --cni calico --ext debug --no-autostart
-kaetzli ssh --root lab-control-1        # /etc/kubernetes/manifests, etcd, crictl, journalctl
+kaetzli cluster ssh lab                 # root on the control plane: manifests, etcd, crictl, kubectl
+kaetzli cluster ssh lab worker-1        # on a worker
 kaetzli cluster snapshot lab clean      # then break something
 kaetzli cluster revert lab clean        # and have it back
 ```

@@ -35,6 +35,9 @@ const clusterUsage = `kaetzli cluster: a Kubernetes cluster to keep, on this hos
   kaetzli cluster status [NAME]         its machines, nodes and addresses
   kaetzli cluster list
   kaetzli cluster kubectl [NAME] ARGS...
+  kaetzli cluster ssh [NAME] [NODE [COMMAND...]]
+                                        a root shell on the control plane, or on NODE: worker-1,
+                                        router, ... (also: shell)
   kaetzli cluster kubeconfig [NAME]     the path of its admin kubeconfig
   kaetzli cluster dashboard [NAME]      Headlamp in the browser, with a token to log in; it is
                                         installed the first time (--remove: uninstall it)
@@ -50,7 +53,7 @@ const clusterUsage = `kaetzli cluster: a Kubernetes cluster to keep, on this hos
   kaetzli cluster revert NAME S         and go back
   kaetzli cluster rm [NAME] [--yes]     delete it and its data
 
-NAME defaults to home. A shell on a node: kaetzli ssh --root home-worker-1. Options, remembered:
+NAME defaults to home. Options, remembered:
 
   --workers N                  default 2; 0 runs the apps on the control plane
   --worker-mem MB              default 4096   --control-mem MB   default 3072
@@ -171,6 +174,8 @@ func cmdCluster(args []string) {
 		clusterList()
 	case "kubectl":
 		clusterKubectl(args)
+	case "ssh", "shell":
+		clusterShell(args)
 	case "kubeconfig":
 		name, rest := clusterArg(args)
 		noMore(rest)
