@@ -148,9 +148,14 @@ name exists. For a backup every night, add a line like this to `crontab -e`:
 
 ## Start with the host
 
-On a host with systemd, the cluster starts at boot and is shut down with the host, by a
-systemd unit of your user (`kaetzli-cluster-home.service`). `kaetzli cluster up --no-autostart`
-turns that off. After a restart, apps can take a minute to answer again. `kubectl get pods` may then
+A cluster stays off after the host restarts, until you run `kaetzli cluster up`. Shut it down before
+the host, with `kaetzli cluster stop`. To have both done for you, on a host with systemd:
+
+```sh
+kaetzli cluster up --autostart          # remembered; --no-autostart turns it off
+```
+
+This installs a systemd unit of your user (`kaetzli-cluster-home.service`). After a restart, apps can take a minute to answer again. `kubectl get pods` may then
 also list the pods from before it as `Completed` or `Error`; they are only a record.
 
 ## Practise on it
@@ -159,7 +164,7 @@ The nodes are ordinary kubeadm nodes with root access, so the cluster is suitabl
 including for the CKA, CKAD, CKS and CKNE exams. Make one beside your real one:
 
 ```sh
-kaetzli cluster up lab --cni calico --ext debug --no-autostart
+kaetzli cluster up lab --cni calico --ext debug
 kaetzli cluster ssh lab                 # root on the control plane: manifests, etcd, crictl, kubectl
 kaetzli cluster ssh lab worker-1        # on a worker
 kaetzli cluster snapshot lab clean      # then break something

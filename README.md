@@ -235,7 +235,7 @@ first release that has the `cluster` command), and make a cluster named `lab`:
 
 ```sh
 go install ./go/cmd/kaetzli             # into ~/go/bin; have it on PATH
-kaetzli cluster up lab --workers 2 --worker-mem 2048 --no-autostart
+kaetzli cluster up lab --workers 2 --worker-mem 2048
 kaetzli cluster status lab              # its machines, and the ports of the ingress
 ```
 
@@ -260,8 +260,8 @@ kaetzli cluster update lab              # the newest image and Kubernetes, node 
 kaetzli cluster rm lab
 ```
 
-Without a name, the commands use a cluster called `home`, and without `--no-autostart` it starts
-with the host. See [Kubernetes cluster at home](docs/guides/cluster.md) for ports 80 and 443,
+Without a name, the commands use a cluster called `home`. `kaetzli cluster up --autostart` has it
+start and stop with the host. See [Kubernetes cluster at home](docs/guides/cluster.md) for ports 80 and 443,
 storage, backups and exam practice.
 
 ## System extensions

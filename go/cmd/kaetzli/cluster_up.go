@@ -413,10 +413,10 @@ func clusterUp(name string, o clusterOptions, from *archive) {
 // bareHelp is where to begin with a cluster that is not one yet.
 func bareHelp(name string) {
 	fmt.Printf("The machines are yours to make a cluster of. For example:\n\n"+
-		"   kaetzli ssh --root %s\n"+
+		"   kaetzli cluster ssh %s\n"+
 		"   kubeadm init --control-plane-endpoint %s:%d --upload-certs --pod-network-cidr %s\n\n"+
 		"%s:%d is the router's, and leads to every node with an API server that is ready.\n",
-		cluster.ControlNode(name).Name, cluster.RouterIP, cluster.APIPort, cluster.PodCIDR, cluster.RouterIP, cluster.APIPort)
+		name, cluster.RouterIP, cluster.APIPort, cluster.PodCIDR, cluster.RouterIP, cluster.APIPort)
 }
 
 func clusterHint(name string) string {
@@ -441,7 +441,7 @@ func newSpec(name string, o clusterOptions, from *archive) spec {
 		}
 	}
 	s := spec{Workers: 2, ControlMem: "3072", WorkerMem: "4096", CPUs: "2", Size: "64G", HTTP: 80, HTTPS: 443,
-		CNI: "flannel", Kubernetes: "kubernetes", Listen: "0.0.0.0", APIListen: "127.0.0.1", Autostart: true}
+		CNI: "flannel", Kubernetes: "kubernetes", Listen: "0.0.0.0", APIListen: "127.0.0.1"}
 	if from != nil {
 		s = from.info.Spec
 		s.Addons, s.Image, s.Snapshot = "", "", from.info.Spec.Snapshot

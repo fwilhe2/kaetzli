@@ -86,10 +86,10 @@ func (h *host) machines() string {
 	return strings.Join(names, " ")
 }
 
-// up is cluster up without the host's systemd, on ports nothing else has.
+// up is cluster up, on ports nothing else has.
 func (h *host) up(args ...string) string {
 	h.t.Helper()
-	return h.ok(append([]string{"cluster", "up", "lab", "--no-autostart"}, args...)...)
+	return h.ok(append([]string{"cluster", "up", "lab"}, args...)...)
 }
 
 func (h *host) newCluster(args ...string) string {
@@ -168,7 +168,7 @@ func TestAnUpCutShortIsFinishedByTheNext(t *testing.T) {
 	t.Parallel()
 	h := newClusterHost(t)
 	h.write(h.stub("broken"), "", 0o644)
-	h.refused("on lab-control-1", "cluster", "up", "lab", "--no-autostart", "--image", h.img, "--listen", "127.0.0.1", "--workers", "1")
+	h.refused("on lab-control-1", "cluster", "up", "lab", "--image", h.img, "--listen", "127.0.0.1", "--workers", "1")
 	if err := os.Remove(h.stub("broken")); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestABackupHasEveryNodeAndIsTheUsersAlone(t *testing.T) {
 		_ = os.Remove(h.stub("formed." + m))
 	}
 	h.refused("has volumes of 1 workers", "cluster", "restore", file, "--image", h.img, "--workers", "0")
-	if out := h.ok("cluster", "restore", file, "--image", h.img, "--no-autostart"); !strings.Contains(out, "kaetzli cluster dashboard lab") {
+	if out := h.ok("cluster", "restore", file, "--image", h.img); !strings.Contains(out, "kaetzli cluster dashboard lab") {
 		t.Errorf("restored without its dashboard:\n%s", out)
 	}
 	router := h.read(h.stub("argv.lab-router"))
@@ -421,7 +421,7 @@ func TestClusterOptionsThatMakeNoSense(t *testing.T) {
 	t.Parallel()
 	h := newClusterHost(t)
 	up := func(args ...string) []string {
-		return append([]string{"cluster", "up", "lab", "--no-autostart"}, args...)
+		return append([]string{"cluster", "up", "lab"}, args...)
 	}
 	h.refused("from 0 to 16", up("--workers", "17")...)
 	h.refused("not a cluster name", "cluster", "up", "../x")
@@ -467,4 +467,17 @@ func TestAShellOnANode(t *testing.T) {
 	h.refused("no cluster 'lob'", "cluster", "ssh", "lob", "worker-1")
 	h.ok("cluster", "stop", "lab")
 	h.refused("kaetzli cluster up lab", "cluster", "ssh", "lab", "worker-1")
+}
+
+// It takes ports and gigabytes of memory at every boot: only for who asks.
+func TestAClusterStartsWithTheHostOnlyIfAsked(t *testing.T) {
+	t.Parallel()
+	h := newClusterHost(t)
+	if out := h.newCluster("--workers", "0"); strings.Contains(out, "with the host") {
+		t.Errorf("tried to, unasked:\n%s", out)
+	}
+	if out := h.ok("cluster", "status", "lab"); strings.Contains(out, "autostart") {
+		t.Errorf("status:\n%s", out)
+	}
+	h.refused("--autostart: ", "cluster", "up", "lab", "--autostart") // the test binary will not last
 }

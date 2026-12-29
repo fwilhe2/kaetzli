@@ -66,7 +66,7 @@ NAME defaults to home. Options, remembered:
   --listen ADDRESS             where those listen (default 0.0.0.0, the whole network)
   --api-listen ADDRESS         where the Kubernetes API does (default 127.0.0.1)
   --disable a,b                without traefik or metrics-server (none: with both)
-  --autostart | --no-autostart start with the host, and shut down with it (Linux; default on)
+  --autostart | --no-autostart start with the host, and shut down with it (Linux; default off)
 
 For a new cluster: --size 64G (each node's disk, sparse), --snapshot NAME, --image DIR, and
 
