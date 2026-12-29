@@ -334,6 +334,13 @@ func mustAsk(name, script string) string {
 
 const kubectlRoot = "kubectl --kubeconfig=/etc/kubernetes/admin.conf "
 
+// apply applies manifests, on the server: the client's way keeps a copy of each object in an
+// annotation, which the Gateway API's definitions are about to outgrow. What was applied the
+// other way before, kubectl takes over.
+func apply(name string, manifests []byte) error {
+	return guest(cluster.ControlNode(name).Name, kubectlRoot+"apply --server-side --force-conflicts -f -", bytes.NewReader(manifests), nil)
+}
+
 // kube runs kubectl on the control plane; args are for its shell.
 func kube(name, args string) (string, error) {
 	return ask(cluster.ControlNode(name).Name, kubectlRoot+args)

@@ -43,6 +43,25 @@ spec:
           - {path: /, pathType: Prefix, backend: {service: {name: notes, port: {number: 80}}}}
 ```
 
+Or a route of the [Gateway API](https://gateway-api.sigs.k8s.io/), Ingress's successor. The cluster has one
+Gateway, `traefik`, for routes from every namespace, over HTTP and HTTPS:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: notes
+spec:
+  parentRefs: [{name: traefik, namespace: traefik}]
+  hostnames: [notes.home.arpa]
+  rules:
+    - backendRefs: [{name: notes, port: 80}]
+```
+
+HTTPS has a self-signed certificate either way, which browsers warn about. With routes in the cluster, a
+reverse proxy in front has to send the host name in TLS too (nginx: `proxy_ssl_server_name on;`), or
+Ingresses answer 421.
+
 Linux reserves ports below 1024 for root. Until you allow them, a new cluster uses 8080 and
 8443:
 
@@ -151,7 +170,7 @@ kaetzli cluster revert lab clean        # and have it back
 | Installing a CNI plugin (Cilium, ...) | `--cni none` |
 | `kubeadm init`, `join` and a highly available control plane | `--bare`: machines with kubelet, containerd and kubeadm, and nothing done. `10.77.0.1:6443` leads to every API server that is ready |
 | Another minor version | `--kubernetes 1.37`, if the snapshot has it. `cluster update lab --kubernetes latest` upgrades it |
-| Other ingress controllers, the Gateway API | `--disable traefik` |
+| Other ingress and Gateway controllers | `--disable traefik`. If the cluster had Traefik, the Gateway API's definitions stay, and your routes with them |
 | Packet captures | `--ext debug`: tcpdump, strace, socat |
 
 What differs from the exams' machines:

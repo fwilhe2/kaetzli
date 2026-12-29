@@ -48,6 +48,8 @@ PINS = {
     "cluster/metrics-server": _addon(
         "metrics-server", "metrics-server/metrics-server", "kubernetes-sigs/metrics-server"
     ),
+    # The Gateway API's definitions beside it are not here: they are the version this Traefik is
+    # built with, held by TestTheGatewayAPIIsTraefiks.
     "cluster/traefik": _addon("traefik", "library/traefik", "traefik/traefik"),
     # Not agnhost's newest, but the one the Kubernetes we ship is tested with.
     "demo/agnhost": Pin(

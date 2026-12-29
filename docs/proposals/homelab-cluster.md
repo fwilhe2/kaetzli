@@ -11,11 +11,10 @@ Each has a proposal of its own, in the order they are worth doing:
 | | Proposal | Project | Why | Needs first |
 | --- | --- | --- | --- | --- |
 | 1 | [Certificates](cluster-certificates.md) | cert-manager | HTTPS without warnings | |
-| 2 | [Gateway API](cluster-gateway-api.md) | Traefik, SIG Network's CRDs | Ingress's successor, at no extra pod | server-side apply |
-| 3 | [NetworkPolicies](cluster-network-policies.md) | SIG Network's agent | today they are silently ignored | kernel: `NFT_QUEUE` |
-| 4 | [NAS volumes](cluster-nas-storage.md) | SIG Storage's NFS driver | media and shared data | kernel: `NFS_V4` |
-| 5 | [Monitoring](cluster-monitoring.md) | Prometheus, kube-state-metrics | a message before a disk is full | |
-| 6 | [Apps from Git](cluster-gitops.md) | Flux | a record of what runs | a guide only |
+| 2 | [NetworkPolicies](cluster-network-policies.md) | SIG Network's agent | today they are silently ignored | kernel: `NFT_QUEUE` |
+| 3 | [NAS volumes](cluster-nas-storage.md) | SIG Storage's NFS driver | media and shared data | kernel: `NFS_V4` |
+| 4 | [Monitoring](cluster-monitoring.md) | Prometheus, kube-state-metrics | a message before a disk is full | |
+| 5 | [Apps from Git](cluster-gitops.md) | Flux | a record of what runs | a guide only |
 
 Before the first of them, **one switch**: `--enable a,b`, remembered as `--disable` is, for
 what is off by default. Turning one off deletes it, but refuses while something uses it: deleting cert-manager's CRDs deletes every certificate.

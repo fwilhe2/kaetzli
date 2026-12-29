@@ -134,7 +134,7 @@ func TestAClusterComesUpGrowsAndShrinks(t *testing.T) {
 	if n := strings.Count(asked, "kubeadm init --config"); n != 1 {
 		t.Errorf("%d kubeadm init", n)
 	}
-	if n := strings.Count(asked, "apply -f -"); n != 2 { // the pod network, then everything
+	if n := strings.Count(asked, "apply --server-side --force-conflicts -f -"); n != 4 { // the Gateway API, the pod network, everything, the certificate
 		t.Errorf("the add-ons were applied %d times", n)
 	}
 	if n := strings.Count(h.read(h.stub("asked.lab-worker-1")), "kubeadm join"); n != 1 {
@@ -345,8 +345,8 @@ func TestTheDashboardIsInstalledOpenedAndKept(t *testing.T) {
 	h := newClusterHost(t)
 	h.newCluster("--workers", "1")
 	asked := func() string { return h.read(h.stub("asked.lab-control-1")) }
-	applied := func() int { return strings.Count(asked(), "apply -f -") }
-	if out := h.ok("cluster", "status", "lab"); applied() != 2 || strings.Contains(out, "dashboard") {
+	applied := func() int { return strings.Count(asked(), "apply --server-side --force-conflicts -f -") }
+	if out := h.ok("cluster", "status", "lab"); applied() != 4 || strings.Contains(out, "dashboard") {
 		t.Errorf("not asked for, and there:\n%s", out)
 	}
 

@@ -38,4 +38,5 @@ share, and the volume would tie Traefik to one worker.
 ## Open questions
 
 - **One wildcard certificate for all Ingresses**, so that apps need no annotation? Traefik would read it from
-  a mounted Secret. Recommended as a second step.
+  a mounted Secret. Recommended as a second step. The Gateway has this already: its listener reads the Secret
+  `traefik/gateway-certificate`, which the launcher makes only when it is missing.

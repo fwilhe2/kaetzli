@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -656,17 +655,22 @@ func waitReady(name string, n cluster.Node) {
 func (s *spec) applyAddons(name string, members []cluster.Node) {
 	manifests, err := cluster.Manifests(s.CNI, s.Disable)
 	must(err)
-	digest := fmt.Sprintf("%x", sha256.Sum256(manifests))[:16]
+	definitions := cluster.Definitions(s.Disable)
+	digest := fmt.Sprintf("%x", sha256.Sum256(slices.Concat(definitions, manifests)))[:16]
 	if s.Addons == digest {
 		return
 	}
 	say("network, storage and add-ons")
-	control := cluster.ControlNode(name).Name
 	for _, d := range s.Disable {
 		// One that was on before.
 		switch d {
 		case "traefik":
 			mustKube(name, "delete --ignore-not-found namespace/traefik ingressclass/traefik clusterrole/traefik clusterrolebinding/traefik")
+			// The definitions stay: with them would go every route the user wrote, and another
+			// controller's may be the same ones.
+			if mustKube(name, "get --ignore-not-found -o name crd/gatewayclasses.gateway.networking.k8s.io") != "" {
+				mustKube(name, "delete gatewayclass -l app.kubernetes.io/managed-by=kaetzli")
+			}
 		case "metrics-server":
 			mustKube(name, "-n kube-system delete --ignore-not-found deployment/metrics-server service/metrics-server apiservice/v1beta1.metrics.k8s.io")
 		}
@@ -674,12 +678,21 @@ func (s *spec) applyAddons(name string, members []cluster.Node) {
 	network, err := cluster.Network(s.CNI)
 	must(err)
 	if len(network) > 0 {
-		must(guest(control, kubectlRoot+"apply -f -", bytes.NewReader(network), nil))
+		must(apply(name, network))
 		for _, n := range members {
 			waitReady(name, n)
 		}
 	}
-	must(guest(control, kubectlRoot+"apply -f -", bytes.NewReader(manifests), nil))
+	if len(definitions) > 0 {
+		must(apply(name, definitions))
+		mustKube(name, "wait --for=condition=Established --timeout=60s "+cluster.GatewayKinds)
+	}
+	must(apply(name, manifests))
+	if len(definitions) > 0 && mustKube(name, "-n traefik get --ignore-not-found -o name secret/"+cluster.GatewaySecret) == "" {
+		certificate, err := cluster.GatewayCertificate(time.Now())
+		must(err)
+		must(apply(name, certificate))
+	}
 	s.Addons = digest
 	s.save(name)
 }

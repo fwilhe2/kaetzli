@@ -78,7 +78,7 @@ func clusterDashboard(args []string) {
 // applyDashboard applies the dashboard's manifest, this launcher's version, where there is one.
 func (s spec) applyDashboard(name string) {
 	if s.Dashboard {
-		must(guest(cluster.ControlNode(name).Name, kubectlRoot+"apply -f -", bytes.NewReader(cluster.Dashboard), nil))
+		must(apply(name, cluster.Dashboard))
 	}
 }
 

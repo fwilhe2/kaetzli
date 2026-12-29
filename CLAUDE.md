@@ -556,7 +556,7 @@ the demo's shape made to last: the same router guest and segment, its nodes ordi
 machines with a `cluster` in `config.json`, pinned to the cluster's snapshot (a kubelet must not
 be newer than its API server, so `kaetzli update` never moves them). `addons/` are upstream's files
 unedited, the demo's pins (`test_launcher.py` compares hashes; bump both); the edits are in
-`addons.go`. `cluster up` must stay safe to run again at any point: it is also what the host's boot runs.
+`addons.go`. `gateway-api.yaml` is the version in Traefik's `go.mod`, not the newest: bump it with Traefik. `cluster up` must stay safe to run again at any point: it is also what the host's boot runs.
 
 ### The kernel
 

@@ -1,6 +1,7 @@
-# Traefik as the cluster's default ingress controller: Ingress objects only, no CRDs, on two
-# fixed NodePorts the router forwards the host's HTTP and HTTPS ports to. Written here,
-# since upstream publishes a Helm chart and no manifest.
+# Traefik as the cluster's default ingress controller, and its Gateway: Ingress objects and the
+# Gateway API's routes, none of Traefik's own kinds, on two fixed NodePorts the router forwards
+# the host's HTTP and HTTPS ports to. Written here, since upstream publishes a Helm chart and
+# no manifest. The Gateway API's definitions (gateway-api.yaml) are applied before this.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -29,6 +30,21 @@ rules:
   - apiGroups: [networking.k8s.io]
     resources: [ingresses/status]
     verbs: [update]
+  # The Gateway API's, as Traefik documents them (kubernetes-gateway-rbac.yml).
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [list, watch]
+  - apiGroups: [certificates.k8s.io]
+    resources: [clustertrustbundles]
+    verbs: [list, watch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gatewayclasses, gateways, httproutes, grpcroutes, tcproutes, tlsroutes,
+      referencegrants, backendtlspolicies, listenersets]
+    verbs: [list, watch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gatewayclasses/status, gateways/status, httproutes/status, grpcroutes/status,
+      tcproutes/status, tlsroutes/status, backendtlspolicies/status, listenersets/status]
+    verbs: [update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -51,6 +67,35 @@ metadata:
     ingressclass.kubernetes.io/is-default-class: "true"
 spec:
   controller: traefik.io/ingress-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: traefik
+  labels: {app.kubernetes.io/managed-by: kaetzli}
+spec:
+  controllerName: traefik.io/gateway-controller
+---
+# One for the whole cluster. A listener's port is its entry point's, not the host's.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: traefik
+  namespace: traefik
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: web
+      protocol: HTTP
+      port: 8000
+      allowedRoutes: {namespaces: {from: All}}
+    - name: websecure
+      protocol: HTTPS
+      port: 8443
+      tls:
+        certificateRefs:
+          - {name: gateway-certificate}
+      allowedRoutes: {namespaces: {from: All}}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -86,6 +131,7 @@ spec:
             - --ping=true
             - --providers.kubernetesingress=true
             - --providers.kubernetesingress.ingressclass=traefik
+            - --providers.kubernetesgateway=true
             - --global.checknewversion=false
             - --global.sendanonymoususage=false
           ports:

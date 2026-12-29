@@ -2,12 +2,15 @@ package cluster
 
 import (
 	"bytes"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEveryNodeHasItsOwnNameAddressAndMAC(t *testing.T) {
@@ -105,6 +108,58 @@ func TestManifests(t *testing.T) {
 		if len(all) == len(without) {
 			t.Errorf("--disable %s changes nothing", o)
 		}
+	}
+}
+
+// The definitions are the ones Traefik is built with (sigs.k8s.io/gateway-api in its go.mod),
+// not the newest: bump both together.
+func TestTheGatewayAPIIsTraefiks(t *testing.T) {
+	const traefikVersion, apiVersion = "v3.8.3", "v1.7.0"
+	if !bytes.Contains(traefik, []byte("image: docker.io/library/traefik:"+traefikVersion+"\n")) {
+		t.Errorf("another Traefik than %s: look up its Gateway API, and change both here", traefikVersion)
+	}
+	defs := Definitions(nil)
+	kinds := bytes.Count(defs, []byte("\nkind: CustomResourceDefinition\n"))
+	if n := bytes.Count(defs, []byte("gateway.networking.k8s.io/bundle-version: "+apiVersion+"\n")); kinds == 0 || n < kinds {
+		t.Errorf("%d definitions, %d of %s", kinds, n, apiVersion)
+	}
+	if len(Definitions([]string{"traefik"})) != 0 {
+		t.Error("the definitions without Traefik: another controller brings its own")
+	}
+	all, err := Manifests("flannel", nil)
+	if err != nil || bytes.Contains(all, []byte("kind: CustomResourceDefinition")) && bytes.Contains(all, []byte("bundle-version")) {
+		t.Errorf("the definitions are applied with what needs them (%v)", err)
+	}
+	for _, w := range []string{"kind: GatewayClass\n", "kind: Gateway\n", "--providers.kubernetesgateway=true", "name: " + GatewaySecret + "}"} {
+		if !bytes.Contains(all, []byte(w)) {
+			t.Errorf("no %q", w)
+		}
+	}
+}
+
+func TestTheGatewaysCertificate(t *testing.T) {
+	y, err := GatewayCertificate(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := func(key string) []byte {
+		m := regexp.MustCompile(`(?m)^  ` + regexp.QuoteMeta(key) + `: (\S+)$`).FindSubmatch(y)
+		if m == nil {
+			t.Fatalf("no %s in\n%s", key, y)
+		}
+		b, err := base64.StdEncoding.DecodeString(string(m[1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	pair, err := tls.X509KeyPair(data("tls.crt"), data("tls.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil || c.NotAfter.Before(time.Now().AddDate(9, 0, 0)) || c.IsCA {
+		t.Errorf("%v: until %s, an authority: %v", err, c.NotAfter, c.IsCA)
 	}
 }
 

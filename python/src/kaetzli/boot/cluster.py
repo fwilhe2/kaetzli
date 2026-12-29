@@ -9,7 +9,8 @@ go/cmd/kaetzli into output/). It needs KVM, and skips with a note without; it al
 network, for that release and for the registries.
 
   1. up        a control plane and a worker on the release; an app writes to its volume and is
-               asked for it through the ingress controller's port on this host
+               asked for it through the ingress controller's ports on this host, by an Ingress
+               and by a route of the Gateway API
   2. update    to the image under test: every machine runs it, every node is Ready
   3. backup    and then a second file, which the backup cannot have
   4. rm        no machine is left
@@ -21,16 +22,17 @@ Each machine's console is kept as output/cluster-test-<machine>.log.
 
 from __future__ import annotations
 
+import contextlib
+import http.client
 import os
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from kaetzli import repo
@@ -43,6 +45,7 @@ NAME = "test"
 MACHINES = (f"{NAME}-router", f"{NAME}-control-1", f"{NAME}-worker-1")
 TESTED = "29991231.000000-1"  # the image under test, newer than any release
 HOST = "app.home.arpa"
+ROUTE = "route.home.arpa"  # the same app, by the Gateway API
 STEP = 1800  # seconds, for one command of the launcher
 APP = f"""
 apiVersion: v1
@@ -85,6 +88,15 @@ spec:
       http:
         paths:
           - {{path: /, pathType: Prefix, backend: {{service: {{name: app, port: {{number: 80}}}}}}}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {{name: app}}
+spec:
+  parentRefs: [{{name: traefik, namespace: traefik}}]
+  hostnames: [{ROUTE}]
+  rules:
+    - backendRefs: [{{name: app, port: 80}}]
 """
 
 
@@ -109,12 +121,21 @@ def misplaced(status: str) -> list[str]:
     return bad
 
 
-def read_file(port: int, name: str) -> str:
+def read_file(port: int, name: str, host: str = HOST, scheme: str = "http") -> str:
     """A file of the app's volume, through the ingress controller; "" when it is not there."""
     query = urllib.parse.urlencode({"cmd": f"cat /data/{name} 2>/dev/null || true"})
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/shell?{query}", headers={"Host": HOST})
-    with urllib.request.urlopen(req, timeout=10) as r:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    if scheme == "https":
+        # By name, as a browser does: a route's listener refuses one that is not the Host's.
+        tls = ssl._create_unverified_context()  # self-signed
+        raw = socket.create_connection(("127.0.0.1", port), timeout=10)
+        conn.sock = tls.wrap_socket(raw, server_hostname=host)
+    with contextlib.closing(conn):
+        conn.request("GET", f"/shell?{query}", headers={"Host": host})
+        r = conn.getresponse()
         body = r.read().decode()
+    if r.status != 200:
+        raise OSError(f"{scheme}://{host}: HTTP {r.status}")
     if '"output"' not in body and body.strip() != "{}":
         raise Failed(f"the app answered something else: {body!r}")
     return body
@@ -148,7 +169,7 @@ def main(argv: list[str]) -> int:
     work = Path(tempfile.mkdtemp(prefix="cluster-", dir=repo.ROOT / "output"))
     home, cache, backups = work / "home", work / "cache", work / "backups"
     env = {**os.environ, "KAETZLI_HOME": str(home), "KAETZLI_CACHE": str(cache)}
-    http, https = free_ports()
+    web, websecure = free_ports()
 
     def k(*args: str, stdin: str | None = None, quiet: bool = False) -> str:
         r = subprocess.run([launcher, "cluster", *args], env=env, input=stdin, text=True,
@@ -176,15 +197,20 @@ def main(argv: list[str]) -> int:
         until = time.monotonic() + 180
         while True:
             try:
-                got = read_file(http, present)
+                ways = {
+                    f"{scheme}://{host}": read_file(port, present, host, scheme)
+                    for host in (HOST, ROUTE)
+                    for scheme, port in (("http", web), ("https", websecure))
+                }
                 break
-            except (OSError, urllib.error.URLError) as e:
+            except (OSError, http.client.HTTPException) as e:
                 if time.monotonic() > until:
                     raise Failed(f"the app does not answer on the host's port: {e}") from e
                 time.sleep(3)
-        if present not in got:
-            raise Failed(f"the app's volume lost '{present}': {got!r}")
-        if absent and absent in read_file(http, absent):
+        for way, got in ways.items():
+            if present not in got:
+                raise Failed(f"the app's volume lost '{present}': {got!r} from {way}")
+        if absent and absent in read_file(web, absent):
             raise Failed(f"'{absent}' was written after the backup, and is in what it restored")
 
     def on_tested_image() -> None:
@@ -204,7 +230,7 @@ def main(argv: list[str]) -> int:
         release = os.environ.get("SNAPSHOT") or "latest"
         print(f">> 1: a cluster on release {release}", flush=True)
         k("up", NAME, "--snapshot", release, "--workers", "1", "--listen", "127.0.0.1",
-          "--http", str(http), "--https", str(https), "--no-autostart")  # fmt: skip
+          "--http", str(web), "--https", str(websecure), "--no-autostart")  # fmt: skip
         kubectl("apply", "-f", "-", stdin=APP)
         app_ready()
         write("before")

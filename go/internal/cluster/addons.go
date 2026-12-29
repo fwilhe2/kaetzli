@@ -22,6 +22,8 @@ var (
 	metricsServer []byte // kubernetes-sigs/metrics-server v0.9.2, components.yaml
 	//go:embed addons/traefik.yaml
 	traefik []byte // ours
+	//go:embed addons/gateway-api.yaml
+	gatewayAPI []byte // kubernetes-sigs/gateway-api v1.7.0, standard-install.yaml: Traefik's version
 
 	// Dashboard is Headlamp, for the clusters that ask for it (kaetzli cluster dashboard).
 	//go:embed addons/headlamp.yaml
@@ -51,6 +53,18 @@ func Network(cni string) ([]byte, error) {
 	}
 	return Manifests(cni, append([]string{"local-path"}, Optional...))
 }
+
+// Definitions are the kinds some of Manifests are of. The API server has to know them first:
+// apply these, and wait for GatewayKinds. Empty without Traefik.
+func Definitions(disabled []string) []byte {
+	if slices.Contains(disabled, "traefik") {
+		return nil
+	}
+	return gatewayAPI
+}
+
+// GatewayKinds are the definitions Manifests uses.
+const GatewayKinds = "crd/gatewayclasses.gateway.networking.k8s.io crd/gateways.gateway.networking.k8s.io"
 
 type edit struct{ from, to string }
 

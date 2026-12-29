@@ -55,7 +55,6 @@ fully complete.
 - [Homelab cluster](proposals/homelab-cluster.md): what `kaetzli cluster` does not do yet:
   optional add-ons, workers on other hosts, an Istio demo.
 - Add-ons for that cluster: [certificates](proposals/cluster-certificates.md) (cert-manager),
-  [Gateway API](proposals/cluster-gateway-api.md) (Traefik),
   [NetworkPolicies](proposals/cluster-network-policies.md) on flannel,
   [NAS volumes](proposals/cluster-nas-storage.md) (NFS),
   [monitoring](proposals/cluster-monitoring.md) (Prometheus, alerts first) and
