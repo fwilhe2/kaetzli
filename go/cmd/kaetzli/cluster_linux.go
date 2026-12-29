@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -39,12 +38,8 @@ func systemctl(args ...string) error {
 }
 
 func canAutostart() error {
-	exe, err := os.Executable()
-	if err != nil {
+	if _, err := installed(); err != nil {
 		return err
-	}
-	if strings.Contains(exe, "/go-build") {
-		return errors.New("`go run` leaves no launcher behind to start it with (go install ./go/cmd/kaetzli)")
 	}
 	if err := systemctl("show-environment"); err != nil {
 		return fmt.Errorf("no systemd of this user's: %v", err)
@@ -57,13 +52,18 @@ func unitWord(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%", "$", "$$").Replace(s) + `"`
 }
 
-func unitText(name, exe string, env []string) string {
-	text := "# Written by kaetzli cluster up; --no-autostart removes it.\n[Unit]\nDescription=kaetzli cluster " + name + "\n\n" +
-		"[Service]\nType=oneshot\nRemainAfterExit=yes\n"
+func unitEnvironment(env []string) string {
+	text := ""
 	for _, e := range env {
 		// $ is itself in Environment=.
 		text += "Environment=" + strings.ReplaceAll(unitWord(e), "$$", "$") + "\n"
 	}
+	return text
+}
+
+func unitText(name, exe string, env []string) string {
+	text := "# Written by kaetzli cluster up; --no-autostart removes it.\n[Unit]\nDescription=kaetzli cluster " + name + "\n\n" +
+		"[Service]\nType=oneshot\nRemainAfterExit=yes\n" + unitEnvironment(env)
 	return text + "ExecStart=" + unitWord(exe) + " cluster up " + name + "\nExecStop=" + unitWord(exe) + " cluster stop " + name +
 		"\nTimeoutStopSec=300\n\n[Install]\nWantedBy=default.target\n"
 }
@@ -88,13 +88,7 @@ func setAutostart(name string, on bool) {
 	}
 	exe, err := os.Executable()
 	must(err)
-	var env []string
-	for _, k := range []string{"KAETZLI_HOME", "KAETZLI_CACHE", "KAETZLI_RELEASES", "XDG_DATA_HOME"} {
-		if v := os.Getenv(k); v != "" {
-			env = append(env, k+"="+v)
-		}
-	}
-	text := unitText(name, exe, env)
+	text := unitText(name, exe, launcherEnv())
 	if b, err := os.ReadFile(file); err == nil && string(b) == text {
 		return
 	}
@@ -115,11 +109,15 @@ func activate(name string) error {
 	return systemctl("start", unit(name))
 }
 
-// scoped is a command in a scope of its own, if its cluster starts with the host.
-// systemd-run becomes the command, so the pid is qemu's.
+// scoped is a command in a scope of its own, if its cluster starts with the host, or if a
+// service starts it (auto_update.go), whose processes end with it. systemd-run becomes the
+// command, so the pid is qemu's.
 func scoped(c config, binary string, argv []string) (string, []string) {
 	if c.Cluster == nil {
-		return binary, argv
+		if os.Getenv(unitEnv) == "" {
+			return binary, argv
+		}
+		return "systemd-run", append([]string{"--user", "--scope", "--quiet", "--collect", "--description=kaetzli machine", "--", binary}, argv...)
 	}
 	if s, ok := readSpec(c.Cluster.Cluster); !ok || !s.Autostart {
 		return binary, argv

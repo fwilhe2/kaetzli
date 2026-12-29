@@ -30,6 +30,7 @@ func TestMain(m *testing.M) {
 type host struct {
 	t               *testing.T
 	home, img, argv string
+	exe             string // the launcher: the test binary, or a copy of it
 	env             []string
 }
 
@@ -53,7 +54,7 @@ esac
 func newHost(t *testing.T) *host {
 	t.Helper()
 	d := t.TempDir()
-	h := &host{t: t, home: filepath.Join(d, "Application Support"), img: filepath.Join(d, "img"), argv: filepath.Join(d, "argv")}
+	h := &host{t: t, exe: os.Args[0], home: filepath.Join(d, "Application Support"), img: filepath.Join(d, "img"), argv: filepath.Join(d, "argv")}
 	for f, c := range map[string]string{
 		"bin/qemu-system-x86_64": stubQEMU, "bin/qemu-system-aarch64": stubQEMU, "bin/ssh": stubSSH,
 		"img/rootfs.erofs": "root a", "img/bzImage": "kernel",
@@ -84,7 +85,7 @@ func (h *host) release(hash string) {
 }
 
 func (h *host) run(args ...string) (string, error) {
-	cmd := exec.Command(os.Args[0], args...)
+	cmd := exec.Command(h.exe, args...)
 	cmd.Env = h.env
 	out, err := cmd.CombinedOutput()
 	return string(out), err

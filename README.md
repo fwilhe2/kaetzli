@@ -195,6 +195,19 @@ to `start` are remembered. `kaetzli help` lists every command.
 
 Changes to `/etc` are kept too: [Your own settings](docs/guides/settings.md).
 
+To have a machine updated without you:
+
+```sh
+kaetzli restart dev --health 'systemctl is-active web'   # optional: what has to work afterwards
+kaetzli auto-update on dev --window 04:00-06:00          # and --min-age 3d, for a lag
+kaetzli auto-update                                      # the schedule, and how the last run went
+```
+
+Once a day it fetches the newest release and, within the window, restarts the machine if it is on
+an older one. An update that does not come up goes back, `/var` included. Stopped and pinned
+machines are left alone; clusters have `kaetzli cluster update`. Options for one boot
+(`--credential`, `--init`, `-- ARGS`) are not repeated, and the launcher does not update itself.
+
 In a checkout with Go installed, run the launcher from source. `--image output` boots your
 own build, or what `./tools/fetch-image.sh` downloaded if there is none; leave it out to boot
 the latest release:

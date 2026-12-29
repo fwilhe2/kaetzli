@@ -62,9 +62,10 @@ type config struct {
 	NTP           string        `json:"ntp,omitempty"`         // time servers, "none", or "" for the default (ntp.go)
 	Health        string        `json:"health,omitempty"`      // a command that has to pass in the guest (health.go)
 	rollout.State               // which snapshot: pinned, last good, failed here
-	Var           vardisk.State `json:"var"`                 // which image /var is from, and whether there is a copy
-	Ephemeral     bool          `json:"ephemeral,omitempty"` // of run --rm
-	Cluster       *cluster.Node `json:"cluster,omitempty"`   // the cluster it is a machine of (cluster.go)
+	Var           vardisk.State `json:"var"`                   // which image /var is from, and whether there is a copy
+	AutoUpdate    bool          `json:"auto_update,omitempty"` // restarted on a new snapshot (auto_update.go)
+	Ephemeral     bool          `json:"ephemeral,omitempty"`   // of run --rm
+	Cluster       *cluster.Node `json:"cluster,omitempty"`     // the cluster it is a machine of (cluster.go)
 }
 
 type ports struct {
@@ -679,6 +680,9 @@ func cmdInfo(args []string) {
 	if c.Health != "" {
 		fmt.Printf("health      %s\n", c.Health)
 	}
+	if c.AutoUpdate {
+		fmt.Printf("auto-update every day, %s\n", readSchedule().Window)
+	}
 	if pid, ok := running(dir); ok {
 		var p ports
 		_ = readJSON(filepath.Join(dir, "ports.json"), &p)
@@ -968,6 +972,7 @@ func cmdRm(args []string) {
 	if err := os.RemoveAll(dir); err != nil {
 		die("%v", err)
 	}
+	settleSchedule()
 	say("deleted '%s'", name)
 }
 
@@ -1122,6 +1127,8 @@ const usage = `kaetzli: kaetzli virtual machines, from the latest snapshot relea
                                    fetch the newest snapshot (at least that old); machines
                                    boot it at their next start, and go back to their last good one, /var
                                    included, if it does not come up
+  kaetzli auto-update [on|off [NAME]] [--window 04:00-06:00] [--min-age 3d]
+                                   do both by itself, every day, for the machines that are on
   kaetzli rollback [NAME] [--var]  pin NAME to the snapshot before the one it boots; --var: to the
                                    one before its last update, with /var as it was then
   kaetzli snapshot [NAME [SNAPSHOT]]
@@ -1193,6 +1200,8 @@ func main() {
 		cmdMirror(args)
 	case "update":
 		cmdUpdate(args)
+	case "auto-update":
+		cmdAutoUpdate(args)
 	case "rollback":
 		cmdRollback(args)
 	case "rm":

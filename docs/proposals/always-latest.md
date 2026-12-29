@@ -43,8 +43,8 @@ file under `~/.config/containers/systemd/`, which lives on `/var` (`/home` →
 workload uses can follow the same model through `podman auto-update` (`AutoUpdate=registry`
 in the Quadlet file).
 
-The remaining work is listed under *Gaps*: updates still require a command, and a workload
-that breaks after the start is not noticed.
+`kaetzli auto-update on dev` does both every day, in a window of the user's choice. The remaining
+work is listed under *Gaps*: a workload that breaks after the start is not noticed.
 
 ## A Kubernetes cluster
 
@@ -70,10 +70,11 @@ Version skew is the largest of them.
 
 ### For every machine
 
-1. **No unattended update.** `update` and `restart` are commands a person runs.
-   Needed: a host-side timer, or a `--watch` mode in the launcher, that fetches, verifies
-   and restarts in a maintenance window. A guest cannot update itself, since the host
-   owns the image files.
+1. **Unattended updates** (done). `kaetzli auto-update` has a timer of the user's systemd, or a
+   launchd agent on macOS, fetch, verify and restart, one machine at a time and only in its
+   window. It stops at the first machine that does not come up on the new snapshot. Nobody is
+   told of a failure: `kaetzli auto-update` and the journal show it. On macOS it runs only while
+   the user is logged in.
 2. **Rollback after an application failure** (done). The launcher returns to the previous
    snapshot if the new one fails to boot, SSH does not become available before the
    timeout, or the machine's `--health` command does not pass. The check runs once per start:
@@ -185,7 +186,7 @@ systems give their users and what an "always latest" claim will be asked about f
 
 1. Keep the previous image and fall back to it automatically (gap 2), with a `/var`
    snapshot before each switch (gap 3), in the launcher (done).
-2. `update --min-age` (gap 6, done) and an unattended mode of the launcher (gap 1).
+2. `update --min-age` (gap 6) and an unattended mode of the launcher (gap 1) (done).
 3. Persistent configuration in `/etc` (gap 4, done).
 4. An HA control plane in `k8s-demo.py` (gap 9, done), a kubernetes extension per supported
    minor version and the upgrade order above (gap 8), then `k8s-demo.py roll` (gap 10),

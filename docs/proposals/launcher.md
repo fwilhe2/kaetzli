@@ -82,7 +82,7 @@ them so the install line works unchanged: `kaetzli-linux-x86_64`, `kaetzli-linux
 `kaetzli-darwin-arm64`, `kaetzli-darwin-x86_64` and `kaetzli-windows-x86_64.exe`. They are
 listed in `SHA256SUMS`, built reproducibly (`-trimpath`, the commit's date) in a Go
 container, as `tools/build-node-e2e.sh` does. The launcher prints its snapshot and warns
-when a newer one exists. It does not update itself.
+when a newer one exists. It does not update itself, `kaetzli auto-update` included.
 
 ## Open questions
 
