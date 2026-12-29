@@ -198,6 +198,10 @@ pull requests.
 
 ## What it is not
 
+kaetzli is not for production. It is a hobby project and proof of concept, made to explore and
+demonstrate ideas. It follows security best practices as well as it can, without support or a
+security response.
+
 kaetzli is not a self-hosting Linux From Scratch build: Debian supplies the C toolchain,
 while Go and Rust use upstream toolchains. It targets virtual machines, not physical
 hardware, and does not provide a package manager. Add software through package builds or

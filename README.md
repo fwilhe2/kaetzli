@@ -5,6 +5,11 @@ upstream releases.
 
 ![kaetzli logo](./kaetzli.jpeg)
 
+> [!WARNING]
+> **Not for production.** kaetzli is a hobby project and proof of concept, made to explore and
+> demonstrate ideas. It follows security best practices as well as it can, but there is no support, no
+> security response and no promise that the next release works for you.
+
 - **A real userspace:** systemd, glibc, bash, coreutils, OpenSSH, networking tools, `curl` and `crun`.
 - **Read-only and verified:** the root is one EROFS image, checked block by block with dm-verity.
   Your data and settings live on a disk of their own.
@@ -177,6 +182,10 @@ byte for byte:
 ```
 
 Each release also has SBOMs and a report of known vulnerabilities.
+
+## Questions and ideas
+
+Use the [discussions](https://github.com/fwilhe2/kaetzli/discussions).
 
 ## Work on kaetzli
 

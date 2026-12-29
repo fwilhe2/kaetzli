@@ -41,9 +41,9 @@ Most of the technical evidence exists, and is generated rather than asserted:
    kubernetes and kubernetes-1.37, libbpf, netavark, passt, podman, socat, systemd, tzdata.
    For these the SHA256 is the pin and that is the record; some sign their git tags
    (systemd), which nothing here checks.
-4. **No security policy.** No `SECURITY.md`: no private reporting channel, no statement of
-   what is supported (the release model's answer, "the latest snapshot; no backports",
-   `docs/proposals/release.md`) or how fast a fix ships. Dependabot security updates are
+4. **No security response, on purpose.** kaetzli is a hobby project and not for production, as
+   the README says: there is no `SECURITY.md`, no private reporting channel and no promise of
+   how fast a fix ships. Dependabot security updates are
    off (version updates are on).
 5. **Evidence expires.** Actions artifacts (test logs, consoles, scan reports) go after the
    retention period, snapshots after 37 days. Audits look back a year or more, and need to
@@ -61,15 +61,13 @@ Most of the technical evidence exists, and is generated rather than asserted:
    the file or job that is its evidence, against SSDF practices and SLSA levels. It states
    auto-merge as the standard change and its limits, and the release model as the support
    policy. Kept true like the rest: a check that a named file or job exists.
-3. **`SECURITY.md`**: GitHub's private vulnerability reporting, the supported version (the
-   latest snapshot), a target time from report to a fixed snapshot.
-4. **An evidence archive per release**: SBOMs, VEX, scan results, test summaries, the
+3. **An evidence archive per release**: SBOMs, VEX, scan results, test summaries, the
    kernel configuration diff, attestations and a licence report, as one signed bundle kept
    beyond the snapshot's expiry (a long-lived release, or an attested OCI artifact in the
    registry). `tools/release.py` collects most of it already.
-5. **Close the signature gaps** where upstream signs (`SIG_URL` and a pinned key each),
+4. **Close the signature gaps** where upstream signs (`SIG_URL` and a pinned key each),
    and list the rest with their reason.
-6. **OpenSSF Scorecard**: one workflow, an external score auditors recognise, and a check
+5. **OpenSSF Scorecard**: one workflow, an external score auditors recognise, and a check
    that the above stays true.
 
 ## Confidentiality: how the image is run
