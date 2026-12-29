@@ -25,12 +25,12 @@ func newAutoHost(t *testing.T) *host {
 	h.write(filepath.Join(d, "bin", "systemd-run"), "#!/bin/sh\necho \"systemd-run $*\" >> \"$STUB/scheduler\"\n"+
 		"while [ \"$1\" != -- ]; do shift; done; shift; exec \"$@\"\n", 0o755)
 	h.write(filepath.Join(d, "scheduler"), "", 0o644)
-	exe, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
 	h.exe = filepath.Join(d, "kaetzli")
-	h.write(h.exe, string(exe), 0o755)
+	// Not written here: what a parallel test forks meanwhile would hold it open for writing,
+	// and it could not be run ("text file busy").
+	if out, err := exec.Command("cp", os.Args[0], h.exe).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
 	h.cached(snapG)
 	h.latest(snapG)
 	h.env = append(h.env, "HOME="+d, "XDG_CONFIG_HOME="+filepath.Join(d, "config"),

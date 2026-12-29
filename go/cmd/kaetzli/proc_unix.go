@@ -4,7 +4,9 @@ package main
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -111,10 +113,35 @@ func running(dir string) (int, bool) {
 
 // commandLine is a process's, from /proc, or from ps where there is none (macOS).
 func commandLine(pid int) string {
-	if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); err == nil {
-		return string(b)
+	proc := "/proc/" + strconv.Itoa(pid)
+	for until := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		b, err := readOnce(proc + "/cmdline")
+		if err != nil {
+			break
+		}
+		// Empty for a zombie, and for a moment while systemd-run becomes qemu (scoped).
+		stat, _ := os.ReadFile(proc + "/stat")
+		if len(b) > 0 || strings.Contains(string(stat), ") Z ") || time.Now().After(until) {
+			return string(b)
+		}
 	}
 	return psCommandLine(pid)
+}
+
+// readOnce reads a file of /proc in one call. In pieces, as os.ReadFile does, the end is
+// missing if the process becomes another in between.
+func readOnce(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b := make([]byte, 256<<10)
+	n, err := f.Read(b)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return b[:n], err
 }
 
 func psCommandLine(pid int) string {
