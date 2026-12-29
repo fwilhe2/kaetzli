@@ -2,7 +2,7 @@
 
 This document describes kaetzli's design and the checks that enforce it. It is intended for
 readers familiar with building Linux images. The behavior described here is implemented on
-`main`; the [guides](README.md#guides) explain individual features in more detail.
+`main`; the [guides](README.md) explain individual features in more detail.
 
 ## In one paragraph
 
@@ -20,9 +20,10 @@ does not maintain stable versions or backport fixes.
 Packages are compiled in a single builder image based on a Debian sid snapshot pinned by
 date. Go and Rust come from separately pinned upstream releases whose signatures are
 checked. The build does not use a cross-toolchain stage. kaetzli builds its own glibc and
-uses it as the `--sysroot` for every package, including the builder. Other libraries use
-the builder's development headers and link against kaetzli's runtime libraries. Three ELF
-checks validate this arrangement:
+uses it as the `--sysroot` for every package, including the builder. For other libraries,
+packages compile against the builder's development files and run on kaetzli's own copies;
+`curl` and OpenSSH compile against kaetzli's OpenSSL. Three ELF checks validate this
+arrangement:
 
 - `check-rootfs-deps.py`: every `NEEDED` resolves inside the image.
 - `check-symbol-versions.py`: every versioned symbol is defined by a shipped library.
@@ -34,8 +35,8 @@ See [Linking](guides/linking.md).
 Each package declares its version, source archive SHA-256, and SPDX license in `env.sh`.
 The preparation step handles network access and creates or fetches the builder and sources
 images. Their tags are derived from their inputs. Package compilation runs with
-`--network=none`. Upstream patch series for bash and ncurses, glibc release-branch patches,
-and project patches are applied with `--fuzz=0`. If a version bump makes a patch redundant
+`--network=none`. Upstream's patches for bash, ncurses, glibc, GCC and OpenSSL, and the
+project's own, are applied with `--fuzz=0`. If a version bump makes a patch redundant
 or invalid, the build fails until the patch is removed or updated.
 
 Optional features that require libraries absent from the image are disabled during package
@@ -70,8 +71,8 @@ write to `/etc` before the overlay is ready.
 The image is kept small by removing files that are not needed at runtime. Trimming removes
 link-time files, documentation, locales other than C, most gconv modules and terminfo, and
 PAM/NSS modules that no configuration references. The size ceilings in
-`test/size-budget.txt` are enforced in CI; the commit that raises a limit says why. Entries in `test/image-files/` also ensure that removed files do not reappear after
-a version bump.
+`test/size-budget.txt` are enforced in CI; the commit that raises a limit says why. Entries
+in `test/image-files/` also ensure that removed files do not reappear after a version bump.
 
 The kernel starts from `defconfig` and `kvm_guest.config`. Configuration fragments remove
 unneeded hardware support and enable features for containers, Kubernetes, KSPP, and
@@ -102,7 +103,8 @@ libraries. `oci-trim.py` reports the differences during assembly.
 
 The project adds optional software through system extensions rather than a package
 manager. The Podman extension includes netavark, aardvark-dns, pasta, and shadow. The
-Kubernetes extension includes kubelet, kubeadm, containerd, and CNI plugins. The debug
+Kubernetes extension includes kubelet, kubeadm, containerd, and CNI plugins; the previous
+minor version has an extension of its own. The debug
 extension includes strace, tcpdump, gdbserver, perf, and bpftool. Each extension is a
 systemd-sysext image with its own dm-verity table and SBOM. The base includes the kernel
 features needed by containers, along with `crun`, seccomp support, conmon, and nftables, so
@@ -163,9 +165,11 @@ from scratch, including the builder and sources images. This catches builds that
 on stale cached data.
 
 The launcher (`kaetzli`, a static Go binary included in each release) can
-replace a machine's root while preserving `/var`. If a new snapshot fails to boot or does
-not provide SSH before the timeout, the launcher restarts with the last snapshot that
-booted successfully and skips the failed snapshot on later starts.
+replace a machine's root while preserving `/var`, on demand or every day. It copies `/var`
+first. If the new snapshot fails to boot, does not provide SSH before the timeout, or fails
+the user's health check, the launcher restarts with the last snapshot that worked and the
+copied `/var`, and skips the failed snapshot on later starts. See
+[Machines](guides/machines.md).
 
 ## Testing
 
@@ -174,12 +178,13 @@ DHCP, DNS, TLS with `curl`, SSH, `crun`, Podman with seccomp and Quadlet, rootle
 persistent `/var`, extensions, verity tampering, Firecracker- and
 Virtualization.framework-compatible device sets, listening sockets, and the debug tools.
 `systemd.py` requires the system to reach `running`, remain untainted, and avoid journal
-messages at `err` priority or above, except for the eight entries in
+messages at `err` priority or above, except for those listed in
 `test/known-journal-messages.txt`. Console output is checked for warnings, kernel oopses,
 segfaults, and emergency mode. The test suite also runs host-built C, C++, Rust, and Go
-binaries in the image (`prebuilt.sh`). A three-node kubeadm cluster test runs on every
-build. Upstream NodeConformance end-to-end tests run when packages, the image, or the test
-harness changes. Neither Kubernetes job gates the required CI result.
+binaries in the image (`prebuilt.sh`). A three-node kubeadm cluster and
+`kaetzli cluster` (update, backup, restore) are tested on every build. Upstream
+NodeConformance end-to-end tests run when packages, the image, or the test harness changes.
+The Kubernetes jobs do not gate the required CI result.
 
 `test/selftest.sh` checks the tree-validation scripts against fixtures containing known
 problems. Each script must fail and identify the problem. This guards against checks that
@@ -197,6 +202,6 @@ kaetzli is not a self-hosting Linux From Scratch build: Debian supplies the C to
 while Go and Rust use upstream toolchains. It targets virtual machines, not physical
 hardware, and does not provide a package manager. Add software through package builds or
 system extensions. There are no supported version branches; users must be able to move to
-the latest build. The image is coupled to Debian sid: OpenSSL, glib, and the GCC runtime
-must remain compatible with sid's versions. The checks report version skew but do not
+the latest build. The image is coupled to Debian sid: libraries such as glib,
+and the GCC runtime, must remain compatible with sid's versions. The checks report version skew but do not
 remove that dependency.

@@ -33,8 +33,8 @@ dynamic port forwarding, and file sharing expected of a container host.
 
 The host controls the VM's kernel command line and attached devices. A verified root image
 protects against accidental or unauthorized changes to the image file, but does not
-authenticate who supplied that file. CI attests every file it builds on main (Sigstore,
-`gh attestation verify`); a launcher should verify that before using an image.
+authenticate who supplied that file. CI attests every file it builds on `main` (Sigstore), and
+the launcher verifies that before it uses a release.
 
 This project does not aim to emulate Podman machine's Ignition configuration or user model.
 A first implementation should provide its own small launcher, use the existing image and
@@ -43,7 +43,6 @@ specific feature requires them.
 
 ## Suggested order
 
-Start with a Linux-hosted launcher and a forwarded Podman socket, then add the vfkit
-backend, virtiofs mounts, dynamic port forwarding, suspend/resume handling, and signed
-updates. Keep this work separate from the generic image build so ordinary VM users do not
+The launcher exists. Start with a forwarded Podman socket, then add the vfkit backend,
+virtiofs mounts, dynamic port forwarding, and suspend/resume handling. Keep this work separate from the generic image build so ordinary VM users do not
 pay for host-specific behavior.

@@ -2,11 +2,8 @@
 
 **Status: partly implemented.** The project independently rebuilds a release each week
 with `tools/rebuild-release.py` and attests the result. An artifact containing the complete
-build recipe has not been implemented.
-
-Archiving the full build recipe as an artifact remains a proposal. Package source patches
-and upstream patch series are implemented; see the [patches guide](../guides/patches.md).
-This page describes the current reproducibility checks and the remaining recipe proposal.
+build recipe has not been implemented. This page describes the checks, how to rebuild a
+release yourself, and the remaining proposal.
 
 ## Current reproducibility
 
@@ -76,11 +73,5 @@ inconsistent contents.
 
 An end-to-end tool could extract the recipe, retrieve its builder and sources images, then
 rebuild packages and images. It must report exactly which artifacts and checksums it used.
-Until this exists, an image is not independently reconstructible from its OCI reference
-alone; the repository commit and build artifacts remain relevant inputs.
-
-Any future recipe archive should include patches and all other tracked build inputs. It
-should identify the source commit and inputs used, and support rebuilding the published
-artifacts with explicit checksums. Until that exists, an OCI reference alone is not enough
-to independently reconstruct an image; the repository commit and build artifacts remain
-relevant inputs.
+Until this exists, an OCI reference alone is not enough to reconstruct an image: the
+repository at its commit is needed too.

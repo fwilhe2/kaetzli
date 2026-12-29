@@ -1,12 +1,11 @@
 # A launcher without a checkout
 
 **Status: implemented for Linux and macOS.** The launcher is `go/cmd/kaetzli`, included in
-each snapshot, and `go run ./go/cmd/kaetzli` in a checkout. Updates can roll back after a failed boot, `/var` included, and
-`start --secure-boot` (Linux) enrolls the digest of the UKI used for that start; see the
-[Secure Boot guide](../guides/secure-boot.md).
+each snapshot. [Machines](../guides/machines.md) describes its use; this note is about how it
+works and why.
 
-Remaining: Windows, and qcow2 storage for `/var`. On macOS, GitHub's runners can only
-emulate the guest, so Hypervisor.framework is not covered by CI.
+Open: Windows, and qcow2 storage for `/var`; what is said about them below is a plan. On
+macOS, GitHub's runners can only emulate the guest, so Hypervisor.framework is not covered by CI.
 
 ## Goal
 
@@ -22,13 +21,11 @@ kaetzli ssh
 ```
 
 ```powershell
-# Windows
+# Windows (planned)
 Invoke-WebRequest -OutFile kaetzli.exe `
   https://github.com/fwilhe2/kaetzli/releases/latest/download/kaetzli-windows-x86_64.exe
 .\kaetzli.exe start --ext podman
 ```
-
-The commands are listed by `kaetzli help`, and the README's *Machines* section shows them.
 
 ## Why Go
 
@@ -63,8 +60,8 @@ Nothing else: no git, no `gh`, no `socat`, no `curl` after the first download.
   built in, so `socat` is not needed. Windows will need an equivalent, not a localhost port.
 - **Detached without `-daemonize`**, which qemu does not have on Windows: the launcher
   starts qemu in a new session or process group and records its pid.
-- **`/var` as qcow2**, made with `qemu-img`, which comes with qemu on every platform. A
-  raw file is only sparse on NTFS if it is marked so, and qcow2 makes `snapshot` and
+- **`/var` as qcow2** (planned; it is a raw, sparse file today), made with `qemu-img`,
+  which comes with qemu on every platform. A raw file is only sparse on NTFS if it is marked so, and qcow2 makes `snapshot` and
   `resize` qemu-img operations rather than copies.
 - **Keys** are made with `ssh-keygen`. `ssh` is the system's, run with the machine's
   `ssh_config`, so `scp`, `sftp` and `rsync -e` work.
@@ -79,7 +76,7 @@ holds it equal to the harness's for the same machine.
 
 The binaries are assets of every snapshot, named as `uname -s` and `uname -m` print
 them so the install line works unchanged: `kaetzli-linux-x86_64`, `kaetzli-linux-aarch64`,
-`kaetzli-darwin-arm64`, `kaetzli-darwin-x86_64` and `kaetzli-windows-x86_64.exe`. They are
+`kaetzli-darwin-arm64` and `kaetzli-darwin-x86_64`, later `kaetzli-windows-x86_64.exe`. They are
 listed in `SHA256SUMS`, built reproducibly (`-trimpath`, the commit's date) in a Go
 container, as `tools/build-node-e2e.sh` does. The launcher prints its snapshot and warns
 when a newer one exists. It does not update itself, `kaetzli auto-update` included.
@@ -93,12 +90,9 @@ when a newer one exists. It does not update itself, `kaetzli auto-update` includ
 - **WHPX** is the least tested accelerator. The first Windows run may find that it needs
   `kernel-irqchip=off` or a different `-cpu`.
 - **Windows on arm64**: qemu's Windows builds are amd64, so this has no target yet.
-- **Where the code lives**: `go/`, beside `python/`, with `go/cmd/kaetzli`.
 
 ## Order
 
-1. Releases (`release.md`), since the launcher downloads from them.
-2. The launcher for Linux, with `--print-argv` held to the harness.
-3. macOS, then Windows, each with a CI job that starts a machine and logs in. GitHub's
-   hosted macOS runners have no nested virtualisation, and Windows runners may not
-   offer WHPX, so those jobs may have to boot with qemu's TCG, slowly.
+1. Windows, with a CI job that starts a machine and logs in. The hosted runners may not offer
+   WHPX, so that job may have to boot with qemu's TCG, slowly, as the macOS one does.
+2. `/var` as qcow2, which Windows needs more than the others.

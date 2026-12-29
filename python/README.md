@@ -9,46 +9,24 @@ launch.py            what each entry point calls: stdlib only, keeps .venv equal
                      lock and runs the module there
 requirements.in      the dependencies, each argued; requirements.txt is its hashed lock
 lock.sh              requirements.in → requirements.txt, on Python 3.12 in a container
-src/kaetzli/         shared: repo (env.sh through bash), report (stdout + job summary),
-                     gh (CI runs and artifacts), http_cache
-src/kaetzli/cve/     the CVE reports: scan, context, history, and what they share
-src/kaetzli/size/    the size reports: budget (rootfs-size), slim (vs-debian-slim),
-                     history (size-history), trim (oci-trim), and sizes, their parser
-src/kaetzli/elf/      the library checks: deps (check-rootfs-deps), versions
-                     (check-symbol-versions), resolution (check-symbol-resolution),
-                     and scan, what they read from a tree with pyelftools; hardening
-                     (check-hardening), per package from staging/
-src/kaetzli/sbom_check.py
-                     test/check-sbom.py: what the SBOM says
-src/kaetzli/kernel/  the kernel config checks: caps (kernel-caps), parity (kernel-parity),
-                     config_diff (kernel-config-diff), and config, their .config reader
-src/kaetzli/header_skew.py
-                     tools/header-skew.py: the builder's -dev headers against our
-                     libraries
-src/kaetzli/updates/ the update check: upstream (what upstream released), release_notes,
-                     check (check-updates), snapshot (check-snapshot),
-                     snapshot_changes (snapshot-changes), versort (GNU sort -V) and http
-src/kaetzli/automerge.py
-                     tools/auto-merge.py: merging the green update pull requests
-src/kaetzli/qemu/    the qemu harness of the boot tests: machine (the command
-                     line) and console (the running guest, on pexpect)
-src/kaetzli/boot/    the boot tests that use it: smoke (test/boot.py), systemd,
-                     network, listeners, ssh, container, podman, rootless,
-                     persistent_var, sysext, verity, debug, vmm, node_conformance,
-                     k8s; their goldens are tests/fixtures/<test>/;
-                     timing, the boot time systemd records (boot-time-history)
-src/kaetzli/k8s_demo.py
-                     tools/k8s-demo.py: a multi-node kubeadm cluster of guests, up,
-                     ps, kubectl, ssh, down
-src/kaetzli/release.py
-                     tools/release.py: a green main build as a GitHub release, or
-                     --dry-run, and the snapshot name the image is assembled with
-src/kaetzli/licenses.py
-                     test/check-licenses.py: every package's LICENSE, against
-                     test/dfsg-licenses.txt
+src/kaetzli/         the modules below
 tests/               pytest; fixtures/ holds real data cut down, and the bash versions'
                      output the Python had to reproduce
 ```
+
+| In `src/kaetzli/` | |
+| --- | --- |
+| `repo`, `report`, `gh`, `http_cache` | Shared: `env.sh` through bash, output and job summaries, CI runs and artifacts, cached HTTP |
+| `qemu/` | The harness of the boot tests: the command line (`machine`) and the running guest (`console`) |
+| `boot/` | The boot tests, one module per `test/*.py` |
+| `elf/`, `kernel/` | Checks of libraries, symbols and hardening, and of the kernel's configuration |
+| `cve/`, `size/`, `image_diff` | Reports: vulnerabilities, sizes, and what a build changes |
+| `licenses`, `sbom_check`, `kubernetes_minors` | Checks of package metadata |
+| `updates/`, `automerge` | What upstream released, and merging the green update pull requests |
+| `release`, `rebuild`, `source` | Publishing a release, rebuilding one, and its corresponding source |
+| `k8s_demo`, `header_skew` | `tools/k8s-demo.py` and `tools/header-skew.py` |
+
+The docstring at the top of each module says what it does.
 
 One Python file is outside the package: `image/sbom.py`, which writes the SBOM in the
 assembly container. That has python3 and no venv, so it is stdlib only and imports

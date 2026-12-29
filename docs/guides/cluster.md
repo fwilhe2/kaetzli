@@ -139,8 +139,9 @@ volumes are paused while what changed during the copy is read, usually for less 
 **The file contains private keys and Secrets, unencrypted.** Keep it somewhere safe, and not only
 on this host.
 
-`restore` makes the cluster anew, on this host or another, on the same ports if they are free. It refuses while a cluster of that
-name exists. For a backup every night, add a line like this to `crontab -e`:
+`restore` makes the cluster anew, on this host or another, on the same ports if they are free. It
+refuses while a cluster of that name exists. For a backup every night, add a line like this to `crontab -e`, with
+the path of your launcher:
 
 ```
 15 3 * * *  $HOME/.local/bin/kaetzli cluster backup --to /mnt/nas/backups --keep 7
@@ -155,8 +156,9 @@ the host, with `kaetzli cluster stop`. To have both done for you, on a host with
 kaetzli cluster up --autostart          # remembered; --no-autostart turns it off
 ```
 
-This installs a systemd unit of your user (`kaetzli-cluster-home.service`). After a restart, apps can take a minute to answer again. `kubectl get pods` may then
-also list the pods from before it as `Completed` or `Error`; they are only a record.
+This installs a systemd unit of your user (`kaetzli-cluster-home.service`). After a restart, apps can
+take a minute to answer again. `kubectl get pods` may then also list the pods from before it as
+`Completed` or `Error`; they are only a record.
 
 ## Practise on it
 

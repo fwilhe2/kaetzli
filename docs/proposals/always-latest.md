@@ -2,10 +2,10 @@
 
 **Status: partly implemented.** The project publishes each successful `main` build
 ([release model](release.md)), merges upstream updates when CI passes, verifies downloaded
-images, and can replace a VM's root while preserving `/var` (the launcher's
-`update` and `restart`). The remaining gaps are described below. In
-particular, Kubernetes nodes still need an automated replacement workflow, and machine
-rollback does not detect application failures after a snapshot has booted.
+images, and moves machines and clusters to them: `kaetzli auto-update`
+([Machines](../guides/machines.md)) and `kaetzli cluster update`
+([cluster](../guides/cluster.md#update)). Open: rolling the nodes of clusters the launcher did
+not make, updating a cluster unattended, and noticing a workload that breaks after the start.
 
 ## The idea
 
@@ -36,8 +36,8 @@ kaetzli update                  # fetch and verify the newest snapshot
 kaetzli restart dev             # stop, and boot it with the same /var
 ```
 
-The launcher warns when a newer snapshot exists. The cost is one reboot: the containers stop and start again from the same
-storage. A workload survives the reboot if it is a unit. That means a rootless Quadlet
+The launcher warns when a newer snapshot exists. The cost is one reboot: the containers stop
+and start again from the same storage. A workload survives the reboot if it is a unit. That means a rootless Quadlet
 file under `~/.config/containers/systemd/`, which lives on `/var` (`/home` →
 `/var/home`), or a container with a restart policy that a unit starts. Images the
 workload uses can follow the same model through `podman auto-update` (`AutoUpdate=registry`
@@ -48,8 +48,12 @@ work is listed under *Gaps*: a workload that breaks after the start is not notic
 
 ## A Kubernetes cluster
 
-Nodes are cattle, and the image fits that model better than an in-place upgrade does.
-The node is never upgraded. It is replaced:
+A cluster made by the launcher keeps its nodes: `kaetzli cluster update` upgrades the control
+plane with the newer kubeadm, then drains each node and restarts it on the new root with its
+own `/var`. That suits one host, where local volumes have to stay where they are.
+
+In a larger cluster, nodes are cattle, and the image fits that model better than an in-place
+upgrade does. The node is never upgraded. It is replaced:
 
 1. Boot a new node from the new snapshot, with the `kubernetes` extension and a new,
    empty `/var` disk.
@@ -62,9 +66,7 @@ The node is never upgraded. It is replaced:
 This is what Cluster API's MachineDeployment rollouts and Karpenter's drift replacement
 do for cloud images. Done that way, kaetzli is just the image those tools roll out.
 Workers can be replaced like this today, by hand: `tools/k8s-demo.py` shows that the
-image forms a cluster, and `test/k8s.py` and `test/node-conformance.py` gate every build
-on it. What is missing is the automation, plus three Kubernetes-specific gaps below.
-Version skew is the largest of them.
+image forms a cluster, and `test/k8s.py` and `test/node-conformance.py` test that in CI. What is missing is the automation, and the Kubernetes-specific gaps below.
 
 ## Gaps
 
@@ -125,7 +127,8 @@ Version skew is the largest of them.
    container. The base can update nightly while the cluster decides when to move to the
    next minor, since the previous one has an extension of its own in the same snapshot
    ([Kubernetes versions](../guides/sysext.md#kubernetes-versions)). "Latest base" and
-   "latest Kubernetes" are different decisions. Still missing: tooling for step 1.
+   "latest Kubernetes" are different decisions. `kaetzli cluster update` does both steps for
+   its own clusters: the new image's kubeadm runs on the old control-plane node first.
 9. **Replacing control-plane nodes.** kubeadm supports several control-plane nodes,
    and replacing them one at a time needs that. `k8s-demo.py` makes one by default and
    three with `CONTROL_PLANES=3`, and `test/k8s.py` then powers one off and requires the API
@@ -141,8 +144,8 @@ Version skew is the largest of them.
      --certificate-key`
    - **replacing one node at a time**: join the new node (four etcd members for a moment),
      then remove the old node's etcd member and Node object, then power the old node off
-10. **No orchestrator integration.** Nothing turns "a new snapshot exists" into "roll the
-    nodes". Candidates, in increasing size: a script on top of `k8s-demo.py` (`roll`),
+10. **No orchestrator integration.** Outside the launcher's clusters, nothing turns "a new
+    snapshot exists" into "roll the nodes". Candidates, in increasing size: a script on top of `k8s-demo.py` (`roll`),
     a Cluster API infrastructure provider for qemu or Firecracker, or the images as
     Karpenter or Cluster API inputs on a cloud. The first is enough to prove it, and to
     test it in CI: replace every node of a running cluster with the same image while a
@@ -177,7 +180,7 @@ proposes them only two weeks after a release.
 
 Each part exists somewhere else. The combination is less common: a VM and node OS
 built from source, reproducibly, released per green commit with upstream's releases
-taken nightly, every build gated by boot, Kubernetes and node-conformance tests, shipped
+taken nightly, every build gated by boot tests and tried on Kubernetes, shipped
 with an SBOM and VEX, and updated by replacement. It is a fair differentiator, with
 a way back (gap 2) and a lag a user can choose (gap 6), which are what the established
 systems give their users and what an "always latest" claim will be asked about first.
@@ -188,6 +191,6 @@ systems give their users and what an "always latest" claim will be asked about f
    snapshot before each switch (gap 3), in the launcher (done).
 2. `update --min-age` (gap 6) and an unattended mode of the launcher (gap 1) (done).
 3. Persistent configuration in `/etc` (gap 4, done).
-4. An HA control plane in `k8s-demo.py` (gap 9, done), a kubernetes extension per supported
-   minor version and the upgrade order above (gap 8), then `k8s-demo.py roll` (gap 10),
-   tested in CI against a live Deployment.
+4. An HA control plane in `k8s-demo.py` (gap 9), a kubernetes extension per supported
+   minor version and the upgrade order above (gap 8) (done).
+5. `k8s-demo.py roll` (gap 10), tested in CI against a live Deployment.

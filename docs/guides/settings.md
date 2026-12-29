@@ -1,7 +1,7 @@
 # Your own settings
 
 `/etc` is writable, and what you change there is kept with `/var`: across restarts and
-updates, on any machine that has a `/var` disk. The launcher gives every machine one.
+updates, on any machine that has a `/var` disk. The [launcher](machines.md) gives every machine one.
 
 ```sh
 kaetzli ssh --root dev

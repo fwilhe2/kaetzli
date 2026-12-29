@@ -4,7 +4,7 @@ The base image includes tools for inspecting systemd, processes, networking, and
 containers. The optional `debug` system extension adds tracing, profiling, packet capture,
 and JSON utilities.
 
-Attach it to a machine of the launcher (`go run ./go/cmd/kaetzli` in a checkout):
+Attach it to a [machine](machines.md) of the launcher:
 
 ```sh
 kaetzli start dev --ext podman,debug
@@ -64,13 +64,6 @@ Inspect `/sys/block/dm-*/dm/name` and `ro` to confirm that the root and each ext
 read-only verity devices. `systemd-sysext status` lists the extensions merged into `/usr`,
 and `test/verity.py` checks that a tampered image is rejected. The image does not include
 `dmsetup` or `veritysetup`.
-
-One known discrepancy remains under investigation: in a guest, `spectre_v2` may report
-`BHI: Vulnerable` even when the host reports `Not affected`. The guest kernel assumes the
-CPU may be affected because a hypervisor can hide the hardware feature used to determine
-otherwise. A plain `Vulnerable` status indicates that the software mitigation is inactive.
-The project has not yet confirmed whether `CONFIG_MITIGATION_SPECTRE_BHI` is enabled or
-whether the `spectre_bhi=on` command-line option changes the guest report.
 
 ## Login and SSH
 

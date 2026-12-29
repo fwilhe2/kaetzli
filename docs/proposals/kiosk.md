@@ -252,7 +252,7 @@ ffmpeg come to an estimated 350–500 MB, against today's 90 MB. That is fine fo
 image, but its budget line should be its own and argued.
 
 **Considered, not chosen:** Chromium is the signage incumbent. It takes much longer to
-build (gn, about 8 h a build), and you asked for Firefox. **WPE WebKit + cog** (Igalia, in
+build (gn, about 8 h a build). **WPE WebKit + cog** (Igalia, in
 Debian and Yocto) was designed for exactly this use: no GTK, Wayland-native and much
 smaller. It uses GStreamer for media. **MiniBrowser** and **Epiphany** are the WebKit
 browsers that come with a toolbar; *The spike* weighs them.

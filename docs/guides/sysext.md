@@ -75,8 +75,9 @@ minor attaches that one's extension, which gets its patch releases:
 kaetzli start node --ext kubernetes-1.37
 ```
 
-[`kaetzli cluster update`](cluster.md) does this for a cluster it made. To move another cluster up, run the newer `kubeadm upgrade apply` first, then replace the nodes
-with ones that attach `kubernetes`.
+[`kaetzli cluster update`](cluster.md#update) handles this for clusters made with `kaetzli cluster`.
+To move another cluster up, run the newer `kubeadm upgrade apply` first, then replace the nodes with
+ones that attach `kubernetes`.
 
 When Kubernetes releases a minor version, the update's pull request fails
 `test/check-kubernetes-minors.py` until `packages/kubernetes-<minor>` exists for the one it
@@ -91,8 +92,8 @@ expects to write under `/etc` are links into `/var` or `/run`, so they work unde
 Boot too, where `/etc` has no writable overlay; the root remains read-only.
 A node needs a persistent `/var` disk for its identity and state.
 
-For a cluster to keep, see [Kubernetes cluster at home](cluster.md). Start the three-node demo,
-which is made anew each time, with:
+For a cluster to keep, see [Kubernetes cluster at home](cluster.md). To test an image, start the
+three-node demo, which is made anew each time:
 
 ```sh
 ./tools/k8s-demo.py up
@@ -109,5 +110,5 @@ control-plane nodes and two workers, about 14 GB of RAM. The demo's router sprea
 address, `10.0.0.1:6443`, over the control-plane nodes that are ready.
 
 By default the demo uses KVM, about 8 GB of RAM, and container images from `registry.k8s.io` and
-`ghcr.io` (Docker Hub too, with `STORAGE`). `test/sysext.py` verifies extension merging and dm-verity behavior; `test/k8s.py`
-runs the cluster demo in CI.
+`ghcr.io` (Docker Hub too, with `STORAGE`). `test/sysext.py` verifies extension merging and
+dm-verity behavior; `test/k8s.py` runs the cluster demo in CI.
