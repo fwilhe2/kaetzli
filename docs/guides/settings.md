@@ -7,8 +7,8 @@ updates, on any machine that has a `/var` disk. The [launcher](machines.md) give
 kaetzli ssh --root dev
 ```
 
-Add files of your own rather than editing the image's, in the `.d` directories where there are any. A file
-you changed stays as you left it, and no longer gets what a newer image puts there.
+Where a `.d` directory is available, add your own file there instead of editing the image's
+file. Your changed file persists, so it will not receive updates from a newer image.
 
 ## Network
 

@@ -1,7 +1,8 @@
 # Cluster: certificates browsers trust
 
-**Status: proposal.** An optional [cert-manager](https://cert-manager.io/) for `kaetzli cluster`, so that
-apps are served over HTTPS without a warning. Nothing is implemented yet.
+**Status: proposal.** Add optional [cert-manager](https://cert-manager.io/) support to
+`kaetzli cluster`, so apps can be served over HTTPS without browser warnings. Nothing is
+implemented yet.
 
 ## What exists
 

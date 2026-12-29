@@ -7,13 +7,13 @@ readers familiar with building Linux images. The behavior described here is impl
 ## In one paragraph
 
 kaetzli builds a Linux userspace from pinned upstream source archives. It produces a
-read-only EROFS root protected by dm-verity for virtual machines, and an OCI image of the
-same userspace. It runs in QEMU; the kernel also has the drivers for the devices of
-Firecracker and Apple's Virtualization.framework, tested on QEMU machines shaped like
-theirs. Podman, Kubernetes, and debugging tools are provided as dm-verity-verified system
-extensions. Every successful image build of `main` is published as a rolling release.
-Upstream updates are proposed daily and merged automatically when CI passes. The project
-does not maintain stable versions or backport fixes.
+read-only EROFS root protected by dm-verity for virtual machines and an OCI image with the
+same userspace. It runs in QEMU. The kernel also includes drivers for Firecracker and Apple's
+Virtualization.framework; these are tested on QEMU machines configured to match those VMMs.
+Podman, Kubernetes, and debugging tools come as dm-verity-verified system extensions. Each
+successful `main` image build is published as a rolling release. Upstream updates are proposed
+daily and merged automatically when CI passes. The project does not maintain stable versions
+or backport fixes.
 
 ## The build
 

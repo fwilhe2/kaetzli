@@ -1,8 +1,9 @@
 # Build dependencies between packages
 
-**Status: partly implemented.** `DEPENDS=` in `env.sh` puts another base package's headers and
-libraries in the sysroot; curl and openssh use it for OpenSSL. It is one level deep. Open: libraries
-inside an extension, and dependencies of dependencies.
+**Status: partly implemented.** `DEPENDS=` in `env.sh` adds another base package's headers and
+libraries to the sysroot; curl and OpenSSH use it for OpenSSL. Dependencies can only be one
+level deep. Still open: dependencies between packages in an extension, and dependencies of
+dependencies.
 
 ## Current model
 

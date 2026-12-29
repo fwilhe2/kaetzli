@@ -1,7 +1,7 @@
 # Cluster: be told when something breaks
 
-**Status: proposal.** Optional monitoring for `kaetzli cluster` whose purpose is a message to the user's phone,
-not a wall of graphs. Nothing is implemented yet.
+**Status: proposal.** Add optional monitoring to `kaetzli cluster` that sends alerts to the
+user's phone. Nothing is implemented yet.
 
 ## What exists
 

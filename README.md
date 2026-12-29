@@ -1,14 +1,14 @@
 # kaetzli 🐱
 
-A small Linux for virtual machines and containers, built from source and kept on the newest
-upstream releases.
+A small Linux system for virtual machines and containers. It is built from source and tracks
+the latest upstream releases.
 
 ![kaetzli logo](./kaetzli.jpeg)
 
 > [!WARNING]
-> **Not for production.** kaetzli is a hobby project and proof of concept, made to explore and
-> demonstrate ideas. It follows security best practices as well as it can, but there is no support, no
-> security response and no promise that the next release works for you.
+> **Not for production.** kaetzli is a hobby project and proof of concept for exploring and
+> demonstrating ideas. It follows security best practices as well as it can, but it has no
+> support or security response, and there is no guarantee that a later release will work for you.
 
 - **A real userspace:** systemd, glibc, bash, coreutils, OpenSSH, networking tools, `curl` and `crun`.
 - **Read-only and verified:** the root is one EROFS image, checked block by block with dm-verity.
@@ -18,17 +18,17 @@ upstream releases.
   tests is a release. There are no stable branches and no backported fixes.
 - **Checkable:** pinned sources, reproducible images, signed build provenance, and an SBOM.
 
-kaetzli runs in QEMU on Linux and macOS, for `amd64` and `arm64`, and as a container image. It is
-not meant for physical hardware. The compiler comes from Debian, so it is not a self-hosting Linux
-From Scratch. [What kaetzli is](docs/what-kaetzli-is.md) explains the design.
+kaetzli runs in QEMU on Linux and macOS for `amd64` and `arm64`, and as a container image. It is
+not intended for physical hardware. Debian supplies the compiler, so this is not a self-hosting
+Linux From Scratch build. [What kaetzli is](docs/what-kaetzli-is.md) explains the design.
 
 The name is Swiss German for “little cat” (Kätzli). The `-li` ending also nods to other open-source
 projects.
 
 ## Quick start
 
-You need QEMU (`qemu-system-x86` on Debian, Ubuntu and Fedora, `brew install qemu` on a Mac) and an
-OpenSSH client. The launcher is one file:
+You need QEMU (`qemu-system-x86` on Debian, Ubuntu and Fedora, or `brew install qemu` on macOS) and
+an OpenSSH client. Install the single-file launcher:
 
 ```sh
 mkdir -p ~/.local/bin   # and have it on PATH
@@ -37,7 +37,7 @@ curl -fLo ~/.local/bin/kaetzli \
 chmod +x ~/.local/bin/kaetzli
 ```
 
-Start a machine with Podman, and run a container in it:
+Start a machine with Podman, then run a container in it:
 
 ```sh
 kaetzli start --ext podman
@@ -46,8 +46,8 @@ kaetzli ssh             # a shell; --root for root
 kaetzli stop
 ```
 
-The first start downloads about 260 MB and verifies it. On Linux, your user needs access to
-`/dev/kvm`; without it the machine is emulated, which is slow.
+The first start downloads and verifies about 260 MB. On Linux, your user needs access to
+`/dev/kvm` for hardware acceleration. Without it, QEMU emulates the machine and runs slowly.
 
 The container image has the same userspace, without the kernel and systemd:
 
@@ -81,16 +81,16 @@ start at boot. `kaetzli help` lists every command.
 
 ## Kubernetes cluster
 
-`kaetzli cluster` runs a Kubernetes cluster on one Linux host, for apps at home or for training: a
-control plane and workers as virtual machines, with storage, ingress and metrics. It needs KVM, QEMU 8
-or newer and about 8 GB of free RAM for the sizes below, but no root.
+`kaetzli cluster` runs a Kubernetes cluster on one Linux host for home apps or training. The
+control plane and workers run as virtual machines, with storage, ingress, and metrics. It needs
+KVM, QEMU 8 or newer, and about 8 GB of free RAM for the sizes below; it does not need root.
 
 ```sh
 kaetzli cluster up lab --workers 2 --worker-mem 2048
 kaetzli cluster status lab              # its machines, and the ports of the ingress
 ```
 
-The first start takes several minutes. If it fails, run the same `up` again. Then host something:
+The first start takes several minutes. If it fails, run the same `up` command again. Then deploy an app:
 
 ```sh
 kaetzli cluster kubectl lab create deployment hello --image=docker.io/library/nginx:alpine
@@ -125,8 +125,8 @@ build your own.
 
 ## Other ways to run it
 
-Every [release](https://github.com/fwilhe2/kaetzli/releases) has the files for both architectures, and
-notes on booting them with plain QEMU. A release is kept for at least 37 days.
+Every [release](https://github.com/fwilhe2/kaetzli/releases) includes files for both architectures
+and instructions for booting them with plain QEMU. Releases are kept for at least 37 days.
 
 - **UEFI virtual machines and clouds:** `disk-<arch>.qcow2` has the kernel, the root and a `/var`
   partition on [one bootable disk](docs/guides/disk.md). It can run a cloud's
@@ -173,9 +173,9 @@ gh attestation verify rootfs-amd64.erofs -R fwilhe2/kaetzli
 gh attestation verify oci://ghcr.io/fwilhe2/kaetzli/kaetzli:latest -R fwilhe2/kaetzli
 ```
 
-This shows that this repository's CI built the file, and from which commit. To check that the result
-follows from the source, [rebuild the release](docs/proposals/reproducing-a-build.md) and compare it
-byte for byte:
+These commands show that this repository's CI built each file and identify the source commit. To
+check that the result can be reproduced from the source, [rebuild the release](docs/proposals/reproducing-a-build.md)
+and compare it byte for byte:
 
 ```sh
 ./tools/rebuild-release.py 20261229.024738-1261

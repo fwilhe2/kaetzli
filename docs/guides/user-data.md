@@ -1,8 +1,8 @@
 # User data
 
 Cloud platforms provide configuration for new instances as *user data* through a metadata
-service. On kaetzli, `kaetzli-user-data.service` uses a Bash script and `curl` to fetch and
-run that data. The image does not include cloud-init.
+service. On kaetzli, `kaetzli-user-data.service` uses `curl` to fetch the data and runs it as
+a Bash script. The image does not include cloud-init.
 
 ## Turning it on
 

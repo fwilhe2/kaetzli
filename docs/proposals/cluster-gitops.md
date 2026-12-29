@@ -1,7 +1,8 @@
 # Cluster: apps from a Git repository
 
-**Status: proposal.** A tested guide and example for running a cluster's apps from a Git repository with
-[Flux](https://fluxcd.io/). Not an add-on. Nothing is written yet.
+**Status: proposal.** Write a tested guide and example for managing cluster apps from a Git
+repository with [Flux](https://fluxcd.io/). This is not an add-on; no implementation, guide,
+or example exists yet.
 
 ## What exists
 

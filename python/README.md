@@ -1,8 +1,8 @@
 # python/
 
-The `kaetzli` package contains the shared code used by Python scripts in `test/` and
-`tools/`, along with their tests and dependency lock file. The package is used only by the
-build and test tooling; it is not included in the images.
+The `kaetzli` package holds shared code for the Python scripts in `test/` and `tools/`, their
+tests, and the dependency lock file. Build and test tooling uses this package; it is not
+included in the images.
 
 ```
 launch.py            what each entry point calls: stdlib only, keeps .venv equal to the
@@ -26,7 +26,7 @@ tests/               pytest; fixtures/ holds real data cut down, and the bash ve
 | `release`, `rebuild`, `source` | Publishing a release, rebuilding one, and its corresponding source |
 | `k8s_demo`, `header_skew` | `tools/k8s-demo.py` and `tools/header-skew.py` |
 
-The docstring at the top of each module says what it does.
+Each module's top-level docstring describes its purpose.
 
 One Python file is outside the package: `image/sbom.py`, which writes the SBOM in the
 assembly container. That has python3 and no venv, so it is stdlib only and imports

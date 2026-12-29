@@ -1,11 +1,11 @@
 # Air-gapped instances
 
-**Status: partly implemented.** Steps 1 to 3 of *Order* are done: the image has no default
-servers, `test/airgap.py` holds it to sending nothing unasked, and `kaetzli mirror` carries
-updates across. The rest is not
-implemented. This document describes the work needed to run kaetzli without network access. It
-covers two use cases: a Podman host running a fixed set of containers, and a kubeadm
-Kubernetes cluster. It also considers how to transfer images and updates while preserving the verification available on connected systems.
+**Status: partly implemented.** Steps 1–3 under *Order* are done: the image has no default
+servers, `test/airgap.py` checks that it sends nothing without being asked, and `kaetzli mirror`
+carries updates across. The remaining work is not implemented. This document describes what is
+needed to run kaetzli without network access. It covers two use cases: a Podman host running a
+fixed set of containers and a kubeadm Kubernetes cluster. It also considers how to transfer
+images and updates while retaining the verification available on connected systems.
 
 ## What reaches the internet today
 

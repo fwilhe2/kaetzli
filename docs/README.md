@@ -1,8 +1,8 @@
 # Documentation
 
-New here? Start with the [README](../README.md), then [Machines](guides/machines.md) or
-[Kubernetes cluster at home](guides/cluster.md). The guides describe what is implemented. The
-proposals are design notes, and each says at the top how much of it exists.
+New here? Start with the [README](../README.md), then read [Machines](guides/machines.md) or
+[Kubernetes cluster at home](guides/cluster.md). Guides cover implemented features. Proposals
+are design notes; each states at the top how much of the proposal has been implemented.
 
 ## Use kaetzli
 

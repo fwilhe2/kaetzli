@@ -1,9 +1,9 @@
 # grind on kaetzli
 
 [grind](https://github.com/fwilhe2/grind) is an office suite for OpenDocument files with a full
-command line. This image is kaetzli with that one binary, copied out of grind's published
-image: a template for software that already comes as a finished binary. For software that has to
-be compiled, see [`examples/nginx`](../nginx/README.md).
+command-line interface. This image adds its executable, copied from grind's published image, to
+kaetzli. Use it as a template for software distributed as a finished binary. For software that
+must be compiled, see [`examples/nginx`](../nginx/README.md).
 
 ```sh
 podman build -t localhost/kaetzli-grind -f examples/grind/Containerfile examples/grind
@@ -23,8 +23,8 @@ podman run --rm -v "$PWD":/work:z localhost/kaetzli-grind sheet set budget.fods 
 podman run --rm -v "$PWD":/work:z localhost/kaetzli-grind sheet export-csv budget.fods
 ```
 
-kaetzli has bash and coreutils, so a script over many files runs in the image too. This makes a
-PDF of every text document in the folder:
+kaetzli includes bash and coreutils, so you can also run scripts over many files inside the
+image. This command makes a PDF for every text document in the folder:
 
 ```sh
 podman run --rm -v "$PWD":/work:z --entrypoint bash localhost/kaetzli-grind \

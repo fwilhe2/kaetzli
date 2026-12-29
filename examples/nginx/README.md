@@ -1,8 +1,8 @@
 # nginx on kaetzli
 
-A template for putting C software that kaetzli does not package into an image built `FROM`
-the published kaetzli container image. nginx is the worked example. The pattern carries
-over to anything with a `configure && make install`.
+This example shows how to add C software that kaetzli does not package to an image built
+`FROM` the published kaetzli container image. nginx is the example; the same pattern works
+for other software built with `configure && make install`.
 
 ```sh
 podman build -t localhost/kaetzli-nginx -f examples/nginx/Containerfile examples/nginx
@@ -13,10 +13,10 @@ curl http://localhost:8080/
 `docker build` works the same way. The final image adds nginx and its bundled PCRE2 library
 to the kaetzli base image. Its size depends on the selected base image and architecture.
 
-This is meant for a host with a real disk. Building it inside a kaetzli VM works too, but
-the build stage installs a compiler into Debian, which needs more room than a default VM
-has: its container storage is RAM, capped at half of 1 GiB. Boot the VM with memory and a
-`/var` disk; container storage then lives on that disk, root's and `user`'s alike:
+Build this on a host with a real disk when possible. It also works inside a kaetzli VM, but
+the build stage installs a compiler in Debian and needs more space than a default VM provides.
+Container storage otherwise uses RAM and is capped at half of 1 GiB. Start the VM with more
+memory and a `/var` disk; container storage for both root and `user` then lives on that disk:
 
 ```sh
 kaetzli start nginx --mem 4096 --size 20G --ext podman
@@ -25,11 +25,10 @@ kaetzli ssh --root nginx    # or without --root: /home is a symlink into /var
 
 ## Why this needs a template at all
 
-kaetzli has no package manager, so `apt install nginx` has no equivalent. You can't simply
-copy Debian's nginx binary across either. A binary records which glibc and library
-versions it was linked against, and it only starts on a system that has those versions
-or newer. So the software has to be compiled somewhere whose libraries are *no newer*
-than the ones kaetzli ships, and only the result is copied in.
+kaetzli has no package manager, so there is no equivalent of `apt install nginx`. Copying
+Debian's nginx binary does not work either: a binary records the glibc and library versions
+it was linked against, and it only starts on a system with those versions or newer. Compile
+the software against libraries no newer than the ones kaetzli ships, then copy in the result.
 
 The [`Containerfile`](Containerfile) does this in three stages:
 
@@ -79,7 +78,7 @@ You don't have to work out which libraries are missing: the build tells you (see
 
 ## The two checks
 
-The build fails if the result would not run, rather than leaving that to `docker run`.
+The build checks that the result will run instead of leaving that check to `docker run`.
 
 **In the build stage**, every ELF file under `/out` is checked against kaetzli's `/usr/lib`
 (copied in from the `runtime` stage):
@@ -97,11 +96,11 @@ A failure names the file and the problem:
 These are the repo's `test/check-rootfs-deps.py` and `test/check-symbol-versions.py`, cut
 down to one image.
 
-**In the final stage**, `LD_BIND_NOW=1 nginx -V && nginx -t` runs the binary on kaetzli's own
-loader and libraries during the build, which is the check that can't be wrong.
+**In the final stage**, `LD_BIND_NOW=1 nginx -V && nginx -t` runs the binary during the build
+with kaetzli's own loader and libraries, exercising the runtime environment directly.
 `LD_BIND_NOW` makes the loader resolve every symbol at startup instead of on first use.
-Without it, a missing *unversioned* symbol (not every library versions its symbols) would
-only fail on the first request that happened to call it.
+Without it, a missing *unversioned* symbol (not all libraries version their symbols) might
+not fail until a request first uses it.
 
 That `RUN` works because kaetzli ships bash, so the final stage can run commands like any
 other image.
