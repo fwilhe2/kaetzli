@@ -1,0 +1,51 @@
+From 202b9ba448aa67eb528fc0cdfbf6695cdb0f6d1e Mon Sep 17 00:00:00 2001
+From: Viktor Dukhovni <viktor@openssl.org>
+Date: Fri, 25 Dec 2026 16:33:31 +1100
+Subject: [PATCH] Fix the TDES RAND_KEY test for other branches' FIPS providers
+
+FIPS TDES ciphers stopped announcing RAND_KEY support in 3.5.11, 4.0.5
+and 4.1.2.  The test expected the flag to be clear with any FIPS
+provider, so it failed with older ones, including the 3.6, 4.0.0 to
+4.0.4, 4.1.0 and 4.1.1 releases.  Expect it clear only with providers
+that have the change.
+
+Assisted-by: Claude:claude-opus-5-5
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+Reviewed-by: Neil Horman <nhorman@openssl.org>
+Merge-date: Tue Dec 29 17:56:07 2026
+Merged-from: https://github.com/openssl/openssl/pull/34704
+(cherry picked from commit b7f6ec8c0ab3fa0676dfaae9c599453521bd4cec)
+---
+ test/evp_libctx_test.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/test/evp_libctx_test.c b/test/evp_libctx_test.c
+index 60ed4d78dac8..807906562fa2 100644
+--- a/test/evp_libctx_test.c
++++ b/test/evp_libctx_test.c
+@@ -665,6 +665,7 @@ static int test_cipher_tdes_randkey(void)
+     unsigned char key[24] = { 0 };
+     OSSL_PARAM params[2];
+     int check = 0;
++    int no_rand_key;
+ 
+     params[0] = OSSL_PARAM_construct_int("encrypt-check", &check);
+     params[1] = OSSL_PARAM_construct_end();
+@@ -676,9 +677,15 @@ static int test_cipher_tdes_randkey(void)
+         goto err;
+ 
+     /*
+-     * FIPS TDES ciphers don't support the RAND_KEY param
++     * FIPS TDES ciphers don't support the RAND_KEY param from 3.5.11 in 3.5,
++     * 4.0.5 in 4.0 and 4.1.2 on.  Older FIPS providers still announce it.
+      */
+-    if (!TEST_int_eq(EVP_CIPHER_get_flags(tdes_cipher) & EVP_CIPH_RAND_KEY, is_fips ? 0 : EVP_CIPH_RAND_KEY))
++    no_rand_key = is_fips
++        && (fips_provider_version_match(libctx, ">=3.5.11 <3.6.0")
++            || fips_provider_version_match(libctx, ">=4.0.5 <4.1.0")
++            || fips_provider_version_ge(libctx, 4, 1, 2));
++    if (!TEST_int_eq(EVP_CIPHER_get_flags(tdes_cipher) & EVP_CIPH_RAND_KEY,
++            no_rand_key ? 0 : EVP_CIPH_RAND_KEY))
+         goto err;
+ 
+     if (!TEST_ptr(ctx = EVP_CIPHER_CTX_new())
