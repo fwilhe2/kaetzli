@@ -18,12 +18,12 @@
 #
 # It ships no interpreted helper either (constraint 5): the one shell script in the
 # tarball is contrib/ssh-copy-id, which `make install` does not install.
-VERSION="10.6p2"
+VERSION="10.7p2"
 PACKAGE="openssh-${VERSION}"
 TARBALL="$PACKAGE.tar.gz"
 URL="https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/${TARBALL}"
 SIG_URL="${URL}.asc"
-SHA256="9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b"
+SHA256="16f91007ae0b9730bafaa2d5f2ecf085e03e815d2c4283c325b4bfbb20d12460"
 # Read off the tarball's LICENCE, which enumerates them rather than naming one: the
 # OpenSSH licence proper for Tatu Ylonen's original code (1 and 2), ssh-keyscan's own
 # terms (3), the public-domain Rijndael implementation (4), 3-clause BSD for the Berkeley
