@@ -1,0 +1,251 @@
+From fbe5625330315507fa32b9f66dfaa17683274c82 Mon Sep 17 00:00:00 2001
+From: Paul Thomas <pault@gcc.gnu.org>
+Date: Wed, 30 Dec 2026 12:28:16 +0000
+Subject: [PATCH] Fortran: [16 Regression] ice in resolve_fl_derived [PR129385]
+
+2026-12-30  Paul Thomas  <pault@gcc.gnu.org>
+
+gcc/fortran
+	PR fortran/129385
+	* class.cc (gfc_pdt_len_component): New function, copied from
+	gcc-17.
+	* decl.cc (gfc_get_pdt_instance): Share the template's f2k_derived
+	with an instance whose only component is its parent.
+	* gfortran.h : Add prototype for gfc_pdt_len_component.
+	* resolve.cc (gfc_resolve_finalizers): Find the symbol of a PDT
+	finalizer from its symtree when proc_sym is NULL.
+	* symbol.cc (gfc_free_symbol): Free a private PDT namespace whether
+	or not it has finalizers.
+
+gcc/testsuite
+	PR fortran/129385
+	* gfortran.dg/pdt_101.f90: Add the PR comment and remove the
+	stray RUN line.
+	* gfortran.dg/pr129385_1.f90: New test.
+	* gfortran.dg/pr129385_2.f90: New test.
+---
+ gcc/fortran/class.cc                     | 21 ++++++++++++++++
+ gcc/fortran/decl.cc                      | 14 +++++++++++
+ gcc/fortran/gfortran.h                   |  1 +
+ gcc/fortran/resolve.cc                   | 17 ++++++-------
+ gcc/fortran/symbol.cc                    |  3 ++-
+ gcc/testsuite/gfortran.dg/pdt_101.f90    |  3 +--
+ gcc/testsuite/gfortran.dg/pr129385_1.f90 | 32 ++++++++++++++++++++++++
+ gcc/testsuite/gfortran.dg/pr129385_2.f90 | 31 +++++++++++++++++++++++
+ 8 files changed, 110 insertions(+), 12 deletions(-)
+ create mode 100644 gcc/testsuite/gfortran.dg/pr129385_1.f90
+ create mode 100644 gcc/testsuite/gfortran.dg/pr129385_2.f90
+
+diff --git a/gcc/fortran/class.cc b/gcc/fortran/class.cc
+index d14f34ac4266..3127ec780906 100644
+--- a/gcc/fortran/class.cc
++++ b/gcc/fortran/class.cc
+@@ -1004,6 +1004,27 @@ has_finalizer_component (gfc_symbol *derived)
+ }
+ 
+ 
++/* Return true if COMP is a LEN-dependent array or string of a PDT.  */
++
++gfc_component *
++gfc_pdt_len_component (gfc_symbol *derived)
++{
++  for (gfc_component *c = derived->components; c; c = c->next)
++    {
++      if (c->attr.pointer || c->attr.proc_pointer || c->attr.allocatable)
++	continue;
++      if ((c->attr.pdt_array && c->as && c->as->type == AS_EXPLICIT)
++	  || c->attr.pdt_string)
++	return c;
++      if (c->ts.type == BT_DERIVED
++	  && !gfc_compare_derived_types (derived, c->ts.u.derived)
++	  && gfc_pdt_len_component (c->ts.u.derived))
++	return c;
++    }
++  return NULL;
++}
++
++
+ static bool
+ comp_is_finalizable (gfc_component *comp)
+ {
+diff --git a/gcc/fortran/decl.cc b/gcc/fortran/decl.cc
+index dcacf42e535c..364ee5106c35 100644
+--- a/gcc/fortran/decl.cc
++++ b/gcc/fortran/decl.cc
+@@ -4000,6 +4000,7 @@ gfc_insert_parameter_exprs (gfc_expr *e, gfc_actual_arglist *param_list)
+   return res;
+ }
+ 
++
+ /* Determines the instance of a parameterized derived type to be used by
+    matching determining the values of the kind parameters and using them
+    in the name of the instance. If the instance exists, it is used, otherwise
+@@ -4386,6 +4387,19 @@ gfc_get_pdt_instance (gfc_actual_arglist *param_list, gfc_symbol **sym,
+ 	    }
+ 	  instance->attr.extension = c2->ts.u.derived->attr.extension + 1;
+ 
++	  /* Add the parent initializer, unless the parent's storage
++	     depends on LEN parameters and is set up at run time.  */
++	  if ((!IS_PDT (c2) || !gfc_pdt_len_component (c2->ts.u.derived))
++	      && !c2->ts.u.derived->attr.alloc_comp)
++	    c2->initializer = gfc_generate_initializer (&c2->ts, false);
++
++	  /* An instance whose only component is its parent must still have
++	     the namespace of its template, which may have finalizers.  */
++	  if (!instance->f2k_derived && pdt->f2k_derived)
++	    {
++	      instance->f2k_derived = pdt->f2k_derived;
++	      instance->f2k_derived->refs++;
++	    }
+ 	  continue;
+ 	}
+ 
+diff --git a/gcc/fortran/gfortran.h b/gcc/fortran/gfortran.h
+index e4ff0e3381d6..c3fc741136c6 100644
+--- a/gcc/fortran/gfortran.h
++++ b/gcc/fortran/gfortran.h
+@@ -4280,6 +4280,7 @@ bool gfc_build_class_symbol (gfc_typespec *, symbol_attribute *,
+ 			     gfc_array_spec **);
+ void gfc_change_class (gfc_typespec *, symbol_attribute *,
+ 		       gfc_array_spec *, int, int);
++gfc_component *gfc_pdt_len_component (gfc_symbol *);
+ gfc_symbol *gfc_find_derived_vtab (gfc_symbol *);
+ gfc_symbol *gfc_find_vtab (gfc_typespec *);
+ gfc_symtree* gfc_find_typebound_proc (gfc_symbol*, bool*,
+diff --git a/gcc/fortran/resolve.cc b/gcc/fortran/resolve.cc
+index 417b7ecb7a2c..42e39058dd0d 100644
+--- a/gcc/fortran/resolve.cc
++++ b/gcc/fortran/resolve.cc
+@@ -16228,7 +16228,10 @@ gfc_resolve_finalizers (gfc_symbol* derived, bool *finalizable)
+       prev_link = &derived->f2k_derived->finalizers;
+       for (list = pdt_finalizers; list; list = list->next)
+ 	{
+-	  gfc_formal_arglist *args = gfc_sym_get_dummy_args (list->proc_sym);
++	  /* A finalizer read from a module has no proc_sym, only its symtree.  */
++	  gfc_symbol *fsym = list->proc_sym ? list->proc_sym
++			     : (list->proc_tree ? list->proc_tree->n.sym : NULL);
++	  gfc_formal_arglist *args = fsym ? gfc_sym_get_dummy_args (fsym) : NULL;
+ 	  if (args && args->sym
+ 	      && args->sym->ts.type == BT_DERIVED
+ 	      && args->sym->ts.u.derived
+@@ -16237,14 +16240,10 @@ gfc_resolve_finalizers (gfc_symbol* derived, bool *finalizable)
+ 	      tmp = gfc_get_finalizer ();
+ 	      *tmp = *list;
+ 	      tmp->next = NULL;
+-	      if (*prev_link)
+-		{
+-		  (*prev_link)->next = tmp;
+-		  prev_link = &tmp;
+-		}
+-	      else
+-		*prev_link = tmp;
+-	      list->proc_tree = gfc_find_sym_in_symtree (list->proc_sym);
++	      *prev_link = tmp;
++	      prev_link = &(tmp->next);
++	      if (!list->proc_tree)
++		list->proc_tree = gfc_find_sym_in_symtree (fsym);
+ 	    }
+ 	}
+     }
+diff --git a/gcc/fortran/symbol.cc b/gcc/fortran/symbol.cc
+index 59b1a0ba85fb..556fe3a30628 100644
+--- a/gcc/fortran/symbol.cc
++++ b/gcc/fortran/symbol.cc
+@@ -3316,7 +3316,8 @@ gfc_free_symbol (gfc_symbol *&sym)
+      is kept by the pdt_template and are freed with its f2k_derived.  */
+   if (!sym->attr.pdt_type)
+     gfc_free_namespace (sym->f2k_derived);
+-  else if (sym->f2k_derived && sym->f2k_derived->finalizers)
++  else if (sym->f2k_derived && (sym->f2k_derived->finalizers
++				|| sym->template_sym))
+     {
+       gfc_finalizer *p, *q = NULL;
+       for (p = sym->f2k_derived->finalizers; p; p = q)
+diff --git a/gcc/testsuite/gfortran.dg/pdt_101.f90 b/gcc/testsuite/gfortran.dg/pdt_101.f90
+index 0177207e113a..be2a547f0d0b 100644
+--- a/gcc/testsuite/gfortran.dg/pdt_101.f90
++++ b/gcc/testsuite/gfortran.dg/pdt_101.f90
+@@ -1,7 +1,6 @@
+ ! { dg-do compile }
+ ! { dg-options "-fdump-tree-original" }
+-! 
+-! RUN: %python %S/test_errors.py %s %flang_fc1 -pedantic -Werror
++! PR fortran/129385
+ ! PDT sensitivity of FINAL subroutines
+ !
+ ! Contributed by David Binderman  <dcb314@hotmail.com>
+diff --git a/gcc/testsuite/gfortran.dg/pr129385_1.f90 b/gcc/testsuite/gfortran.dg/pr129385_1.f90
+new file mode 100644
+index 000000000000..bd3aa4585070
+--- /dev/null
++++ b/gcc/testsuite/gfortran.dg/pr129385_1.f90
+@@ -0,0 +1,32 @@
++! { dg-do run }
++! PR fortran/129385
++! A PDT instance that is not imported by name, but is instantiated from a
++! template read from a module, must keep the FINAL procedures that match it.
++module m
++  type :: pdt(k)
++    integer, kind :: k
++    integer :: cargo = k
++   contains
++    final :: finalArr, finalElem
++  end type
++  integer :: arr_cnt = 0
++  integer :: ele_cnt = 0
++ contains
++  subroutine finalArr(x)
++    type(pdt(1)), intent(in out) :: x(:)
++    arr_cnt = arr_cnt + 1
++  end
++  impure elemental subroutine finalElem(x)
++    type(pdt(3)), intent(in out) :: x
++    x%cargo = 0
++    ele_cnt = ele_cnt + 1
++  end
++end
++
++program p
++  use m, only: arr_cnt, ele_cnt, pdt
++  type(pdt(1)) :: x1(1)
++  x1([1]) = pdt(1)(1)
++  if (arr_cnt /= 1) stop 1
++  if (ele_cnt /= 0) stop 2
++end
+diff --git a/gcc/testsuite/gfortran.dg/pr129385_2.f90 b/gcc/testsuite/gfortran.dg/pr129385_2.f90
+new file mode 100644
+index 000000000000..deec8a998aed
+--- /dev/null
++++ b/gcc/testsuite/gfortran.dg/pr129385_2.f90
+@@ -0,0 +1,31 @@
++! { dg-do run }
++! PR fortran/129385
++! A type that extends a finalizable PDT and adds no components of its own has
++! no namespace of its own.  Its instances must not crash the compiler, and
++! must be finalized by the FINAL procedure of the parent.
++module m
++  type :: pdt(k)
++    integer, kind :: k = 4
++    integer :: cargo = 1
++   contains
++    final :: finalArr
++  end type
++  type, extends(pdt) :: child
++  end type
++  integer :: arr_cnt = 0
++ contains
++  subroutine finalArr(x)
++    type(pdt(4)), intent(in out) :: x(:)
++    arr_cnt = arr_cnt + 1
++  end
++  subroutine s
++    type(child) :: c(2)
++    c%cargo = 5
++  end subroutine
++end module
++
++program p
++  use m
++  call s
++  if (arr_cnt /= 1) stop 1
++end
