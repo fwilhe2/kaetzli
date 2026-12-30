@@ -1,0 +1,59 @@
+From 582a0c2c1096a19f8ec44564e635e217e8043150 Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Wed, 30 Dec 2026 00:21:02 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog           | 17 +++++++++++++++++
+ gcc/DATESTAMP           |  2 +-
+ gcc/testsuite/ChangeLog |  8 ++++++++
+ 3 files changed, 26 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index e4d75acd84b2..602d2f988428 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,20 @@
++2026-12-29  Dipesh Sharma  <Dipesh.Sharma@amd.com>
++
++	Backported from master:
++	2026-12-29  Dipesh Sharma  <Dipesh.Sharma@amd.com>
++
++	* common/config/i386/cpuinfo.h (get_amd_cpu): Check
++	AVX512BMM before AVX512VP2INTERSECT.
++
++2026-12-29  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-29  liuhongt  <hongtao.liu@intel.com>
++
++	PR target/129997
++	* config/i386/sse.md (<insn>v4qiv4di2): Pass the forced register
++	to lowpart_subreg.
++
+ 2026-12-28  Xi Ruoyao  <xry111@xry111.site>
+ 
+ 	Backported from master:
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index aa6c1fed69f3..60ca20f06bc5 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261229
++20261230
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index 646ec1297d70..93bece68ccdc 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,11 @@
++2026-12-29  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-29  liuhongt  <hongtao.liu@intel.com>
++
++	PR target/129997
++	* gcc.target/i386/pr129997.c: New test.
++
+ 2026-12-28  Xi Ruoyao  <xry111@xry111.site>
+ 
+ 	Backported from master:
