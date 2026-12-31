@@ -1,0 +1,66 @@
+From bbbf8539b2bc99e7803e7f80fed346c9505a8525 Mon Sep 17 00:00:00 2001
+From: Adhemerval Zanella <adhemerval.zanella@linaro.org>
+Date: Wed, 30 Dec 2026 10:19:17 -0300
+Subject: [PATCH] aarch64: Fix memset_a64fx for vector lengths below 512 bits
+ (BZ 35226)
+
+For zero fills of 8 MB or more, __memset_a64fx uses DC ZVA and assumes
+that four vectors cover a 256-byte block.  This is only true for 512-bit
+vectors; with smaller ones, part of the buffer is not cleared.
+
+Check the vector length before selecting the DC ZVA loop, as already done
+for the L1 prefetch one, and use the generic vector loop otherwise.
+
+Checked on aarch64-linux-gnu with qemu-user emulating an A64FX with
+128, 256, and 512-bit vectors.
+
+Reviewed-by: Wilco Dijkstra <Wilco.Dijkstra@arm.com>
+(cherry picked from commit 34b910c7fa13da031a0d3109424d6df1c695fd64)
+---
+ NEWS                                     | 2 ++
+ sysdeps/aarch64/multiarch/memset_a64fx.S | 8 +++++---
+ 2 files changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/NEWS b/NEWS
+index 1caa3b201e54..b6418c7e99f9 100644
+--- a/NEWS
++++ b/NEWS
+@@ -129,6 +129,8 @@ The following bugs are resolved with this release:
+     thread stack
+   [35172] libc: fts_children(ftsp, 0) returns FTS_NSOK and leaks
+     FTS_STAT_REQUIRED in st_size when compar is NULL
++  [35226] string: aarch64: memset_a64fx leaves bytes uncleared for
++    sizes >= 8 MB when VL is 128 or 256
+   [35251] libc: sync_file_range ignores the flags argument on mips o32
+   [35252] build: Parallel build failure with glibc-2.44 (mv: cannot stat
+     /.../libc.so.6.new: No such file or directory)
+diff --git a/sysdeps/aarch64/multiarch/memset_a64fx.S b/sysdeps/aarch64/multiarch/memset_a64fx.S
+index f2f4a34f70d2..8d39ba0d1413 100644
+--- a/sysdeps/aarch64/multiarch/memset_a64fx.S
++++ b/sysdeps/aarch64/multiarch/memset_a64fx.S
+@@ -123,12 +123,14 @@ L(last):
+ 	ret
+ 
+ 	// count >= L1_SIZE
++	// The prefetch and the DC ZVA loops assume that 4 vectors cover a
++	// cache line, so use them only for 512-bit vectors.
+ 	.p2align 3
+ L(L1_prefetch):
+-	cmp	count, L2_SIZE
+-	b.hs	L(L2)
+ 	cmp	vector_length, 64
+ 	b.ne	L(unroll8)
++	cmp	count, L2_SIZE
++	b.hs	L(L2)
+ 1:	st1b_unroll 0, 3
+ 	prfm	pstl1keep, [dst, PF_DIST_L1]
+ 	st1b_unroll 4, 7
+@@ -139,7 +141,7 @@ L(L1_prefetch):
+ 	b.hs	1b
+ 	b	L(unroll8)
+ 
+-	// count >= L2_SIZE
++	// count >= L2_SIZE, vector_length == 64
+ 	.p2align 3
+ L(L2):
+ 	tst	valw, 255
