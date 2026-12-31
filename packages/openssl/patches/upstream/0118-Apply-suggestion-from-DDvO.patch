@@ -1,0 +1,29 @@
+From a03f6ba00d77a874d8248a75e30e759e0a9f68c0 Mon Sep 17 00:00:00 2001
+From: Syh-Xiong <1850029304@qq.com>
+Date: Tue, 22 Dec 2026 11:18:03 +0800
+Subject: [PATCH] Apply suggestion from @DDvO
+
+Co-authored-by: David von Oheimb <DDvO@users.noreply.github.com>
+Reviewed-by: David von Oheimb <david.von.oheimb@siemens.com>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Merge-date: Thu Dec 31 12:09:47 2026
+Merged-from: https://github.com/openssl/openssl/pull/33357
+(cherry picked from commit 18aa1679dc00d3df54604cdfde9ea77392d5ce02)
+---
+ crypto/cmp/cmp_genm.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/crypto/cmp/cmp_genm.c b/crypto/cmp/cmp_genm.c
+index 5a9622fa22c0..a1fdbca38228 100644
+--- a/crypto/cmp/cmp_genm.c
++++ b/crypto/cmp/cmp_genm.c
+@@ -340,7 +340,8 @@ free:
+     X509_free(*newWithNew);
+ 
+ end:
+-    if (!res) {
++    if (!res) { /* do not leave pointers to certs owned by itav or freed */
++        *newWithNew = NULL;
+         if (newWithOld != NULL)
+             *newWithOld = NULL;
+         if (oldWithNew != NULL)

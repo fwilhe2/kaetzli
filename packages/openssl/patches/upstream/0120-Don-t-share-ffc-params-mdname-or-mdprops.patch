@@ -1,0 +1,259 @@
+From d6e3f66a30f13d6d711ee1fe203b42a0d2032f28 Mon Sep 17 00:00:00 2001
+From: Neil Horman <nhorman@openssl.org>
+Date: Tue, 22 Dec 2026 08:48:04 -0500
+Subject: [PATCH] Don't share ffc params mdname or mdprops
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+FC_PARAMS borrows the mdname and mdparams strings from the caller of
+ossl_ffc_set_digest, which in various paths comes from a DH or DSA
+context that can be freed independently, leading to a use after free.
+
+Clone these strings when setting the digest, so as to avoid the UAF
+
+Fixes openssl/srt#853
+
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Bob Beck <beck@openssl.org>
+Merge-date: Thu Dec 31 20:16:29 2026
+Merged-from: https://github.com/openssl/openssl/pull/34637
+(cherry picked from commit cf96f6f74e40e3db3aa946f9c246ba18df4bf140)
+---
+ crypto/ffc/ffc_backend.c                      |  3 +-
+ crypto/ffc/ffc_params.c                       | 32 ++++++++++++++++---
+ include/internal/ffc.h                        |  6 ++--
+ providers/implementations/keymgmt/dh_kmgmt.c  |  6 ++--
+ providers/implementations/keymgmt/dsa_kmgmt.c |  6 ++--
+ test/ffc_internal_test.c                      | 31 ++++++++++++------
+ 6 files changed, 62 insertions(+), 22 deletions(-)
+
+diff --git a/crypto/ffc/ffc_backend.c b/crypto/ffc/ffc_backend.c
+index fa3182bc80a7..5a90c6182b04 100644
+--- a/crypto/ffc/ffc_backend.c
++++ b/crypto/ffc/ffc_backend.c
+@@ -109,7 +109,8 @@ int ossl_ffc_params_fromdata(FFC_PARAMS *ffc, const OSSL_PARAM params[])
+                 goto err;
+             props = p1->data;
+         }
+-        ossl_ffc_set_digest(ffc, prm->data, props);
++        if (!ossl_ffc_set_digest(ffc, prm->data, props))
++            goto err;
+     }
+     ossl_ffc_params_set0_pqg(ffc, p, q, g);
+     ossl_ffc_params_set0_j(ffc, j);
+diff --git a/crypto/ffc/ffc_params.c b/crypto/ffc/ffc_params.c
+index ce0f7e08c97b..d0c84ad8f769 100644
+--- a/crypto/ffc/ffc_params.c
++++ b/crypto/ffc/ffc_params.c
+@@ -40,6 +40,8 @@ void ossl_ffc_params_cleanup(FFC_PARAMS *params)
+     BN_free(params->j);
+     OPENSSL_free(params->seed);
+ #endif
++    OPENSSL_free(params->mdname);
++    OPENSSL_free(params->mdprops);
+     ossl_ffc_params_init(params);
+ }
+ 
+@@ -129,10 +131,20 @@ void ossl_ffc_params_enable_flags(FFC_PARAMS *params, unsigned int flags,
+         params->flags &= ~flags;
+ }
+ 
+-void ossl_ffc_set_digest(FFC_PARAMS *params, const char *alg, const char *props)
++int ossl_ffc_set_digest(FFC_PARAMS *params, const char *alg, const char *props)
+ {
+-    params->mdname = alg;
+-    params->mdprops = props;
++    OPENSSL_free(params->mdname);
++    OPENSSL_free(params->mdprops);
++    params->mdname = OPENSSL_strdup(alg);
++    params->mdprops = OPENSSL_strdup(props);
++    if ((alg != NULL && params->mdname == NULL)
++        || (props != NULL && params->mdprops == NULL)) {
++        OPENSSL_free(params->mdname);
++        OPENSSL_free(params->mdprops);
++        params->mdname = params->mdprops = NULL;
++        return 0;
++    }
++    return 1;
+ }
+ 
+ int ossl_ffc_params_set_validate_params(FFC_PARAMS *params,
+@@ -179,6 +191,18 @@ static int ffc_bn_cpy(BIGNUM **dst, const BIGNUM *src)
+ 
+ int ossl_ffc_params_copy(FFC_PARAMS *dst, const FFC_PARAMS *src)
+ {
++    OPENSSL_free(dst->mdname);
++    OPENSSL_free(dst->mdprops);
++
++    dst->mdname = OPENSSL_strdup(src->mdname);
++    dst->mdprops = OPENSSL_strdup(src->mdprops);
++
++    if ((src->mdname != NULL && dst->mdname == NULL)
++        || (src->mdprops != NULL && dst->mdprops == NULL)) {
++        ossl_ffc_params_cleanup(dst);
++        return 0;
++    }
++
+     if (!ffc_bn_cpy(&dst->p, src->p)
+         || !ffc_bn_cpy(&dst->g, src->g)
+         || !ffc_bn_cpy(&dst->q, src->q)
+@@ -187,8 +211,6 @@ int ossl_ffc_params_copy(FFC_PARAMS *dst, const FFC_PARAMS *src)
+         return 0;
+     }
+ 
+-    dst->mdname = src->mdname;
+-    dst->mdprops = src->mdprops;
+     OPENSSL_free(dst->seed);
+     dst->seedlen = src->seedlen;
+     if (src->seed != NULL) {
+diff --git a/include/internal/ffc.h b/include/internal/ffc.h
+index fd56b07e94bf..ae200ed45be1 100644
+--- a/include/internal/ffc.h
++++ b/include/internal/ffc.h
+@@ -116,8 +116,8 @@ typedef struct ffc_params_st {
+      * The digest to use for generation or validation. If this value is NULL,
+      * then the digest is chosen using the value of N.
+      */
+-    const char *mdname;
+-    const char *mdprops;
++    char *mdname;
++    char *mdprops;
+     /* Default key length for known named groups according to RFC7919 */
+     int keylength;
+ } FFC_PARAMS;
+@@ -137,7 +137,7 @@ void ossl_ffc_params_set_h(FFC_PARAMS *params, int index);
+ void ossl_ffc_params_set_flags(FFC_PARAMS *params, unsigned int flags);
+ void ossl_ffc_params_enable_flags(FFC_PARAMS *params, unsigned int flags,
+     int enable);
+-void ossl_ffc_set_digest(FFC_PARAMS *params, const char *alg, const char *props);
++int ossl_ffc_set_digest(FFC_PARAMS *params, const char *alg, const char *props);
+ 
+ int ossl_ffc_params_set_validate_params(FFC_PARAMS *params,
+     const unsigned char *seed,
+diff --git a/providers/implementations/keymgmt/dh_kmgmt.c b/providers/implementations/keymgmt/dh_kmgmt.c
+index 54c31e2e8641..3007f8fd1ec3 100644
+--- a/providers/implementations/keymgmt/dh_kmgmt.c
++++ b/providers/implementations/keymgmt/dh_kmgmt.c
+@@ -756,8 +756,10 @@ static void *dh_gen(void *genctx, OSSL_CALLBACK *osslcb, void *cbarg)
+         } else if (gctx->hindex != 0) {
+             ossl_ffc_params_set_h(ffc, gctx->hindex);
+         }
+-        if (gctx->mdname != NULL)
+-            ossl_ffc_set_digest(ffc, gctx->mdname, gctx->mdprops);
++        if (gctx->mdname != NULL) {
++            if (!ossl_ffc_set_digest(ffc, gctx->mdname, gctx->mdprops))
++                goto end;
++        }
+         gctx->cb = osslcb;
+         gctx->cbarg = cbarg;
+         gencb = BN_GENCB_new();
+diff --git a/providers/implementations/keymgmt/dsa_kmgmt.c b/providers/implementations/keymgmt/dsa_kmgmt.c
+index c54e4143f939..f67bad79f6c9 100644
+--- a/providers/implementations/keymgmt/dsa_kmgmt.c
++++ b/providers/implementations/keymgmt/dsa_kmgmt.c
+@@ -653,8 +653,10 @@ static void *dsa_gen(void *genctx, OSSL_CALLBACK *osslcb, void *cbarg)
+     } else if (gctx->hindex != 0) {
+         ossl_ffc_params_set_h(ffc, gctx->hindex);
+     }
+-    if (gctx->mdname != NULL)
+-        ossl_ffc_set_digest(ffc, gctx->mdname, gctx->mdprops);
++    if (gctx->mdname != NULL) {
++        if (!ossl_ffc_set_digest(ffc, gctx->mdname, gctx->mdprops))
++            goto end;
++    }
+ 
+     if ((gctx->selection & OSSL_KEYMGMT_SELECT_DOMAIN_PARAMETERS) != 0) {
+ 
+diff --git a/test/ffc_internal_test.c b/test/ffc_internal_test.c
+index 19707a5020ce..886fe609706a 100644
+--- a/test/ffc_internal_test.c
++++ b/test/ffc_internal_test.c
+@@ -197,7 +197,8 @@ static int ffc_params_validate_g_unverified_test(void)
+     p = NULL;
+     q = NULL;
+     ossl_ffc_params_set_flags(&params, FFC_PARAM_FLAG_VALIDATE_G);
+-    ossl_ffc_set_digest(&params, "SHA256", NULL);
++    if (!TEST_true(ossl_ffc_set_digest(&params, "SHA256", NULL)))
++        goto err;
+ 
+     if (!TEST_false(ossl_ffc_params_FIPS186_4_validate(NULL, &params,
+             FFC_PARAM_TYPE_DSA,
+@@ -212,10 +213,12 @@ static int ffc_params_validate_g_unverified_test(void)
+         goto err;
+ 
+     /* Partial validation of p, q and g does not use the digest */
+-    ossl_ffc_set_digest(&params, "SHA1", NULL);
++    if (!ossl_ffc_set_digest(&params, "SHA1", NULL))
++        goto err;
+     if (!TEST_true(ossl_ffc_params_simple_validate(NULL, &params, FFC_PARAM_TYPE_DSA, &res)))
+         goto err;
+-    ossl_ffc_set_digest(&params, "SHA256", NULL);
++    if (!ossl_ffc_set_digest(&params, "SHA256", NULL))
++        goto err;
+ 
+     /* incorrect g */
+     BN_add_word(g1, 1);
+@@ -267,7 +270,8 @@ static int ffc_params_validate_pq_test(void)
+     ossl_ffc_params_set0_pqg(&params, NULL, q, NULL);
+     q = NULL;
+     ossl_ffc_params_set_flags(&params, FFC_PARAM_FLAG_VALIDATE_PQ);
+-    ossl_ffc_set_digest(&params, "SHA224", NULL);
++    if (!ossl_ffc_set_digest(&params, "SHA224", NULL))
++        goto err;
+ 
+     if (!TEST_false(ossl_ffc_params_FIPS186_4_validate(NULL, &params,
+             FFC_PARAM_TYPE_DSA,
+@@ -286,14 +290,17 @@ static int ffc_params_validate_pq_test(void)
+         goto err;
+ 
+     /* Digest output shorter than N is not allowed */
+-    ossl_ffc_set_digest(&params, "SHA1", NULL);
++    if (!ossl_ffc_set_digest(&params, "SHA1", NULL))
++        goto err;
++
+     res = 0;
+     if (!TEST_false(ossl_ffc_params_FIPS186_4_validate(NULL, &params,
+             FFC_PARAM_TYPE_DSA,
+             &res, NULL))
+         || !TEST_int_eq(res, FFC_CHECK_INVALID_Q_VALUE))
+         goto err;
+-    ossl_ffc_set_digest(&params, "SHA224", NULL);
++    if (!ossl_ffc_set_digest(&params, "SHA224", NULL))
++        goto err;
+ 
+     /* Bad counter - so p is not prime */
+     ossl_ffc_params_set_validate_params(&params, dsa_2048_224_sha224_seed,
+@@ -332,7 +339,9 @@ static int ffc_params_validate_pq_test(void)
+ 
+     ossl_ffc_params_set0_pqg(&params, p, q, NULL);
+     p = q = NULL;
+-    ossl_ffc_set_digest(&params, "SHA512", NULL);
++    if (!ossl_ffc_set_digest(&params, "SHA512", NULL))
++        goto err;
++
+     ossl_ffc_params_set_validate_params(&params, dsa_3072_256_sha512_seed,
+         sizeof(dsa_3072_256_sha512_seed),
+         dsa_3072_256_sha512_counter);
+@@ -429,7 +438,9 @@ static int ffc_params_gen_short_digest_test(int idx)
+     FFC_PARAMS params;
+ 
+     ossl_ffc_params_init(&params);
+-    ossl_ffc_set_digest(&params, ffc_short_digest_tests[idx].md, NULL);
++    if (!ossl_ffc_set_digest(&params, ffc_short_digest_tests[idx].md, NULL))
++        goto err;
++
+     if (!TEST_false(ossl_ffc_params_FIPS186_4_generate(NULL, &params,
+             ffc_short_digest_tests[idx].type,
+             ffc_short_digest_tests[idx].L,
+@@ -453,7 +464,9 @@ static int ffc_params_gen_long_digest_test(void)
+     FFC_PARAMS params;
+ 
+     ossl_ffc_params_init(&params);
+-    ossl_ffc_set_digest(&params, "SHA256", NULL);
++    if (!ossl_ffc_set_digest(&params, "SHA256", NULL))
++        goto err;
++
+     if (!TEST_true(ossl_ffc_params_FIPS186_4_generate(NULL, &params,
+             FFC_PARAM_TYPE_DH,
+             2048, 224, &res, NULL)))
