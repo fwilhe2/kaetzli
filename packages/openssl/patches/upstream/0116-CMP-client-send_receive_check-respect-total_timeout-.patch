@@ -1,0 +1,29 @@
+From 33d1fd06a99c1cb0f3c50cc3c4b55a53f0a51928 Mon Sep 17 00:00:00 2001
+From: "Dr. David von Oheimb" <dev@ddvo.net>
+Date: Wed, 25 Nov 2026 18:21:48 +0100
+Subject: [PATCH] CMP client send_receive_check(): respect total_timeout also
+ if msg_timeout is unset
+
+Reviewed-by: Tomas Mraz <tomas@openssl.foundation>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Merge-date: Thu Dec 31 11:52:48 2026
+Merged-from: https://github.com/openssl/openssl/pull/34002
+(cherry picked from commit 3c5aecbb5bd048d7f14897ca64876636016e6c9b)
+---
+ crypto/cmp/cmp_client.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/crypto/cmp/cmp_client.c b/crypto/cmp/cmp_client.c
+index fd5e1f792cea..fa16f4f06f8a 100644
+--- a/crypto/cmp/cmp_client.c
++++ b/crypto/cmp/cmp_client.c
+@@ -169,7 +169,8 @@ static int send_receive_check(OSSL_CMP_CTX *ctx, const OSSL_CMP_MSG *req,
+             return 0;
+         }
+         time_left = (int)(ctx->end_time - now);
+-        if (ctx->msg_timeout == 0 || time_left < ctx->msg_timeout)
++        /* msg_timeout <= 0, which includes the default -1, means no limit */
++        if (ctx->msg_timeout <= 0 || time_left < ctx->msg_timeout)
+             ctx->msg_timeout = time_left;
+     }
+ 

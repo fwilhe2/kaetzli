@@ -1,0 +1,56 @@
+From d8bc5774fce554117ab17c6ed319b99b86d82bcb Mon Sep 17 00:00:00 2001
+From: Neil Horman <nhorman@openssl.org>
+Date: Mon, 28 Dec 2026 12:11:10 -0500
+Subject: [PATCH] Add a docygen comment to ossl_ffc_set_digest
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Our silly doxygen comment checker insists on having comments added to
+functions, even if they are internal. It seems silly to add a trivial
+comment here just to quiet the check, so actually document it.
+
+Assisted-by: Claude-Opus-5.5
+Reviewed-by: Saša Nedvědický <sashan@openssl.org>
+Reviewed-by: Bob Beck <beck@openssl.org>
+Merge-date: Thu Dec 31 20:16:29 2026
+Merged-from: https://github.com/openssl/openssl/pull/34637
+(cherry picked from commit f70aa665263435770b0ca55afc6bd80f6d547372)
+---
+ include/internal/ffc.h | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/include/internal/ffc.h b/include/internal/ffc.h
+index ae200ed45be1..110260c8e1cb 100644
+--- a/include/internal/ffc.h
++++ b/include/internal/ffc.h
+@@ -137,6 +137,29 @@ void ossl_ffc_params_set_h(FFC_PARAMS *params, int index);
+ void ossl_ffc_params_set_flags(FFC_PARAMS *params, unsigned int flags);
+ void ossl_ffc_params_enable_flags(FFC_PARAMS *params, unsigned int flags,
+     int enable);
++/**
++ * @brief Set the digest name and property query for FFC parameters.
++ *
++ * Replaces the digest name and property query string stored in @p params
++ * with private copies of @p alg and @p props. Any previously stored strings
++ * are freed first. The caller retains ownership of @p alg and @p props.
++ *
++ * The digest is not fetched or validated here; the strings are only
++ * recorded for later use.
++ *
++ * @param[in,out] params  FFC parameters to update. Must not be NULL.
++ * @param[in]     alg     Digest algorithm name, or NULL to clear it.
++ * @param[in]     props   Property query string, or NULL to clear it.
++ *
++ * @return 1 on success, 0 on memory allocation failure.
++ *
++ * @note On failure the previous values are not preserved: both the digest
++ *       name and property query in @p params are set to NULL.
++ *
++ * @warning @p alg and @p props must not point to the strings currently held
++ *          in @p params (params->mdname, params->mdprops), as those are
++ *          freed before the new values are duplicated.
++ */
+ int ossl_ffc_set_digest(FFC_PARAMS *params, const char *alg, const char *props);
+ 
+ int ossl_ffc_params_set_validate_params(FFC_PARAMS *params,

@@ -1,0 +1,40 @@
+From ebd3b84453fcb29a5e75e20ad54f42a11ea0697d Mon Sep 17 00:00:00 2001
+From: Syh-Xiong <1850029304@qq.com>
+Date: Tue, 22 Dec 2026 11:32:18 +0800
+Subject: [PATCH] OSSL_CMP_get1_rootCaKeyUpdate(): reset outputs when no update
+ is available
+
+CLA: trivial
+Reviewed-by: David von Oheimb <david.von.oheimb@siemens.com>
+Reviewed-by: Mounir Idrassi <mounir.idrassi@idrix.fr>
+Merge-date: Thu Dec 31 12:09:47 2026
+Merged-from: https://github.com/openssl/openssl/pull/33357
+(cherry picked from commit f6db0d73f0dc49388fd006c0e906e43d99feaadc)
+---
+ crypto/cmp/cmp_genm.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/crypto/cmp/cmp_genm.c b/crypto/cmp/cmp_genm.c
+index a1fdbca38228..aee874af15cd 100644
+--- a/crypto/cmp/cmp_genm.c
++++ b/crypto/cmp/cmp_genm.c
+@@ -309,6 +309,10 @@ int OSSL_CMP_get1_rootCaKeyUpdate(OSSL_CMP_CTX *ctx,
+         goto end;
+     /* no root CA cert update available */
+     if (*newWithNew == NULL) {
++        if (newWithOld != NULL)
++            *newWithOld = NULL;
++        if (oldWithNew != NULL)
++            *oldWithNew = NULL;
+         res = 1;
+         goto end;
+     }
+@@ -340,7 +344,7 @@ free:
+     X509_free(*newWithNew);
+ 
+ end:
+-    if (!res) { /* do not leave pointers to certs owned by itav or freed */
++    if (!res) {
+         *newWithNew = NULL;
+         if (newWithOld != NULL)
+             *newWithOld = NULL;
