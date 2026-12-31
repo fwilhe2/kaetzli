@@ -1,0 +1,113 @@
+From b0e816aafc84c93caa7a2234b45c1258416c550c Mon Sep 17 00:00:00 2001
+From: Harald Anlauf <anlauf@gmx.de>
+Date: Wed, 30 Dec 2026 11:47:36 +0100
+Subject: [PATCH] fortran: SELECT TYPE and variable definition context checks
+ [PR130040]
+
+Refine checks of the selector in a SELECT TYPE statement when it is used in
+a variable definition context.  Use associate-name in error messages, not
+the name of a selector.
+
+	PR fortran/130040
+
+gcc/fortran/ChangeLog:
+
+	* expr.cc (gfc_check_vardef_context): Replace gcc_assert by an
+	error message if the selector is not a variable nor a function.
+	Remember associate-name for later error handling.
+
+gcc/testsuite/ChangeLog:
+
+	* gfortran.dg/select_type_59.f90: New test.
+
+(cherry picked from commit 86e6fd15ac7c05dbe2f44a870d64b791c00dced2)
+---
+ gcc/fortran/expr.cc                          | 18 ++++++--
+ gcc/testsuite/gfortran.dg/select_type_59.f90 | 44 ++++++++++++++++++++
+ 2 files changed, 59 insertions(+), 3 deletions(-)
+ create mode 100644 gcc/testsuite/gfortran.dg/select_type_59.f90
+
+diff --git a/gcc/fortran/expr.cc b/gcc/fortran/expr.cc
+index 4ff70bf426e2..7ebf93f26708 100644
+--- a/gcc/fortran/expr.cc
++++ b/gcc/fortran/expr.cc
+@@ -6989,14 +6989,26 @@ gfc_check_vardef_context (gfc_expr* e, bool pointer, bool alloc_obj,
+ 	{
+ 	  gfc_expr* t = sym->assoc->target;
+ 
+-	  gcc_assert (t->expr_type == EXPR_VARIABLE
+-		      || t->expr_type == EXPR_FUNCTION);
+-	  name = t->symtree->name;
++	  name = sym->name;
++
++	  if (t->expr_type != EXPR_VARIABLE && t->expr_type != EXPR_FUNCTION)
++	    {
++	      if (context)
++		gfc_error ("%qs at %L associated to expression cannot be "
++			   "used in a variable definition context (%s)",
++			   name, &e->where, context);
++	      return false;
++	    }
+ 
+ 	  if (t->symtree->n.sym->assoc)
+ 	    assoc = t->symtree->n.sym->assoc;
+ 	  else
+ 	    assoc = sym->assoc;
++
++	  /* Find suitable name for remaining diagnostics.  Do not use names of
++	     temporaries.  */
++	  if (strncmp (name, "__tmp_", 6) == 0 && t->symtree)
++	    name = t->symtree->name;
+ 	}
+       else
+ 	{
+diff --git a/gcc/testsuite/gfortran.dg/select_type_59.f90 b/gcc/testsuite/gfortran.dg/select_type_59.f90
+new file mode 100644
+index 000000000000..8865cb3dee4c
+--- /dev/null
++++ b/gcc/testsuite/gfortran.dg/select_type_59.f90
+@@ -0,0 +1,44 @@
++! { dg-do compile }
++! { dg-additional-options "-std=f2008" }
++!
++! PR fortran/130040 - SELECT TYPE and variable definition context checks
++
++module minimal
++  implicit none
++
++  type :: base
++    integer :: indv(6) = 0
++  end type
++
++  type, extends(base) :: child
++  end type
++
++  class(base), allocatable :: x
++
++contains
++
++  function get() result(sld)
++    class(base), pointer :: sld
++  end function
++
++  subroutine calc()
++    select type (sld => get())
++    class is (child)
++      sld%indv = 1 ! { dg-error "Fortran 2018: .sld. at .*pointer function target" }
++    class default
++!     sld%indv = 0 ! dejagnu does not properly match the error here
++      continue
++    end select
++  end subroutine
++
++  subroutine calc2()
++    select type (sel2 => (x))
++    class is (child)
++      sel2%indv = 1 ! { dg-error " .sel2. at .*associated to expression" }
++    class default
++!     sel2%indv = 0 ! dejagnu does not properly match the error here
++      continue
++    end select
++  end subroutine
++
++end module
