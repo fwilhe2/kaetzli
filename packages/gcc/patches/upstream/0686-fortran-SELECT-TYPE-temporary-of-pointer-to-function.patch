@@ -1,0 +1,87 @@
+From 3521bc516d7de3e58cbb032595942879983da0f6 Mon Sep 17 00:00:00 2001
+From: Harald Anlauf <anlauf@gmx.de>
+Date: Mon, 28 Dec 2026 22:46:26 +0100
+Subject: [PATCH] fortran: SELECT TYPE temporary of pointer to function result
+ [PR130040]
+
+A SELECT TYPE temporary can also be a pointer to a CLASS valued function
+result.
+
+	PR fortran/130040
+
+gcc/fortran/ChangeLog:
+
+	* expr.cc (gfc_check_vardef_context): Adjust assertion.
+
+gcc/testsuite/ChangeLog:
+
+	* gfortran.dg/select_type_58.f90: New test.
+
+(cherry picked from commit 68c08a416bea17e418f009d41783c4b4ef2a7e9e)
+---
+ gcc/fortran/expr.cc                          |  3 +-
+ gcc/testsuite/gfortran.dg/select_type_58.f90 | 41 ++++++++++++++++++++
+ 2 files changed, 43 insertions(+), 1 deletion(-)
+ create mode 100644 gcc/testsuite/gfortran.dg/select_type_58.f90
+
+diff --git a/gcc/fortran/expr.cc b/gcc/fortran/expr.cc
+index b0e6054aea8d..4ff70bf426e2 100644
+--- a/gcc/fortran/expr.cc
++++ b/gcc/fortran/expr.cc
+@@ -6989,7 +6989,8 @@ gfc_check_vardef_context (gfc_expr* e, bool pointer, bool alloc_obj,
+ 	{
+ 	  gfc_expr* t = sym->assoc->target;
+ 
+-	  gcc_assert (t->expr_type == EXPR_VARIABLE);
++	  gcc_assert (t->expr_type == EXPR_VARIABLE
++		      || t->expr_type == EXPR_FUNCTION);
+ 	  name = t->symtree->name;
+ 
+ 	  if (t->symtree->n.sym->assoc)
+diff --git a/gcc/testsuite/gfortran.dg/select_type_58.f90 b/gcc/testsuite/gfortran.dg/select_type_58.f90
+new file mode 100644
+index 000000000000..d2265e87cf8c
+--- /dev/null
++++ b/gcc/testsuite/gfortran.dg/select_type_58.f90
+@@ -0,0 +1,41 @@
++! { dg-do run }
++! { dg-additional-options "-O2" }
++!
++! PR fortran/130040 - SELECT TYPE temporary of pointer to function result
++
++module minimal
++  implicit none
++
++  type :: base
++    integer :: indv(6) = -1
++  end type
++
++  type, extends(base) :: child
++  end type
++
++  type(base), target :: mybase
++
++contains
++
++  function get() result(sld)
++    class(base), pointer :: sld
++    sld => mybase
++  end function
++
++  subroutine calc()
++    select type (sld => get())
++    class is (child)
++      continue
++    class default
++      sld%indv = 0
++    end select
++  end subroutine
++
++end module
++
++program test
++  use minimal
++  implicit none
++  call calc ()
++  if (any (mybase% indv /= 0)) stop 1
++end

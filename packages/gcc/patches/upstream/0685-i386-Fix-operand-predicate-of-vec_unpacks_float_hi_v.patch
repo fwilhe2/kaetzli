@@ -1,0 +1,87 @@
+From bf1072a2efbaefd5476b66112206249dad3b72f7 Mon Sep 17 00:00:00 2001
+From: liuhongt <hongtao.liu@intel.com>
+Date: Wed, 30 Dec 2026 18:52:46 -0800
+Subject: [PATCH] i386: Fix operand predicate of vec_unpacks_float_hi_v16si
+ [PR130180]
+
+vec_unpacks_float_hi_v16si accepts a memory operand, but it emits a
+vec_select of the high half that only matches vec_extract_hi_v16si, and
+that insn needs a register.  The memory operand is a stack parameter at
+-O0, or a load that TER forwards at -O1 and above when only the high half
+of the result is used.
+
+Use register_operand like the other expanders that extract the high half,
+so that maybe_legitimize_operand loads the operand into a register.
+
+gcc/ChangeLog:
+
+	PR target/130180
+	* config/i386/sse.md (vec_unpacks_float_hi_v16si): Use
+	register_operand for operand 1.
+
+gcc/testsuite/ChangeLog:
+
+	PR target/130180
+	* gcc.target/i386/pr130180.c: New test.
+	* gcc.target/i386/pr130180-2.c: New test.
+
+(cherry picked from commit a4931165b35025505a289614d2d9ee5554ff6dc2)
+---
+ gcc/config/i386/sse.md                     |  2 +-
+ gcc/testsuite/gcc.target/i386/pr130180-2.c | 14 ++++++++++++++
+ gcc/testsuite/gcc.target/i386/pr130180.c   | 12 ++++++++++++
+ 3 files changed, 27 insertions(+), 1 deletion(-)
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr130180-2.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr130180.c
+
+diff --git a/gcc/config/i386/sse.md b/gcc/config/i386/sse.md
+index 33016aed9ffe..bf38735761d5 100644
+--- a/gcc/config/i386/sse.md
++++ b/gcc/config/i386/sse.md
+@@ -10949,7 +10949,7 @@
+ (define_expand "vec_unpacks_float_hi_v16si"
+   [(set (match_dup 2)
+ 	(vec_select:V8SI
+-	  (match_operand:V16SI 1 "nonimmediate_operand")
++	  (match_operand:V16SI 1 "register_operand")
+ 	  (parallel [(const_int 8) (const_int 9)
+ 		     (const_int 10) (const_int 11)
+ 		     (const_int 12) (const_int 13)
+diff --git a/gcc/testsuite/gcc.target/i386/pr130180-2.c b/gcc/testsuite/gcc.target/i386/pr130180-2.c
+new file mode 100644
+index 000000000000..7c79c632147e
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr130180-2.c
+@@ -0,0 +1,14 @@
++/* PR target/130180 */
++/* { dg-do compile } */
++/* { dg-options "-O2 -mavx512f" } */
++
++typedef double V __attribute__((vector_size (128)));
++typedef double H __attribute__((vector_size (64)));
++typedef int W __attribute__((vector_size (64)));
++
++void
++f (W *a, H *r)
++{
++  V t = __builtin_convertvector (*a, V);
++  *r = __builtin_shufflevector (t, t, 8, 9, 10, 11, 12, 13, 14, 15);
++}
+diff --git a/gcc/testsuite/gcc.target/i386/pr130180.c b/gcc/testsuite/gcc.target/i386/pr130180.c
+new file mode 100644
+index 000000000000..fcaf5d813817
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr130180.c
+@@ -0,0 +1,12 @@
++/* PR target/130180 */
++/* { dg-do compile } */
++/* { dg-options "-O0 -mavx512f -Wno-psabi" } */
++
++typedef double V __attribute__((vector_size (128)));
++typedef int W __attribute__((vector_size (64)));
++
++V
++f (W a)
++{
++  return __builtin_convertvector (a, V);
++}

@@ -1,0 +1,55 @@
+From c918cc469e1695c74286ed4eddae2a8362e1e242 Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Thu, 31 Dec 2026 00:20:59 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/DATESTAMP           |  2 +-
+ gcc/fortran/ChangeLog   | 13 +++++++++++++
+ gcc/testsuite/ChangeLog |  8 ++++++++
+ 3 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 60ca20f06bc5..33a34f78bf09 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261230
++20261231
+diff --git a/gcc/fortran/ChangeLog b/gcc/fortran/ChangeLog
+index bf252969b4cd..12d7104289a4 100644
+--- a/gcc/fortran/ChangeLog
++++ b/gcc/fortran/ChangeLog
+@@ -1,3 +1,16 @@
++2026-12-30  Paul Thomas  <pault@gcc.gnu.org>
++
++	PR fortran/129385
++	* class.cc (gfc_pdt_len_component): New function, copied from
++	gcc-17.
++	* decl.cc (gfc_get_pdt_instance): Share the template's f2k_derived
++	with an instance whose only component is its parent.
++	* gfortran.h : Add prototype for gfc_pdt_len_component.
++	* resolve.cc (gfc_resolve_finalizers): Find the symbol of a PDT
++	finalizer from its symtree when proc_sym is NULL.
++	* symbol.cc (gfc_free_symbol): Free a private PDT namespace whether
++	or not it has finalizers.
++
+ 2026-12-27  Paul Thomas  <pault@gcc.gnu.org>
+ 
+ 	Backported from master:
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index 93bece68ccdc..7646b7317a37 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,11 @@
++2026-12-30  Paul Thomas  <pault@gcc.gnu.org>
++
++	PR fortran/129385
++	* gfortran.dg/pdt_101.f90: Add the PR comment and remove the
++	stray RUN line.
++	* gfortran.dg/pr129385_1.f90: New test.
++	* gfortran.dg/pr129385_2.f90: New test.
++
+ 2026-12-29  liuhongt  <hongtao.liu@intel.com>
+ 
+ 	Backported from master:
