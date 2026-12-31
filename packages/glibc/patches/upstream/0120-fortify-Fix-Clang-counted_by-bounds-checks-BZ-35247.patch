@@ -1,0 +1,531 @@
+From f30fb2c1e9d4c5f469ea1d3fd84b30544dc6c434 Mon Sep 17 00:00:00 2001
+From: Muhammad Abdullah Maaz <krnlbash@gmail.com>
+Date: Tue, 29 Dec 2026 23:26:23 +0500
+Subject: [PATCH] fortify: Fix Clang counted_by bounds checks (BZ 35247)
+
+With Clang and _FORTIFY_SOURCE=3, raw memory functions and
+fread miss bounds checks when a counted_by destination is
+passed through a function parameter. GCC checks these calls.
+
+The memcpy, memmove, mempcpy, memset, bcopy, bzero,
+explicit_bzero and memset_explicit wrappers are missing the
+object-size hint. The wmemcpy, wmemmove, wmempcpy, wmemset
+and fread wrappers use a mode-1 hint with a mode-0 check.
+In both cases, the size is treated as unknown ((size_t)-1),
+so the check is skipped.
+
+Add the object-size hint in mode 0 to the first group.
+Change the hint in the wmem* and fread wrappers from mode 1
+to mode 0. Keep __nonnull on the Clang overloads because
+Clang uses a separate overload for these calls, and it does
+not inherit the attribute from the regular declaration.
+
+The new Clang overloads also have two side effects for Clang
+users. Clang can report an overflow even when the call is
+in code that can never run. This can cause -Werror builds
+to fail. The same behaviour already exists for strncpy
+and read.
+
+Passing a function as a buffer argument without a cast,
+which C previously accepted, now produces an error.
+
+Add debug/tst-fortify-counted-by.c to test all 13 affected
+functions. Each case passes a counted_by buffer through a
+noinline function, with the buffer placed immediately before
+a guard page. The test checks exact-fit writes and one-past
+overflows in separate subprocesses. It also checks the
+written bytes and the expected fortify error message.
+
+Based on a patch by George Burgess with contributions from Andrej Shadura.
+
+Adrian Ratiu's patch covered the original 10 functions.
+I added explicit_bzero, memset_explicit, fread and __nonnull
+on the Clang overloads.
+
+Signed-off-by: Adrian Ratiu <adrian.ratiu@collabora.com>
+Signed-off-by: Muhammad Abdullah Maaz <krnlbash@gmail.com>
+(cherry picked from commit fe05cb2c56dc2c2977a11821c38d57773ed5de82)
+---
+ NEWS                            |   3 +
+ debug/Makefile                  |   2 +
+ debug/tst-fortify-counted-by.c  | 271 ++++++++++++++++++++++++++++++++
+ libio/bits/stdio2.h             |   2 +-
+ string/bits/string_fortified.h  |  38 +++--
+ string/bits/strings_fortified.h |  12 +-
+ wcsmbs/bits/wchar2.h            |   8 +-
+ 7 files changed, 313 insertions(+), 23 deletions(-)
+ create mode 100644 debug/tst-fortify-counted-by.c
+
+diff --git a/NEWS b/NEWS
+index b6418c7e99f9..cd6b114477ae 100644
+--- a/NEWS
++++ b/NEWS
+@@ -131,6 +131,9 @@ The following bugs are resolved with this release:
+     FTS_STAT_REQUIRED in st_size when compar is NULL
+   [35226] string: aarch64: memset_a64fx leaves bytes uncleared for
+     sizes >= 8 MB when VL is 128 or 256
++  [35247] libc: _FORTIFY_SOURCE=3: Clang misses bounds checks for mem*/wmem*
++    functions when a counted_by destination is passed through a function
++    parameter
+   [35251] libc: sync_file_range ignores the flags argument on mips o32
+   [35252] build: Parallel build failure with glibc-2.44 (mv: cannot stat
+     /.../libc.so.6.new: No such file or directory)
+diff --git a/debug/Makefile b/debug/Makefile
+index c6c1069b405a..791cda0cb6db 100644
+--- a/debug/Makefile
++++ b/debug/Makefile
+@@ -186,6 +186,7 @@ CFLAGS-tst-sprintf-fortify-rdonly.c += $(no-fortify-source) -D_FORTIFY_SOURCE=2
+ CFLAGS-tst-sprintf-fortify-rdonly-mod.c += $(no-fortify-source) -D_FORTIFY_SOURCE=2
+ CFLAGS-tst-sprintf-fortify-rdonly-dlopen.c += $(no-fortify-source) -D_FORTIFY_SOURCE=2
+ CFLAGS-tst-sprintf-fortify-rdonly-static.c += $(no-fortify-source) -D_FORTIFY_SOURCE=2
++CFLAGS-tst-fortify-counted-by.c += $(no-fortify-source) -D_FORTIFY_SOURCE=3
+ CFLAGS-tst-fortify-syslog.c += $(no-fortify-source) -D_FORTIFY_SOURCE=2
+ CFLAGS-tst-fortify-wide.c += $(no-fortify-source) -D_FORTIFY_SOURCE=2
+ LDFLAGS-tst-sprintf-fortify-rdonly-static += $(relro-LDFLAGS)
+@@ -337,6 +338,7 @@ tests = \
+   tst-backtrace4 \
+   tst-backtrace5 \
+   tst-backtrace6 \
++  tst-fortify-counted-by \
+   tst-fortify-wide \
+   tst-longjmp_chk \
+   tst-longjmp_chk2 \
+diff --git a/debug/tst-fortify-counted-by.c b/debug/tst-fortify-counted-by.c
+new file mode 100644
+index 000000000000..23eeababc797
+--- /dev/null
++++ b/debug/tst-fortify-counted-by.c
+@@ -0,0 +1,271 @@
++/* Verify _FORTIFY_SOURCE=3 catches overflows on counted_by pointer members.
++   Copyright The GNU Toolchain Authors.
++   This file is part of the GNU C Library.
++
++   The GNU C Library is free software; you can redistribute it and/or
++   modify it under the terms of the GNU Lesser General Public
++   License as published by the Free Software Foundation; either
++   version 2.1 of the License, or (at your option) any later version.
++
++   The GNU C Library is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++   Lesser General Public License for more details.
++
++   You should have received a copy of the GNU Lesser General Public
++   License along with the GNU C Library; if not, see
++   <https://www.gnu.org/licenses/>.  */
++
++#include <array_length.h>
++#include <signal.h>
++#include <stdbool.h>
++#include <string.h>
++#include <strings.h>
++#include <wchar.h>
++
++#include <support/capture_subprocess.h>
++#include <support/check.h>
++#include <support/next_to_fault.h>
++#include <support/xstdio.h>
++
++#if !defined __USE_FORTIFY_LEVEL || __USE_FORTIFY_LEVEL < 3
++# define UNSUPPORTED_REASON "_FORTIFY_SOURCE=3 is not enabled"
++#elif !__glibc_has_attribute (counted_by)
++# define UNSUPPORTED_REASON \
++  "compiler does not support __attribute__ ((counted_by))"
++#elif defined __clang__ && !__glibc_clang_prereq (21, 0)
++# define UNSUPPORTED_REASON \
++  "Clang 21+ is required for counted_by on pointer members"
++#elif !defined __clang__ && !__GNUC_PREREQ (16, 0)
++# define UNSUPPORTED_REASON \
++  "GCC 16+ is required for counted_by on pointer members"
++#endif
++
++#ifndef UNSUPPORTED_REASON
++
++enum { BUF_LEN = 16, FILL_BYTE = 0xcc };
++
++/* Kept volatile so the compiler cannot fold s->n to a constant at build
++   time, ensuring the test exercises the runtime size check.  */
++static volatile size_t buf_len = BUF_LEN;
++
++/* Sized to BUF_LEN + 1 so overflow calls only overrun the destination.  */
++static char src_char[BUF_LEN + 1];
++static wchar_t src_wchar[BUF_LEN + 1];
++
++struct char_buf
++{
++  size_t n;
++  char *d __attribute__ ((counted_by (n)));
++};
++
++struct wchar_buf
++{
++  size_t n;
++  wchar_t *d __attribute__ ((counted_by (n)));
++};
++
++/* Use a volatile pointer so the compiler keeps the loop instead of
++   turning it into a memset call.  */
++static void
++poison_buffer (char *buf, size_t nbytes)
++{
++  volatile unsigned char *p = (volatile unsigned char *) buf;
++  for (size_t i = 0; i < nbytes; i++)
++    p[i] = FILL_BYTE;
++}
++
++# define DEFINE_CHAR_TEST(name, call_expr, expected)			\
++  static __attribute__ ((noinline)) void				\
++  call_##name (struct char_buf *s, size_t len)				\
++  {									\
++    call_expr;								\
++  }									\
++  static void								\
++  child_##name (void *closure)						\
++  {									\
++    size_t n = buf_len;							\
++    size_t len = *(const size_t *) closure;				\
++    struct support_next_to_fault ntf					\
++      = support_next_to_fault_allocate (n);				\
++    poison_buffer (ntf.buffer, n);					\
++    struct char_buf s = { .n = n, .d = ntf.buffer };			\
++    call_##name (&s, len);						\
++    for (size_t i = 0; i < n; i++)					\
++      TEST_COMPARE ((unsigned char) s.d[i],				\
++		    (unsigned char) (expected));			\
++    support_next_to_fault_free (&ntf);					\
++  }
++
++# define DEFINE_WCHAR_TEST(name, call_expr, expected)			\
++  static __attribute__ ((noinline)) void				\
++  call_##name (struct wchar_buf *s, size_t len)				\
++  {									\
++    call_expr;								\
++  }									\
++  static void								\
++  child_##name (void *closure)						\
++  {									\
++    size_t n = buf_len;							\
++    size_t len = *(const size_t *) closure;				\
++    size_t nbytes = n * sizeof (wchar_t);				\
++    struct support_next_to_fault ntf					\
++      = support_next_to_fault_allocate (nbytes);			\
++    poison_buffer (ntf.buffer, nbytes);					\
++    struct wchar_buf s							\
++      = { .n = n, .d = (wchar_t *) (void *) ntf.buffer };		\
++    call_##name (&s, len);						\
++    for (size_t i = 0; i < n; i++)					\
++      TEST_COMPARE (s.d[i], (wchar_t) (expected));			\
++    support_next_to_fault_free (&ntf);					\
++  }
++
++DEFINE_CHAR_TEST (memcpy, memcpy (s->d, src_char, len), 'a')
++DEFINE_CHAR_TEST (memmove, memmove (s->d, src_char, len), 'a')
++DEFINE_CHAR_TEST (memset, memset (s->d, 0x5a, len), 0x5a)
++DEFINE_CHAR_TEST (explicit_bzero, explicit_bzero (s->d, len), 0)
++DEFINE_CHAR_TEST (memset_explicit, memset_explicit (s->d, 0x5a, len), 0x5a)
++DEFINE_CHAR_TEST (bcopy, bcopy (src_char, s->d, len), 'a')
++DEFINE_CHAR_TEST (bzero, bzero (s->d, len), 0)
++
++static __attribute__ ((noinline)) void
++call_mempcpy (struct char_buf *s, size_t len)
++{
++  char *end = mempcpy (s->d, src_char, len);
++  if (len == s->n)
++    TEST_VERIFY (end == s->d + len);
++}
++
++static void
++child_mempcpy (void *closure)
++{
++  size_t n = buf_len;
++  size_t len = *(const size_t *) closure;
++  struct support_next_to_fault ntf = support_next_to_fault_allocate (n);
++
++  poison_buffer (ntf.buffer, n);
++  struct char_buf s = { .n = n, .d = ntf.buffer };
++  call_mempcpy (&s, len);
++  for (size_t i = 0; i < n; i++)
++    TEST_COMPARE ((unsigned char) s.d[i], (unsigned char) 'a');
++  support_next_to_fault_free (&ntf);
++}
++
++static __attribute__ ((noinline)) void
++call_fread (struct char_buf *s, size_t len, FILE *fp)
++{
++  size_t nread = fread (s->d, 1, len, fp);
++  TEST_COMPARE (nread, len);
++}
++
++static void
++child_fread (void *closure)
++{
++  size_t n = buf_len;
++  size_t len = *(const size_t *) closure;
++  struct support_next_to_fault ntf = support_next_to_fault_allocate (n);
++
++  poison_buffer (ntf.buffer, n);
++  struct char_buf s = { .n = n, .d = ntf.buffer };
++  FILE *fp = xfopen ("/dev/zero", "r");
++  call_fread (&s, len, fp);
++  for (size_t i = 0; i < n; i++)
++    TEST_COMPARE ((unsigned char) s.d[i], (unsigned char) 0);
++  xfclose (fp);
++  support_next_to_fault_free (&ntf);
++}
++
++DEFINE_WCHAR_TEST (wmemcpy, wmemcpy (s->d, src_wchar, len), L'a')
++DEFINE_WCHAR_TEST (wmemmove, wmemmove (s->d, src_wchar, len), L'a')
++DEFINE_WCHAR_TEST (wmemset, wmemset (s->d, L'x', len), L'x')
++
++static __attribute__ ((noinline)) void
++call_wmempcpy (struct wchar_buf *s, size_t len)
++{
++  wchar_t *end = wmempcpy (s->d, src_wchar, len);
++  if (len == s->n)
++    TEST_VERIFY (end == s->d + len);
++}
++
++static void
++child_wmempcpy (void *closure)
++{
++  size_t n = buf_len;
++  size_t len = *(const size_t *) closure;
++  size_t nbytes = n * sizeof (wchar_t);
++  struct support_next_to_fault ntf = support_next_to_fault_allocate (nbytes);
++
++  poison_buffer (ntf.buffer, nbytes);
++  struct wchar_buf s = { .n = n, .d = (wchar_t *) (void *) ntf.buffer };
++  call_wmempcpy (&s, len);
++  for (size_t i = 0; i < n; i++)
++    TEST_COMPARE (s.d[i], (wchar_t) L'a');
++  support_next_to_fault_free (&ntf);
++}
++
++static void
++run_case (void (*fn) (void *), size_t len, const char *label,
++	  bool expect_abort)
++{
++  struct support_capture_subprocess proc
++    = support_capture_subprocess (fn, &len);
++
++  if (expect_abort)
++    {
++      support_capture_subprocess_check (&proc, label, -SIGABRT,
++					sc_allow_stderr);
++      TEST_VERIFY (strstr (proc.err.buffer, "buffer overflow detected")
++		   != NULL);
++    }
++  else
++    support_capture_subprocess_check (&proc, label, 0, sc_allow_none);
++
++  support_capture_subprocess_free (&proc);
++}
++
++# define RUN_TEST(name)							\
++  do									\
++    {									\
++      run_case (child_##name, fit, #name " (fit)", false);		\
++      run_case (child_##name, overflow, #name " (overflow)", true);	\
++    }									\
++  while (0)
++
++static int
++do_test (void)
++{
++  size_t fit = buf_len;
++  size_t overflow = buf_len + 1;
++
++  memset (src_char, 'a', sizeof (src_char));
++  wmemset (src_wchar, L'a', array_length (src_wchar));
++
++  RUN_TEST (memcpy);
++  RUN_TEST (memmove);
++  RUN_TEST (mempcpy);
++  RUN_TEST (memset);
++  RUN_TEST (explicit_bzero);
++  RUN_TEST (memset_explicit);
++  RUN_TEST (bcopy);
++  RUN_TEST (bzero);
++  RUN_TEST (fread);
++
++  RUN_TEST (wmemcpy);
++  RUN_TEST (wmemmove);
++  RUN_TEST (wmempcpy);
++  RUN_TEST (wmemset);
++
++  return 0;
++}
++
++#else
++
++static int
++do_test (void)
++{
++  FAIL_UNSUPPORTED ("%s", UNSUPPORTED_REASON);
++}
++
++#endif
++
++#include <support/test-driver.c>
+diff --git a/libio/bits/stdio2.h b/libio/bits/stdio2.h
+index 193494db2787..a04d64dcfcd7 100644
+--- a/libio/bits/stdio2.h
++++ b/libio/bits/stdio2.h
+@@ -319,7 +319,7 @@ fgets (__fortify_clang_overload_arg (char *, __restrict, __s), int __n,
+ }
+ 
+ __fortify_function __wur __nonnull ((4)) __attribute_overloadable__ size_t
+-fread (__fortify_clang_overload_arg (void *, __restrict, __ptr),
++fread (__fortify_clang_overload_arg0 (void *, __restrict, __ptr),
+        size_t __size, size_t __n, FILE *__restrict __stream)
+      __fortify_clang_warning (__fortify_clang_bos0_static_lt (__size * __n, __ptr)
+ 			      && !__fortify_clang_mul_may_overflow (__size, __n),
+diff --git a/string/bits/string_fortified.h b/string/bits/string_fortified.h
+index f1f597ec7889..0f5b9da0bf31 100644
+--- a/string/bits/string_fortified.h
++++ b/string/bits/string_fortified.h
+@@ -22,25 +22,29 @@
+ # error "Never use <bits/string_fortified.h> directly; include <string.h> instead."
+ #endif
+ 
+-__fortify_function void *
+-__NTH (memcpy (void *__restrict __dest, const void *__restrict __src,
+-	       size_t __len))
++__fortify_function __attribute_overloadable__ __nonnull ((1, 2)) void *
++__NTH (memcpy (__fortify_clang_overload_arg0 (void *, __restrict, __dest),
++	       const void *__restrict __src, size_t __len))
++     __fortify_clang_warn_if_dest_too_small0 (__dest, __len)
+ {
+   return __builtin___memcpy_chk (__dest, __src, __len,
+ 				 __glibc_objsize0 (__dest));
+ }
+ 
+-__fortify_function void *
+-__NTH (memmove (void *__dest, const void *__src, size_t __len))
++__fortify_function __attribute_overloadable__ __nonnull ((1, 2)) void *
++__NTH (memmove (__fortify_clang_overload_arg0 (void *, , __dest),
++		const void *__src, size_t __len))
++     __fortify_clang_warn_if_dest_too_small0 (__dest, __len)
+ {
+   return __builtin___memmove_chk (__dest, __src, __len,
+ 				  __glibc_objsize0 (__dest));
+ }
+ 
+ #ifdef __USE_GNU
+-__fortify_function void *
+-__NTH (mempcpy (void *__restrict __dest, const void *__restrict __src,
+-		size_t __len))
++__fortify_function __attribute_overloadable__ __nonnull ((1, 2)) void *
++__NTH (mempcpy (__fortify_clang_overload_arg0 (void *, __restrict, __dest),
++		const void *__restrict __src, size_t __len))
++     __fortify_clang_warn_if_dest_too_small0 (__dest, __len)
+ {
+   return __builtin___mempcpy_chk (__dest, __src, __len,
+ 				  __glibc_objsize0 (__dest));
+@@ -53,8 +57,10 @@ __NTH (mempcpy (void *__restrict __dest, const void *__restrict __src,
+    especially problematic if the intended fill value is zero.  In this
+    case no work is done at all.  We detect these problems by referring
+    non-existing functions.  */
+-__fortify_function void *
+-__NTH (memset (void *__dest, int __ch, size_t __len))
++__fortify_function __attribute_overloadable__ __nonnull ((1)) void *
++__NTH (memset (__fortify_clang_overload_arg0 (void *, , __dest),
++	       int __ch, size_t __len))
++     __fortify_clang_warn_if_dest_too_small0 (__dest, __len)
+ {
+   return __builtin___memset_chk (__dest, __ch, __len,
+ 				 __glibc_objsize0 (__dest));
+@@ -64,8 +70,10 @@ __NTH (memset (void *__dest, int __ch, size_t __len))
+ void *__memset_explicit_chk (void *__s, int __c, size_t __n, size_t __destlen)
+      __THROW __nonnull ((1)) __fortified_attr_access (__write_only__, 1, 3);
+ 
+-__fortify_function void *
+-__NTH (memset_explicit (void *__dest, int __ch, size_t __len))
++__fortify_function __attribute_overloadable__ __nonnull ((1)) void *
++__NTH (memset_explicit (__fortify_clang_overload_arg0 (void *, , __dest),
++			int __ch, size_t __len))
++     __fortify_clang_warn_if_dest_too_small0 (__dest, __len)
+ {
+   return __memset_explicit_chk (__dest, __ch, __len,
+ 				__glibc_objsize0 (__dest));
+@@ -78,8 +86,10 @@ __NTH (memset_explicit (void *__dest, int __ch, size_t __len))
+ void __explicit_bzero_chk (void *__dest, size_t __len, size_t __destlen)
+   __THROW __nonnull ((1)) __fortified_attr_access (__write_only__, 1, 2);
+ 
+-__fortify_function void
+-__NTH (explicit_bzero (void *__dest, size_t __len))
++__fortify_function __attribute_overloadable__ __nonnull ((1)) void
++__NTH (explicit_bzero (__fortify_clang_overload_arg0 (void *, , __dest),
++		       size_t __len))
++     __fortify_clang_warn_if_dest_too_small0 (__dest, __len)
+ {
+   __explicit_bzero_chk (__dest, __len, __glibc_objsize0 (__dest));
+ }
+diff --git a/string/bits/strings_fortified.h b/string/bits/strings_fortified.h
+index 761ceebf4ff2..190200c90af7 100644
+--- a/string/bits/strings_fortified.h
++++ b/string/bits/strings_fortified.h
+@@ -19,15 +19,19 @@
+ #ifndef __STRINGS_FORTIFIED
+ # define __STRINGS_FORTIFIED 1
+ 
+-__fortify_function void
+-__NTH (bcopy (const void *__src, void *__dest, size_t __len))
++__fortify_function __attribute_overloadable__ __nonnull ((1, 2)) void
++__NTH (bcopy (const void *__src,
++	      __fortify_clang_overload_arg0 (void *, , __dest),
++	      size_t __len))
++     __fortify_clang_warn_if_dest_too_small0 (__dest, __len)
+ {
+   (void) __builtin___memmove_chk (__dest, __src, __len,
+ 				  __glibc_objsize0 (__dest));
+ }
+ 
+-__fortify_function void
+-__NTH (bzero (void *__dest, size_t __len))
++__fortify_function __attribute_overloadable__ __nonnull ((1)) void
++__NTH (bzero (__fortify_clang_overload_arg0 (void *, , __dest), size_t __len))
++     __fortify_clang_warn_if_dest_too_small0 (__dest, __len)
+ {
+   (void) __builtin___memset_chk (__dest, '\0', __len,
+ 				 __glibc_objsize0 (__dest));
+diff --git a/wcsmbs/bits/wchar2.h b/wcsmbs/bits/wchar2.h
+index 2966c0ec6d51..3ef04e5896c1 100644
+--- a/wcsmbs/bits/wchar2.h
++++ b/wcsmbs/bits/wchar2.h
+@@ -21,7 +21,7 @@
+ #endif
+ 
+ __fortify_function __attribute_overloadable__ wchar_t *
+-__NTH (wmemcpy (__fortify_clang_overload_arg (wchar_t *, __restrict, __s1),
++__NTH (wmemcpy (__fortify_clang_overload_arg0 (wchar_t *, __restrict, __s1),
+ 		const wchar_t *__restrict __s2, size_t __n))
+      __fortify_clang_warning_only_if_bos0_lt2 (__n, __s1, sizeof (wchar_t),
+ 					       "wmemcpy called with length bigger "
+@@ -33,7 +33,7 @@ __NTH (wmemcpy (__fortify_clang_overload_arg (wchar_t *, __restrict, __s1),
+ }
+ 
+ __fortify_function __attribute_overloadable__ wchar_t *
+-__NTH (wmemmove (__fortify_clang_overload_arg (wchar_t *, ,__s1),
++__NTH (wmemmove (__fortify_clang_overload_arg0 (wchar_t *, ,__s1),
+ 		 const wchar_t *__s2, size_t __n))
+      __fortify_clang_warning_only_if_bos0_lt2 (__n, __s1, sizeof (wchar_t),
+ 					       "wmemmove called with length bigger "
+@@ -46,7 +46,7 @@ __NTH (wmemmove (__fortify_clang_overload_arg (wchar_t *, ,__s1),
+ 
+ #ifdef __USE_GNU
+ __fortify_function __attribute_overloadable__ wchar_t *
+-__NTH (wmempcpy (__fortify_clang_overload_arg (wchar_t *, __restrict, __s1),
++__NTH (wmempcpy (__fortify_clang_overload_arg0 (wchar_t *, __restrict, __s1),
+ 		 const wchar_t *__restrict __s2, size_t __n))
+      __fortify_clang_warning_only_if_bos0_lt2 (__n, __s1, sizeof (wchar_t),
+ 					       "wmempcpy called with length bigger "
+@@ -59,7 +59,7 @@ __NTH (wmempcpy (__fortify_clang_overload_arg (wchar_t *, __restrict, __s1),
+ #endif
+ 
+ __fortify_function __attribute_overloadable__ wchar_t *
+-__NTH (wmemset (__fortify_clang_overload_arg (wchar_t *, ,__s), wchar_t __c,
++__NTH (wmemset (__fortify_clang_overload_arg0 (wchar_t *, ,__s), wchar_t __c,
+ 		size_t __n))
+      __fortify_clang_warning_only_if_bos0_lt2 (__n, __s, sizeof (wchar_t),
+ 					       "wmemset called with length bigger "
