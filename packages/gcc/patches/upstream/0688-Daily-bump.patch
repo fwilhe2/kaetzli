@@ -1,0 +1,95 @@
+From 6dc13c8a70edc1bd0b4308a9ada5e5ab0e913564 Mon Sep 17 00:00:00 2001
+From: GCC Administrator <gccadmin@gcc.gnu.org>
+Date: Fri, 1 Jan 2027 00:21:02 +0000
+Subject: [PATCH] Daily bump.
+
+---
+ gcc/ChangeLog           |  9 +++++++++
+ gcc/DATESTAMP           |  2 +-
+ gcc/fortran/ChangeLog   | 18 ++++++++++++++++++
+ gcc/testsuite/ChangeLog | 25 +++++++++++++++++++++++++
+ 4 files changed, 53 insertions(+), 1 deletion(-)
+
+diff --git a/gcc/ChangeLog b/gcc/ChangeLog
+index 602d2f988428..2b00af2f2f6f 100644
+--- a/gcc/ChangeLog
++++ b/gcc/ChangeLog
+@@ -1,3 +1,12 @@
++2026-12-31  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-31  liuhongt  <hongtao.liu@intel.com>
++
++	PR target/130180
++	* config/i386/sse.md (vec_unpacks_float_hi_v16si): Use
++	register_operand for operand 1.
++
+ 2026-12-29  Dipesh Sharma  <Dipesh.Sharma@amd.com>
+ 
+ 	Backported from master:
+diff --git a/gcc/DATESTAMP b/gcc/DATESTAMP
+index 33a34f78bf09..d712b50bff8a 100644
+--- a/gcc/DATESTAMP
++++ b/gcc/DATESTAMP
+@@ -1 +1 @@
+-20261231
++20270101
+diff --git a/gcc/fortran/ChangeLog b/gcc/fortran/ChangeLog
+index 12d7104289a4..b534524319f2 100644
+--- a/gcc/fortran/ChangeLog
++++ b/gcc/fortran/ChangeLog
+@@ -1,3 +1,21 @@
++2026-12-31  Harald Anlauf  <anlauf@gmx.de>
++
++	Backported from master:
++	2026-12-30  Harald Anlauf  <anlauf@gmx.de>
++
++	PR fortran/130040
++	* expr.cc (gfc_check_vardef_context): Replace gcc_assert by an
++	error message if the selector is not a variable nor a function.
++	Remember associate-name for later error handling.
++
++2026-12-31  Harald Anlauf  <anlauf@gmx.de>
++
++	Backported from master:
++	2026-12-28  Harald Anlauf  <anlauf@gmx.de>
++
++	PR fortran/130040
++	* expr.cc (gfc_check_vardef_context): Adjust assertion.
++
+ 2026-12-30  Paul Thomas  <pault@gcc.gnu.org>
+ 
+ 	PR fortran/129385
+diff --git a/gcc/testsuite/ChangeLog b/gcc/testsuite/ChangeLog
+index 7646b7317a37..c013726bd3b0 100644
+--- a/gcc/testsuite/ChangeLog
++++ b/gcc/testsuite/ChangeLog
+@@ -1,3 +1,28 @@
++2026-12-31  Harald Anlauf  <anlauf@gmx.de>
++
++	Backported from master:
++	2026-12-30  Harald Anlauf  <anlauf@gmx.de>
++
++	PR fortran/130040
++	* gfortran.dg/select_type_59.f90: New test.
++
++2026-12-31  Harald Anlauf  <anlauf@gmx.de>
++
++	Backported from master:
++	2026-12-28  Harald Anlauf  <anlauf@gmx.de>
++
++	PR fortran/130040
++	* gfortran.dg/select_type_58.f90: New test.
++
++2026-12-31  liuhongt  <hongtao.liu@intel.com>
++
++	Backported from master:
++	2026-12-31  liuhongt  <hongtao.liu@intel.com>
++
++	PR target/130180
++	* gcc.target/i386/pr130180.c: New test.
++	* gcc.target/i386/pr130180-2.c: New test.
++
+ 2026-12-30  Paul Thomas  <pault@gcc.gnu.org>
+ 
+ 	PR fortran/129385

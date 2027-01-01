@@ -1,0 +1,144 @@
+From 59b314fc9b7655f4e194ca5d290b2092a2b975a1 Mon Sep 17 00:00:00 2001
+From: liuhongt <hongtao.liu@intel.com>
+Date: Mon, 28 Dec 2026 22:24:00 -0800
+Subject: [PATCH] i386: Fix ICE in vcond_mask_<mode>qi expanders [PR130020]
+
+The expanders for 32-bit and 64-bit vectors with a QImode mask pass
+operands 1 and 2 straight to lowpart_subreg.  When such an operand is a
+V4HImode subreg of a DFmode register, lowpart_subreg returns NULL and
+expand segfaults.
+
+Use force_lowpart_subreg, which copies the operand to a new register when
+the subreg can't be formed directly.
+
+gcc/ChangeLog:
+
+	PR target/130020
+	* config/i386/mmx.md (vcond_mask_<mode>qi): Use
+	force_lowpart_subreg for operands 1 and 2.
+
+gcc/testsuite/ChangeLog:
+
+	PR target/130020
+	* gcc.target/i386/pr130020-1.c: New test.
+	* gcc.target/i386/pr130020-2.c: New test.
+
+(cherry picked from commit d8623a8564e1bce86ac44c617b33c468b2cec373)
+---
+ gcc/config/i386/mmx.md                     | 12 ++++---
+ gcc/testsuite/gcc.target/i386/pr130020-1.c | 40 ++++++++++++++++++++++
+ gcc/testsuite/gcc.target/i386/pr130020-2.c | 28 +++++++++++++++
+ 3 files changed, 76 insertions(+), 4 deletions(-)
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr130020-1.c
+ create mode 100644 gcc/testsuite/gcc.target/i386/pr130020-2.c
+
+diff --git a/gcc/config/i386/mmx.md b/gcc/config/i386/mmx.md
+index da1c66e8c0b8..aec1e3c254ad 100644
+--- a/gcc/config/i386/mmx.md
++++ b/gcc/config/i386/mmx.md
+@@ -2332,8 +2332,10 @@
+   "TARGET_MMX_WITH_SSE && TARGET_AVX512BW && TARGET_AVX512VL"
+ {
+   rtx op0 = gen_reg_rtx (<mmxxmmmode>mode);
+-  operands[1] = lowpart_subreg (<mmxxmmmode>mode, operands[1], <MODE>mode);
+-  operands[2] = lowpart_subreg (<mmxxmmmode>mode, operands[2], <MODE>mode);
++  operands[1] = force_lowpart_subreg (<mmxxmmmode>mode, operands[1],
++				      <MODE>mode);
++  operands[2] = force_lowpart_subreg (<mmxxmmmode>mode, operands[2],
++				      <MODE>mode);
+   emit_insn (gen_vcond_mask_<mmxxmmmodelower>qi (op0, operands[1],
+ 						 operands[2], operands[3]));
+   emit_move_insn (operands[0],
+@@ -2381,8 +2383,10 @@
+   "TARGET_AVX512BW && TARGET_AVX512VL"
+ {
+   rtx op0 = gen_reg_rtx (<mmxxmmmode>mode);
+-  operands[1] = lowpart_subreg (<mmxxmmmode>mode, operands[1], <MODE>mode);
+-  operands[2] = lowpart_subreg (<mmxxmmmode>mode, operands[2], <MODE>mode);
++  operands[1] = force_lowpart_subreg (<mmxxmmmode>mode, operands[1],
++				      <MODE>mode);
++  operands[2] = force_lowpart_subreg (<mmxxmmmode>mode, operands[2],
++				      <MODE>mode);
+   emit_insn (gen_vcond_mask_<mmxxmmmodelower>qi (op0, operands[1],
+ 						 operands[2], operands[3]));
+   emit_move_insn (operands[0],
+diff --git a/gcc/testsuite/gcc.target/i386/pr130020-1.c b/gcc/testsuite/gcc.target/i386/pr130020-1.c
+new file mode 100644
+index 000000000000..31c56c671cc0
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr130020-1.c
+@@ -0,0 +1,40 @@
++/* PR target/130020 */
++/* { dg-do compile } */
++/* { dg-options "-O2 -mavx512fp16 -mavx512vl" } */
++
++typedef _Float16 v4hf __attribute__ ((vector_size (8)));
++typedef short v4hi __attribute__ ((vector_size (8)));
++typedef _Float16 v2hf __attribute__ ((vector_size (4)));
++typedef short v2hi __attribute__ ((vector_size (4)));
++
++v4hi
++f1 (double x, v4hi y, v4hf a, v4hf b)
++{
++  v4hi p, m = a > b;
++  __builtin_memcpy (&p, &x, sizeof (p));
++  return (m & p) | (~m & y);
++}
++
++v4hi
++f2 (double x, v4hi y, v4hf a, v4hf b)
++{
++  v4hi p, m = a > b;
++  __builtin_memcpy (&p, &x, sizeof (p));
++  return (m & y) | (~m & p);
++}
++
++v2hi
++f3 (float x, v2hi y, v2hf a, v2hf b)
++{
++  v2hi p, m = a > b;
++  __builtin_memcpy (&p, &x, sizeof (p));
++  return (m & p) | (~m & y);
++}
++
++v2hi
++f4 (float x, v2hi y, v2hf a, v2hf b)
++{
++  v2hi p, m = a > b;
++  __builtin_memcpy (&p, &x, sizeof (p));
++  return (m & y) | (~m & p);
++}
+diff --git a/gcc/testsuite/gcc.target/i386/pr130020-2.c b/gcc/testsuite/gcc.target/i386/pr130020-2.c
+new file mode 100644
+index 000000000000..2ebe407c7d9c
+--- /dev/null
++++ b/gcc/testsuite/gcc.target/i386/pr130020-2.c
+@@ -0,0 +1,28 @@
++/* PR target/130020 */
++/* { dg-do compile } */
++/* { dg-options "-O2 -fgimple -mavx512fp16 -mavx512vl" } */
++
++typedef _Float16 v2hf __attribute__ ((vector_size (4)));
++typedef v2hf v2hfb __attribute__ ((vector_mask));
++typedef int v2si __attribute__ ((vector_size (8)));
++typedef float v2sf __attribute__ ((vector_size (8)));
++
++#define SELECT(NAME, TYPE, A, B)		\
++TYPE __GIMPLE (ssa)				\
++NAME (double x, TYPE y, v2hf a, v2hf b)		\
++{						\
++  TYPE p;					\
++  v2hfb m;					\
++  TYPE r;					\
++						\
++__BB(2):					\
++  p_1 = __VIEW_CONVERT <TYPE> (x_2(D));		\
++  m_3 = a_4(D) > b_5(D);			\
++  r_6 = m_3 ? A : B;				\
++  return r_6;					\
++}
++
++SELECT (f1, v2si, p_1, y_7(D))
++SELECT (f2, v2si, y_7(D), p_1)
++SELECT (f3, v2sf, p_1, y_7(D))
++SELECT (f4, v2sf, y_7(D), p_1)
