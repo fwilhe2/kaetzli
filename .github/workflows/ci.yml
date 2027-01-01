@@ -1011,7 +1011,7 @@ jobs:
       # grind, which turns the CVE reports into a workbook (test/cve-workbook.sh): its
       # released binary, checked against the release's SHA-256, on the PATH. Without it the
       # workbook step ends in a note.
-      - uses: fwilhe2/grind@6e338d752fd7858a79b984e42c4414b5fc624de1 # v0.11.0
+      - uses: fwilhe2/grind@c44b286d7de8acdbd75988b9ceb76e5c9a7dd3fe # v0.11.1
         continue-on-error: true
         with:
           version: v0.11.0
